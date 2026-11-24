@@ -57,7 +57,8 @@ public:
 
     // The picture of request.path, made by a helper. Blocks while every helper is busy, and for a
     // large file (HelperOptions::large_file) while large_at_once of them are being made, unless
-    // request.jumps_queue.
+    // request.jumps_queue. When request.stopped says so, it stops waiting for that turn or lets
+    // the helper go mid-work: "unavailable", "stopped".
     // Thread-safe: called from the workers.
     [[nodiscard]] picture::Loaded load(const picture::LoadRequest& request);
 
@@ -113,9 +114,11 @@ private:
     // The request to a helper (a new one if it had left), its reply handed to accept; false with
     // why when no helper answered in a way accept took. Then the helper goes back to the pool,
     // or with end, is ended (it was handed a descriptor to write to, and could keep a copy).
+    // stopped, when set, is asked while the helper works: true lets it go, mid-work.
     bool run(std::span<const std::byte> request, std::span<const int> fds,
              const std::function<bool(protocol::Packet&, std::string&)>& accept, std::string& why,
-             std::optional<std::chrono::milliseconds> timeout = std::nullopt, bool end = false);
+             std::optional<std::chrono::milliseconds> timeout = std::nullopt, bool end = false,
+             const std::function<bool()>& stopped = {});
 
     HelperOptions options_;
     mutable std::mutex mutex_;

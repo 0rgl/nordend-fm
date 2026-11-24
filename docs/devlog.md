@@ -22,6 +22,17 @@ Work log, newest first. Each entry: what was done, decisions, measurements, open
   after 300 ms, for the test: with the limit at one, two large files take twice as long as one,
   while two small ones, a small one beside a large one, or a large one that jumps the queue run
   side by side. Measured in [benchmarks](benchmarks.md#preview-helpers-memory).
+- #78, second part: a thumbnail no longer wanted stops, even mid-picture. The job made in
+  `Thumbnails::get()` ignored its `CancelToken`, so `end_frame()` dropped only the queued jobs and
+  one already started ran to its end. `picture::LoadRequest` has `stopped` (with `{}`, so the
+  designated initializers stay as they are); `Helpers::load()` returns "stopped" at once when it
+  is set, stops waiting for a large file's turn (asked every 50 ms, since a cancel wakes nothing),
+  and otherwise hands it to `run()` and `exchange()`, which let the helper go mid-work as the
+  archive sequence does. Quick Look's picture gets its job's token too. `Cache::get()` passes it
+  on, for skipped folders too; a stopped picture stores nothing, not a thumbnail nor a fail
+  marker, and one finished before the stop is still stored. A new helper answers its first small
+  picture in about 3 ms against 1 ms for a warm one, and a 100 MP picture takes 0.8 to 2 s, so
+  letting a helper go costs far less than finishing.
 
 ---
 

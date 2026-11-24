@@ -20,11 +20,13 @@ public:
     }
 
     [[nodiscard]] Content load(const Request& request,
-                               const core::CancelToken& /*cancel*/) const override {
-        picture::Loaded loaded = picture::load_picture({.path = request.path,
-                                                        .max_width = request.width,
-                                                        .max_height = request.height,
-                                                        .jumps_queue = request.shown});
+                               const core::CancelToken& cancel) const override {
+        picture::Loaded loaded =
+            picture::load_picture({.path = request.path,
+                                   .max_width = request.width,
+                                   .max_height = request.height,
+                                   .jumps_queue = request.shown,
+                                   .stopped = [&cancel] { return cancel.cancelled(); }});
         if (loaded.failure != picture::Failure::none) {
             log::debug("preview: {}: {} ({})", request.path.string(), loaded.error(),
                        loaded.detail);

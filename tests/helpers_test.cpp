@@ -269,6 +269,53 @@ TEST_CASE("helpers: large files take their turn, small ones never wait for them"
     CHECK(both(request(large_a), shown) < 2 * one_picture);  // the preview does not wait
 }
 
+TEST_CASE("helpers: a picture no longer wanted lets its helper go mid-work") {
+    isolate::HelperOptions options = fake("hang");
+    options.timeout = std::chrono::seconds{10};  // never reached: the stop comes first
+    isolate::Helpers helpers{options};
+    const auto start = std::chrono::steady_clock::now();
+    picture::LoadRequest asked = request(kData / "blocks.png");
+    asked.stopped = [start] {
+        return std::chrono::steady_clock::now() - start > std::chrono::milliseconds{150};
+    };
+    const picture::Loaded loaded = helpers.load(asked);
+    CHECK(loaded.failure == Failure::unavailable);
+    CHECK(loaded.detail == "stopped");
+    CHECK(std::chrono::steady_clock::now() - start < std::chrono::seconds{1});
+    CHECK(helpers.running() == 0);  // killed and waited for
+
+    // Stopped before it is asked: no helper is started for it.
+    asked.stopped = [] { return true; };
+    CHECK(helpers.load(asked).detail == "stopped");
+    CHECK(helpers.running() == 0);
+}
+
+TEST_CASE("helpers: a large file no longer wanted stops waiting for its turn") {
+    const TempDir dir;
+    const fs::path large_a = dir.path / "a.jpg";
+    const fs::path large_b = dir.path / "b.jpg";
+    std::ofstream{large_a} << std::string(100, 'x');
+    std::ofstream{large_b} << std::string(100, 'x');
+    isolate::HelperOptions options = fake("hang");
+    options.timeout = std::chrono::seconds{10};
+    options.large_file = 50;
+    options.large_at_once = 1;
+    isolate::Helpers helpers{options};
+    const auto start = std::chrono::steady_clock::now();
+    const auto after = [start](std::chrono::milliseconds wait) {
+        return [start, wait] { return std::chrono::steady_clock::now() - start > wait; };
+    };
+    picture::LoadRequest holding = request(large_a);  // takes the turn and keeps it for 2 s
+    holding.stopped = after(std::chrono::seconds{2});
+    auto first = std::async(std::launch::async, [&] { return helpers.load(holding); });
+    std::this_thread::sleep_for(std::chrono::milliseconds{100});
+    picture::LoadRequest waiting = request(large_b);
+    waiting.stopped = after(std::chrono::milliseconds{200});
+    CHECK(helpers.load(waiting).detail == "stopped");
+    CHECK(std::chrono::steady_clock::now() - start < std::chrono::milliseconds{1500});  // no turn
+    CHECK(first.get().detail == "stopped");
+}
+
 TEST_CASE("helpers: a helper without its cage never works, and Nordend says why") {
     isolate::Helpers helpers{fake("no-sandbox")};
     const picture::Loaded loaded = helpers.load(request(kData / "blocks.png"));

@@ -343,7 +343,8 @@ Helpers::Outcome Helpers::exchange(Helper helper, std::span<const std::byte> req
 
 bool Helpers::run(std::span<const std::byte> request, std::span<const int> fds,
                   const std::function<bool(protocol::Packet&, std::string&)>& accept,
-                  std::string& why, std::optional<std::chrono::milliseconds> timeout, bool end) {
+                  std::string& why, std::optional<std::chrono::milliseconds> timeout, bool end,
+                  const std::function<bool()>& stopped) {
     using Clock = std::chrono::steady_clock;
     const auto ms = [](Clock::time_point from, Clock::time_point to) {
         return std::chrono::duration<double, std::milli>(to - from).count();
@@ -361,8 +362,8 @@ bool Helpers::run(std::span<const std::byte> request, std::span<const int> fds,
             return false;
         }
         protocol::Packet reply;
-        Outcome outcome =
-            exchange(*helper, request, fds, reply, why, timeout.value_or(options_.timeout));
+        Outcome outcome = exchange(*helper, request, fds, reply, why,
+                                   timeout.value_or(options_.timeout), stopped);
         if (outcome == Outcome::done) {
             const Clock::time_point answered = Clock::now();
             const bool accepted = accept(reply, why);
@@ -393,6 +394,9 @@ bool Helpers::run(std::span<const std::byte> request, std::span<const int> fds,
 }
 
 picture::Loaded Helpers::load(const picture::LoadRequest& request) {
+    if (request.stopped && request.stopped()) {
+        return failed(picture::Failure::unavailable, "stopped");  // not worth a helper
+    }
     const int file = open_regular(request.path);
     if (file < 0) {
         return failed(picture::Failure::unreadable, errno_text());
@@ -424,9 +428,19 @@ picture::Loaded Helpers::load(const picture::LoadRequest& request) {
     const bool large = !request.jumps_queue && ::fstat(file, &info) == 0 &&
                        std::cmp_greater_equal(info.st_size, options_.large_file);
     if (large) {
+        const std::size_t at_once = std::max<std::size_t>(options_.large_at_once, 1);
         std::unique_lock lock{mutex_};
-        large_done_.wait(
-            lock, [this] { return large_ < std::max<std::size_t>(options_.large_at_once, 1); });
+        // Nothing wakes a request that is no longer wanted, so while it waits it asks every 50 ms,
+        // without the lock: stopped is the caller's.
+        while (!large_done_.wait_for(lock, std::chrono::milliseconds{50},
+                                     [&] { return large_ < at_once; })) {
+            lock.unlock();
+            if (request.stopped && request.stopped()) {
+                ::close(file);
+                return failed(picture::Failure::unavailable, "stopped");
+            }
+            lock.lock();
+        }
         ++large_;
     }
     const Turn turn{large ? this : nullptr};
@@ -471,7 +485,8 @@ picture::Loaded Helpers::load(const picture::LoadRequest& request) {
     };
     std::string why;
     const std::array<int, 1> fds{file};
-    const bool done = run(std::as_bytes(std::span{&message, 1}), fds, accept, why);
+    const bool done = run(std::as_bytes(std::span{&message, 1}), fds, accept, why, std::nullopt,
+                          false, request.stopped);
     ::close(file);
     return done ? result : failed(picture::Failure::unavailable, std::move(why));
 }

@@ -88,7 +88,8 @@ README's [What's next](../README.md#whats-next).
 - **Thumbnails in a fraction of a second.** Nordend reads the previews that cameras already store
   inside their raw files instead of developing the raw. A screenful of photos is ready in
   0.15-0.4 s the first time and in 12-22 ms from the cache. One thumbnail takes 12 ms from an
-  OM-1 JPEG and 36 ms from an ORF.
+  OM-1 JPEG and 36 ms from an ORF. A thumbnail that scrolls out of view stops being made, even
+  mid-picture, so the ones on screen get the workers.
 - **Raw files from many cameras:** OM System and Olympus ORF (including the maker-note preview),
   Canon CR2, Nikon NEF and TIFF, Sony ARW, Fujifilm RAF, Panasonic RW2 (cropped to the shot's
   aspect ratio), Samsung SRW, Epson ERF, Hasselblad 3FR and DNG (including previews stored as a

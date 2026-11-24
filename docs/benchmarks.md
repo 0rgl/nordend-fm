@@ -335,6 +335,34 @@ the real figures. Warm, median of 10: `egl` 48.7, `window` 68.5, `first-frame-sh
 Once in about 30 runs weston stopped sending frame callbacks to every client until restarted;
 the tool now stops a run after 10 s of silence.
 
+## Preview helpers' memory
+
+### 2026-11-24: a grid of 100 MP pictures with an empty thumbnail cache
+
+`nordend-snapshot` showing the grid in a Fedora 45 podman container (limited to 6 GB), the
+memory of every `nordend-preview` read every 20 ms. First a folder of 20 pictures of 100 MP
+(JPEG of 70 MB, PNG and TIFF of 0.6 MB), before the budget:
+
+| | |
+|---|---|
+| All helpers at once, at the peak | 6035 MB (8 helpers), at the container's limit |
+| One helper's VmHWM | 706 MB (PNG, TIFF) to 965 MB (JPEG) |
+| The main process | 965 MB max RSS |
+| One answer | 854 ms median, 2.1 s at most (the timeout is 3 s) |
+
+Then 16 JPEG files of 100 MP (70 MB each), before and after files of 20 MiB or more were made at
+most two at a time (#79):
+
+| | Before | After |
+|---|---|---|
+| All helpers at once, at the peak | 4435 MB (8 helpers) | 1164 MB (2 helpers) |
+| One answer (median / max) | 869 / 1382 ms | 524 / 549 ms |
+| The whole grid | 4.3 s | 6.3 s |
+| The main process, max RSS | 568 MB | 596 MB |
+
+The grid takes longer, but each picture is answered sooner and far from the timeout, and the
+rest of the system keeps its memory.
+
 ## Hardening
 
 ### 2026-11-12

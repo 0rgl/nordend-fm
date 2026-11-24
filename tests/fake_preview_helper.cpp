@@ -10,7 +10,9 @@
 // max_line_bytes long at the default limits, about 3.5 GB, in a sparse memfd of that size.
 // entry-long: an archive entry with more written than said; entry-later: an entry written as
 // said, then more through a copy of its descriptor at the next request.
+// slow: a right 1x1 picture, 300 ms after each request (a long decode).
 #include <array>
+#include <chrono>
 #include <csignal>
 #include <cstdint>
 #include <cstdlib>
@@ -20,6 +22,7 @@
 #include <string>
 #include <string_view>
 #include <sys/mman.h>
+#include <thread>
 #include <unistd.h>
 
 #include "protocol.hpp"
@@ -151,6 +154,13 @@ int main(int argc, char** argv) {
         }
         if (mode == "unsealed") {
             if (!send_pixels(1, 1, 4, F_SEAL_SHRINK | F_SEAL_GROW)) {
+                return 1;
+            }
+            continue;
+        }
+        if (mode == "slow") {
+            std::this_thread::sleep_for(std::chrono::milliseconds{300});
+            if (!send_pixels(1, 1, 4, all_seals)) {
                 return 1;
             }
             continue;

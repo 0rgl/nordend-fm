@@ -234,6 +234,41 @@ TEST_CASE("helpers: a picture whose size wraps is refused before anything is cop
     }
 }
 
+TEST_CASE("helpers: large files take their turn, small ones never wait for them") {
+    const TempDir dir;
+    const fs::path large_a = dir.path / "a.jpg";
+    const fs::path large_b = dir.path / "b.jpg";
+    const fs::path small_a = dir.path / "c.jpg";
+    const fs::path small_b = dir.path / "d.jpg";
+    std::ofstream{large_a} << std::string(100, 'x');
+    std::ofstream{large_b} << std::string(100, 'x');
+    std::ofstream{small_a} << "x";
+    std::ofstream{small_b} << "x";
+    isolate::HelperOptions options = fake("slow");  // 300 ms a picture
+    options.max_helpers = 4;
+    options.timeout = std::chrono::seconds{5};
+    options.large_file = 50;
+    options.large_at_once = 1;
+    isolate::Helpers helpers{options};
+    // Two at once, timed: both made, and how long the pair took.
+    const auto both = [&](const picture::LoadRequest& first, const picture::LoadRequest& second) {
+        const auto start = std::chrono::steady_clock::now();
+        auto one = std::async(std::launch::async, [&] { return helpers.load(first); });
+        auto two = std::async(std::launch::async, [&] { return helpers.load(second); });
+        CHECK(one.get().failure == Failure::none);
+        CHECK(two.get().failure == Failure::none);
+        return std::chrono::steady_clock::now() - start;
+    };
+    static_cast<void>(both(request(small_a), request(small_b)));  // two helpers started first
+    constexpr auto one_picture = std::chrono::milliseconds{300};
+    CHECK(both(request(large_a), request(large_b)) >= 2 * one_picture);  // one after the other
+    CHECK(both(request(small_a), request(small_b)) < 2 * one_picture);   // side by side
+    CHECK(both(request(large_a), request(small_a)) < 2 * one_picture);   // small: no wait
+    picture::LoadRequest shown = request(large_b);
+    shown.jumps_queue = true;
+    CHECK(both(request(large_a), shown) < 2 * one_picture);  // the preview does not wait
+}
+
 TEST_CASE("helpers: a helper without its cage never works, and Nordend says why") {
     isolate::Helpers helpers{fake("no-sandbox")};
     const picture::Loaded loaded = helpers.load(request(kData / "blocks.png"));

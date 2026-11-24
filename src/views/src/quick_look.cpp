@@ -262,7 +262,8 @@ QuickLook::Slot& QuickLook::ensure(const fs::Entry& entry, bool current) {
                                         .mime = std::string{mime_->name(folder_->mime_of(entry))},
                                         .width = target_width_,
                                         .height = target_height_,
-                                        .types = mime_}](const core::CancelToken& token) {
+                                        .types = mime_,
+                                        .shown = current}](const core::CancelToken& token) {
                 const Clock::time_point started = Clock::now();
                 auto content = std::make_shared<preview::Content>(
                     source ? load_from_archive(provider, request, *source, token)

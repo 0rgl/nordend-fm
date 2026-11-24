@@ -65,6 +65,8 @@ struct Request {
     std::uint32_t height{0};
     // Types an archive's entries by name (their icons); none: untyped.
     std::shared_ptr<const fs::MimeDatabase> types;
+    // On screen now, not read ahead: a large picture does not wait behind thumbnails.
+    bool shown{false};
 };
 
 // The most entries Archive::top holds for Quick Look.

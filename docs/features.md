@@ -657,7 +657,9 @@ README's [What's next](../README.md#whats-next).
 
 A 4.26 MB binary (3.55 MB stripped) with 17 direct libraries; 24 MB of its own memory at start.
 Pictures are decoded in the `nordend-preview` helpers, which give their memory back after a quiet
-second (binary measured 2026-11-14, memory 2026-11-13).
+second; thumbnails of files of 20 MiB or more are decoded at most two at a time (Quick Look never
+waits for them), so a grid of 100 MP photos peaks at about 1.2 GB in the helpers instead of 4.4 GB
+(binary measured 2026-11-14, memory 2026-11-13 and 2026-11-24).
 
 ## Settings
 

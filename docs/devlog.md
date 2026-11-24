@@ -4,6 +4,27 @@ Work log, newest first. Each entry: what was done, decisions, measurements, open
 
 ---
 
+## 2026-11-28 — toward 0.10.3
+
+**Done**
+- #79: at most two pictures of large files at once. `HelperOptions` has `large_file` (20 MiB)
+  and `large_at_once` (2); `Helpers::load()` reads the file's size with `fstat` on the descriptor
+  it already holds, and a file of `large_file` bytes or more waits on `large_done_` (beside
+  `mutex_`) until fewer than `large_at_once` are being made, before it takes a helper. Smaller
+  files never wait, and neither does the picture shown in Quick Look: `preview::Request::shown`
+  becomes `picture::LoadRequest::jumps_queue`, so what the user is looking at never queues
+  behind thumbnails, while the neighbours read ahead do (at worst two large thumbnails and one
+  preview at once). Only stills are counted;
+  an animation's sequence keeps its own helper. A guard gives the turn back however the request
+  ends. The size on disk misses pictures that are small files but many pixels (a 0.6 MB PNG of
+  100 MP took 706 MB); a budget in pixels would need the size from the helper first, a protocol
+  change, left out. The threshold is not in `config.toml`. The fake helper's `slow` mode answers
+  after 300 ms, for the test: with the limit at one, two large files take twice as long as one,
+  while two small ones, a small one beside a large one, or a large one that jumps the queue run
+  side by side. Measured in [benchmarks](benchmarks.md#preview-helpers-memory).
+
+---
+
 ## 2026-11-27 — 0.10.2
 
 **Done**

@@ -33,6 +33,9 @@ struct LoadRequest {
     // The picture fits in max_width x max_height pixels (scaled down, never up).
     std::uint32_t max_width{0};
     std::uint32_t max_height{0};
+    // What the user is looking at (the picture shown in Quick Look): never waits behind
+    // thumbnails for a large file's turn in Nordend's helpers (HelperOptions::large_at_once).
+    bool jumps_queue{false};
 };
 
 struct Loaded {

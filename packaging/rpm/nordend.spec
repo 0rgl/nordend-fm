@@ -12,7 +12,7 @@
 %bcond check 1
 
 Name:           nordend
-Version:        0.10.2
+Version:        0.10.3
 Release:        1%{?dist}
 Summary:        Native Wayland file manager
 
@@ -127,6 +127,10 @@ test -x %{_vpath_builddir}/tests/nordend-tests
 %{zsh_completions_dir}/_nordend
 
 %changelog
+* Sat Nov 28 2026 0rgl <30941756+0rgl@users.noreply.github.com> - 0.10.3-1
+- Thumbnails of large files made at most two at a time, while the picture shown in Quick Look
+  never waits for them; a thumbnail that scrolls out of view stops being made, even mid-picture
+
 * Fri Nov 27 2026 0rgl <30941756+0rgl@users.noreply.github.com> - 0.10.2-1
 - Names sorted in the locale's alphabetical order; thumbnails removed with their files, and kept
   out of the cache for removable disks and folders named in config.toml; two inotify instances

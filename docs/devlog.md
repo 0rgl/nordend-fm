@@ -4,7 +4,7 @@ Work log, newest first. Each entry: what was done, decisions, measurements, open
 
 ---
 
-## 2026-11-28 — toward 0.10.3
+## 2026-11-28 — 0.10.3
 
 **Done**
 - #79: at most two pictures of large files at once. `HelperOptions` has `large_file` (20 MiB)
@@ -33,6 +33,13 @@ Work log, newest first. Each entry: what was done, decisions, measurements, open
   marker, and one finished before the stop is still stored. A new helper answers its first small
   picture in about 3 ms against 1 ms for a warm one, and a 100 MP picture takes 0.8 to 2 s, so
   letting a helper go costs far less than finishing.
+
+**Measured** (Release, in a `void-glibc-full` container with Void's GCC 14.2.1, as the README's
+numbers): nordend 5.58 MiB (4.62 stripped; 0.10.2: 5.57 / 4.62), nordend-preview 1.24 (1.11),
+nordend-portal 0.44 (0.35). About 71 200 lines of C++20 and 30 700 of tests, 754 test cases,
+green in the four builds. Every fuzz target for 15 minutes on the release's tree, about 24
+million runs in all (dng 15.7 million, text 2.9, ljpeg 2.7, archive 1.4, camera 1.1, tiff 0.6,
+picture 0.05; fewer than for 0.10.2, on a slower Ryzen 7 4800HS): nothing found.
 
 ---
 

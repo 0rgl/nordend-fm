@@ -41,6 +41,15 @@ green in the four builds. Every fuzz target for 15 minutes on the release's tree
 million runs in all (dng 15.7 million, text 2.9, ljpeg 2.7, archive 1.4, camera 1.1, tiff 0.6,
 picture 0.05; fewer than for 0.10.2, on a slower Ryzen 7 4800HS): nothing found.
 
+**After the release**
+- Packit built 0.10.3 in COPR by itself once the release was published (build 11404427, Fedora
+  43, 44 and 45 green), and it installs and runs in clean Fedora 43, 44 and 45 containers: the
+  Fedora 43 chroot added by hand for 0.10.2 was all it needed.
+- The openSUSE Tumbleweed job failed on #111 to #114 before building anything. The repository
+  was halfway through a glib2 update (`libglib-2_0-0` 2.90.2 beside `glib2-devel` 2.90.1, so
+  `harfbuzz-devel` could not be installed), and once its server answered 403. The other twelve
+  checks were green, so those pull requests were merged past it.
+
 ---
 
 ## 2026-11-27 — 0.10.2

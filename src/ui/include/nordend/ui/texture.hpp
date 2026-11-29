@@ -7,12 +7,14 @@
 namespace nordend::ui {
 
 // An RGBA image on the GPU, with mipmaps so that it stays smooth when drawn smaller. Made from
-// straight-alpha pixels (premultiplied on upload). Requires the GL context to be current for
-// construction and destruction, like the Renderer: create textures while drawing.
+// premultiplied pixels, as the renderer blends: filtering then never bleeds the color of
+// transparent pixels into the edges (picture::premultiply, on a worker). Requires the GL context to
+// be current for construction and destruction, like the Renderer: create textures while drawing.
 class Texture {
 public:
-    // rgba: width * height * 4 bytes, rows top to bottom.
-    Texture(std::uint32_t width, std::uint32_t height, std::span<const std::uint8_t> rgba);
+    // premultiplied_rgba: width * height * 4 bytes, rows top to bottom.
+    Texture(std::uint32_t width, std::uint32_t height,
+            std::span<const std::uint8_t> premultiplied_rgba);
     ~Texture();
 
     Texture(const Texture&) = delete;

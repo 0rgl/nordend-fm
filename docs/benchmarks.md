@@ -17,6 +17,25 @@ again. Newest results first in each section; the [devlog](devlog.md) tells the s
 
 ## DESIGN targets (ROADMAP 7.6)
 
+### 2026-11-29: textures premultiplied on the workers (#77)
+
+What left the loop thread: `ui::Texture` copied the pixels and multiplied them by alpha before
+the upload. The old copy and loop against `picture::premultiply()` in place, on a 3840x2160
+picture (Quick Look's largest on a 4K screen), GCC 15 `-O3` with the project's hardening,
+Ryzen 7 4800HS, median of 15:
+
+| Picture | Old, on the loop thread | New, on a worker |
+|---|---:|---:|
+| opaque (a photo) | 13.0 ms | 10.5 ms |
+| alpha 128 everywhere | 57.2 ms | 21.4 ms |
+
+A grid of 240 pictures of 3000x2000 (half JPEG, half PNG with alpha), thumbnails cached
+(`nordend-snapshot --columns DIR --keys Ctrl+2[,Ctrl+equal x5] --thumbnails CACHE --walk 200
+out.ppm 1440 810 2`, in a Fedora 45 container, radeonsi, five runs each) shows no difference:
+medians 2.3-2.5 ms and maxima 6.8-10.6 ms at the usual size, before and after; 2.0-2.1 ms and
+11.4-12.4 ms at the largest. The walk lets about 1 ms pass between frames, so few thumbnails
+arrive at once and none of them waited for the budget.
+
 ### 2026-11-14: Quick Look of an ORF, stage by stage
 
 Where an ORF's sharp picture spends its time, from the trace log this day added

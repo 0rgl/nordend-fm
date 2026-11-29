@@ -1,29 +1,18 @@
 #include "nordend/ui/texture.hpp"
 
 #include <GLES3/gl3.h>
-#include <vector>
 
 namespace nordend::ui {
 
-Texture::Texture(std::uint32_t width, std::uint32_t height, std::span<const std::uint8_t> rgba)
+Texture::Texture(std::uint32_t width, std::uint32_t height,
+                 std::span<const std::uint8_t> premultiplied_rgba)
     : width_{width}, height_{height} {
-    // Premultiplied, as the renderer blends: filtering then never bleeds the color of
-    // transparent pixels into the edges.
-    std::vector<std::uint8_t> premultiplied(rgba.begin(), rgba.end());
-    for (std::size_t i = 0; i + 3 < premultiplied.size(); i += 4) {
-        const unsigned alpha = premultiplied[i + 3];
-        if (alpha != 255) {
-            for (std::size_t c = 0; c < 3; ++c) {
-                premultiplied[i + c] =
-                    static_cast<std::uint8_t>(((premultiplied[i + c] * alpha) + 127U) / 255U);
-            }
-        }
-    }
     glGenTextures(1, &id_);
     glBindTexture(GL_TEXTURE_2D, id_);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, static_cast<GLsizei>(width),
-                 static_cast<GLsizei>(height), 0, GL_RGBA, GL_UNSIGNED_BYTE, premultiplied.data());
+                 static_cast<GLsizei>(height), 0, GL_RGBA, GL_UNSIGNED_BYTE,
+                 premultiplied_rgba.data());
     glGenerateMipmap(GL_TEXTURE_2D);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);

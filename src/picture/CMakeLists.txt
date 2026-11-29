@@ -16,6 +16,7 @@ add_library(nordend_picture
     src/load.cpp
     src/orientation.cpp
     src/png.cpp
+    src/premultiply.cpp
     src/scale.cpp
     src/wuffs.cpp)
 add_library(nordend::picture ALIAS nordend_picture)

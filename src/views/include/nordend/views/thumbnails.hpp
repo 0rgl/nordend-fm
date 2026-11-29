@@ -25,9 +25,12 @@ namespace nordend::views {
 class Thumbnails {
 public:
     static constexpr std::size_t kBudgetBytes = std::size_t{256} << 20;
+    // Pixels uploaded per frame: two large thumbnails, or 32 normal ones.
+    static constexpr std::size_t kUploadBytesPerFrame = std::size_t{8} << 20;
 
     Thumbnails(core::WorkerPool& pool, std::shared_ptr<const thumbs::Cache> cache,
-               std::function<void()> redraw);
+               std::function<void()> redraw,
+               std::size_t upload_bytes_per_frame = kUploadBytesPerFrame);
     ~Thumbnails();
 
     Thumbnails(const Thumbnails&) = delete;
@@ -43,8 +46,8 @@ public:
     // After each frame: cancels what this frame did not ask for, keeps to the budget.
     void end_frame();
 
-    // Thumbnails are being made (snapshots, tests).
-    [[nodiscard]] bool loading() const noexcept { return in_flight_ > 0; }
+    // Thumbnails are being made or wait for their upload (snapshots, tests).
+    [[nodiscard]] bool loading() const noexcept { return in_flight_ > 0 || waiting_ > 0; }
 
     [[nodiscard]] std::size_t texture_bytes() const noexcept { return bytes_; }
 
@@ -70,10 +73,13 @@ private:
     core::WorkerPool& pool_;
     std::shared_ptr<const thumbs::Cache> cache_;
     std::function<void()> redraw_;
+    std::size_t upload_budget_;
     std::unordered_map<std::string, Slot> slots_;  // by file, size and mtime
     std::uint64_t frame_{1};
     std::size_t bytes_{0};
     std::size_t in_flight_{0};
+    std::size_t waiting_{0};   // made, not uploaded yet
+    std::size_t uploaded_{0};  // pixel bytes this frame
     // False once destroyed: results still on their way find out here.
     std::shared_ptr<bool> alive_{std::make_shared<bool>(true)};
 };

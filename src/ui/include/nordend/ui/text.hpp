@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -63,6 +64,10 @@ struct GlyphBitmap {
 // Not thread-safe; owned by the UI thread. Throws std::runtime_error if no font can be loaded.
 class FontSystem {
 public:
+    // layout() keeps two generations of this many: what is drawn survives a full one, as long
+    // as a frame draws fewer (a frame draws hundreds).
+    static constexpr std::size_t kLayoutsPerGeneration = 4096;
+
     explicit FontSystem(const std::string& family = "sans-serif",
                         std::string monospace = "monospace");
     ~FontSystem();
@@ -78,6 +83,9 @@ public:
     const TextLayout& layout(std::string_view utf8, float size, float scale, float max_width = 0.0F,
                              Ellipsis ellipsis = Ellipsis::end,
                              Typeface typeface = Typeface::proportional);
+
+    // How many layout() calls had to shape their text (tests).
+    [[nodiscard]] std::size_t layouts_shaped() const noexcept;
 
     // Loads a font file outside the fontconfig fallback chain (an icon font): text never falls
     // back to it. Returns its font id, or nullopt when the file cannot be loaded.

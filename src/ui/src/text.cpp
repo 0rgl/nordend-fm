@@ -5,14 +5,18 @@
 #include FT_FREETYPE_H
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <format>
+#include <functional>
 #include <hb.h>
 #include <optional>
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <utility>
 
@@ -23,8 +27,76 @@ namespace {
 
 constexpr char32_t kReplacement = 0xFFFD;
 constexpr std::string_view kEllipsis = "…";
-constexpr std::size_t kMaxCachedLayouts = 8192;
 constexpr float kFixedPoint = 64.0F;  // FreeType and harfbuzz 26.6 units
+
+// What a layout depends on. Sizes compare by their bits (-0 and 0 differ; callers pass 0).
+struct LayoutKeyView {
+    std::string_view text;
+    float pixel_size;
+    float max_px;
+    Ellipsis ellipsis;
+    Typeface typeface;
+
+    bool operator==(const LayoutKeyView& other) const noexcept {
+        return text == other.text &&
+               std::bit_cast<std::uint32_t>(pixel_size) ==
+                   std::bit_cast<std::uint32_t>(other.pixel_size) &&
+               std::bit_cast<std::uint32_t>(max_px) == std::bit_cast<std::uint32_t>(other.max_px) &&
+               ellipsis == other.ellipsis && typeface == other.typeface;
+    }
+};
+
+struct LayoutKey {
+    std::string text;
+    float pixel_size;
+    float max_px;
+    Ellipsis ellipsis;
+    Typeface typeface;
+
+    [[nodiscard]] LayoutKeyView view() const noexcept {
+        return {.text = text,
+                .pixel_size = pixel_size,
+                .max_px = max_px,
+                .ellipsis = ellipsis,
+                .typeface = typeface};
+    }
+};
+
+// Transparent: a lookup with a LayoutKeyView allocates nothing.
+struct LayoutKeyHash {
+    using is_transparent = void;  // NOLINT(readability-identifier-naming): the standard's name
+
+    std::size_t operator()(const LayoutKeyView& key) const noexcept {
+        const std::uint64_t sizes =
+            (std::uint64_t{std::bit_cast<std::uint32_t>(key.pixel_size)} << 32U) |
+            std::bit_cast<std::uint32_t>(key.max_px);
+        const auto styles = static_cast<std::uint64_t>((static_cast<unsigned>(key.ellipsis) << 8U) |
+                                                       static_cast<unsigned>(key.typeface));
+        std::size_t hash = std::hash<std::string_view>{}(key.text);
+        for (const std::uint64_t value : {sizes, styles}) {
+            hash ^= std::hash<std::uint64_t>{}(value) + 0x9E3779B97F4A7C15U + (hash << 6U) +
+                    (hash >> 2U);
+        }
+        return hash;
+    }
+
+    std::size_t operator()(const LayoutKey& key) const noexcept { return (*this)(key.view()); }
+};
+
+struct LayoutKeyEqual {
+    using is_transparent = void;  // NOLINT(readability-identifier-naming): the standard's name
+
+    static LayoutKeyView view(const LayoutKeyView& key) noexcept { return key; }
+
+    static LayoutKeyView view(const LayoutKey& key) noexcept { return key.view(); }
+
+    template <class A, class B>
+    bool operator()(const A& a, const B& b) const noexcept {
+        return view(a) == view(b);
+    }
+};
+
+using Layouts = std::unordered_map<LayoutKey, TextLayout, LayoutKeyHash, LayoutKeyEqual>;
 
 struct Codepoint {
     char32_t value;
@@ -165,7 +237,11 @@ struct FontSystem::Impl {
     std::string monospace_family;
     bool monospace_found{false};
     hb_buffer_t* buffer{hb_buffer_create()};
-    std::unordered_map<std::string, TextLayout> cache;
+    // Lookups try layouts, then previous_layouts, whose hits move to layouts. A full layouts
+    // becomes previous_layouts: what is still drawn survives, the rest goes.
+    Layouts layouts;
+    Layouts previous_layouts;
+    std::size_t shaped{0};
 
     Impl(const std::string& family, std::string monospace)
         : monospace_family{std::move(monospace)} {
@@ -445,24 +521,44 @@ const TextLayout& FontSystem::layout(std::string_view utf8, float size, float sc
                                      float max_width, Ellipsis ellipsis, Typeface typeface) {
     const float pixel_size = size * scale;
     const float max_px = max_width * scale;
-    std::string key{utf8};
-    key += std::format("\x1f{}\x1f{}\x1f{}\x1f{}", pixel_size, max_px, static_cast<int>(ellipsis),
-                       static_cast<int>(typeface));
-
-    auto& cache = impl_->cache;
-    if (auto it = cache.find(key); it != cache.end()) {
+    const LayoutKeyView key{.text = utf8,
+                            .pixel_size = pixel_size,
+                            .max_px = max_px,
+                            .ellipsis = ellipsis,
+                            .typeface = typeface};
+    Layouts& layouts = impl_->layouts;
+    Layouts& previous = impl_->previous_layouts;
+    if (const auto it = layouts.find(key); it != layouts.end()) {
         return it->second;
     }
-    if (cache.size() >= kMaxCachedLayouts) {
-        cache.clear();
+    Layouts::node_type kept;
+    if (const auto it = previous.find(key); it != previous.end()) {
+        kept = previous.extract(it);
     }
+    if (layouts.size() >= kLayoutsPerGeneration) {
+        std::swap(layouts, previous);
+        layouts.clear();
+    }
+    if (!kept.empty()) {
+        return layouts.insert(std::move(kept)).position->second;
+    }
+    ++impl_->shaped;
     TextLayout layout = impl_->shape(utf8, pixel_size, typeface);
     // A measured width may come back a hair short from logical pixels.
     if (max_px > 0.0F && layout.width > max_px + (1.0F / kFixedPoint)) {
         layout = impl_->truncate(utf8, layout, max_px, ellipsis, typeface);
     }
-    return cache.emplace(std::move(key), std::move(layout)).first->second;
+    return layouts
+        .emplace(LayoutKey{.text = std::string{utf8},
+                           .pixel_size = pixel_size,
+                           .max_px = max_px,
+                           .ellipsis = ellipsis,
+                           .typeface = typeface},
+                 std::move(layout))
+        .first->second;
 }
+
+std::size_t FontSystem::layouts_shaped() const noexcept { return impl_->shaped; }
 
 std::optional<std::uint32_t> FontSystem::add_font_file(const std::string& path) {
     return add_font_data({}, path);

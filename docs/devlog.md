@@ -18,6 +18,15 @@ Work log, newest first. Each entry: what was done, decisions, measurements, open
   rest stays as pixels, asks for another frame, and counts in `loading()`; `nordend-snapshot`
   draws a frame whenever one is asked for while it waits, as a window does. Walking a grid of cached thumbnails shows no difference: see
   [benchmarks](benchmarks.md#2026-11-29-textures-premultiplied-on-the-workers-77).
+- #76: a text layout lookup allocates nothing, and a full cache keeps what is drawn.
+  `FontSystem::layout()` built its key with `std::format` (the text, then both sizes printed as
+  text) before every lookup, about 250 a frame in a details view. The key is now a struct (text,
+  sizes, ellipsis, typeface) looked up through a `std::string_view` with a transparent hash, the
+  sizes compared by their bits. Instead of clearing all 8192 layouts at once, the cache keeps two
+  generations of 4096: a hit in the older one moves its node to the newer one (same address, no
+  copy), and when the newer one is full the older one goes. A frame draws hundreds of labels, so
+  what is on screen is never shaped again. 250 hits take 20 us instead of 140 (see
+  [benchmarks](benchmarks.md#2026-11-29-text-layout-lookups-76)).
 
 ---
 

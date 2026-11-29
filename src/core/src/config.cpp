@@ -569,6 +569,12 @@ void read_document(const toml::table& root, Reader& reader, Config& config) {
                 node, "open", {{"programs", [&](const toml::node& value, const std::string& path) {
                                     reader.read_bool(value, path, config.open.programs);
                                 }}});
+        } else if (key.str() == "view") {
+            reader.read_section(
+                node, "view",
+                {{"per_folder", [&](const toml::node& value, const std::string& path) {
+                      reader.read_bool(value, path, config.view.per_folder);
+                  }}});
         } else if (key.str() == "sidebar") {
             Config::Sidebar& sidebar = config.sidebar;
             const auto names = [&](std::span<const std::string_view> allowed,

@@ -223,13 +223,19 @@ std::vector<PaletteItem> Browser::palette_items() {
     for (const SortChoice& choice : sort_keys) {
         if (order.key != choice.key) {
             add(choice.id, choice.label, "",
-                [this, key = choice.key] { set_sort(key, sort_order().descending); });
+                [this, key = choice.key] { choose_sort(key, sort_order().descending); });
         }
     }
     if (order.descending) {
-        add("sort:ascending", "Sort Ascending", "", [this] { set_sort(sort_order().key, false); });
+        add("sort:ascending", "Sort Ascending", "",
+            [this] { choose_sort(sort_order().key, false); });
     } else {
-        add("sort:descending", "Sort Descending", "", [this] { set_sort(sort_order().key, true); });
+        add("sort:descending", "Sort Descending", "",
+            [this] { choose_sort(sort_order().key, true); });
+    }
+    if (has_folder_view()) {
+        add("forget_folder_view", "Forget This Folder's View", "",
+            [this] { forget_folder_view(); });
     }
     if (folder) {
         view_command("zoom_in", "Zoom In", "Ctrl++", XKB_KEY_plus, {.ctrl = true});

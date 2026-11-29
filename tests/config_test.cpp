@@ -387,6 +387,18 @@ TEST_CASE("terminal: a program and a list of strings, else nothing changes") {
     }
 }
 
+TEST_CASE("view: per_folder is off unless turned on; anything but a boolean is reported") {
+    CHECK_FALSE(parse("").config.view.per_folder);
+    const auto on = parse("[view]\nper_folder = true\n");
+    CHECK(on.problems.empty());
+    CHECK(on.config.view.per_folder);
+    const auto wrong = parse("[view]\nper_folder = 1\n");
+    REQUIRE(wrong.problems.size() == 1);
+    CHECK(contains(wrong.problems[0], "'view.per_folder'"));
+    CHECK_FALSE(wrong.config.view.per_folder);
+    CHECK(parse("[view]\nmode = \"grid\"\n").problems.size() == 1);
+}
+
 TEST_CASE("open: programs may be turned off; anything but a boolean is reported") {
     const auto off = parse("[open]\nprograms = false\n");
     CHECK(off.problems.empty());

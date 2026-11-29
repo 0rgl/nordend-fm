@@ -124,7 +124,7 @@ Browser::Browser(core::EventLoop& loop, core::WorkerPool& pool, fs::DirectoryWat
                 .close = [this](std::size_t index) { close_tab(index); },
                 .add = [this] { new_tab(); }}},
       status_bar_{loop, pool, redraw,
-                  [this](std::size_t view) { set_mode(static_cast<Mode>(view)); },
+                  [this](std::size_t view) { choose_mode(static_cast<Mode>(view)); },
                   [this] { shortcuts_.open(); }},
       pick_bar_{redraw,
                 {.accept = [this] { accept_pick(); },
@@ -218,14 +218,8 @@ Pane& Browser::add_pane(std::size_t at) {
     };
     added.columns.set_zoom_handler(lists);
     added.details.set_zoom_handler(lists);
-    // A click on a title of the details sorts the whole window.
-    added.details.set_sort_handler([this](const fs::SortOrder& order) {
-        for (const std::unique_ptr<Pane>& each : panes_) {
-            each->details.set_sort(order.key, order.descending);
-            each->columns.set_order(each->details.order());
-            each->grid.set_order(each->details.order());
-        }
-    });
+    added.details.set_sort_handler(
+        [this](const fs::SortOrder& order) { choose_sort(order.key, order.descending); });
     if (panes_.size() > 1) {
         // The window's order and column widths; the zoom of the tab it comes from (the one shown,
         // which the insertion after it did not move).
@@ -286,22 +280,28 @@ void Browser::open_tab(const std::filesystem::path& directory, bool show) {
     }
     note_location();  // where the tab shown was, for its history
     const Mode mode = pane().mode;
+    const Mode chosen = pane().chosen;
     const std::size_t from = active_;
     leave_pane();
     add_pane(from + 1);
     active_ = from + 1;
     pane().mode = mode;
-    open(directory);  // into the new pane: its first step
+    pane().chosen = chosen;
+    pane().mode = mode_for(pane(), directory);  // a pane with nothing shown takes it at once
+    open(directory);                            // into the new pane: its first step
     enter_pane();
 }
 
 void Browser::open_tab_behind(const std::filesystem::path& directory) {
     note_location();
     const Mode mode = pane().mode;
+    const Mode chosen = pane().chosen;
     const std::size_t from = active_;
     add_pane(from + 1);
     active_ = from + 1;
     pane().mode = mode;
+    pane().chosen = chosen;
+    pane().mode = mode_for(pane(), directory);  // set_mode() would replay the pointer here
     open(directory);
     active_ = from;
     show_message(std::format("Opened “{}” in a new tab", directory.filename().string()), false);
@@ -2526,6 +2526,7 @@ void Browser::rename(const std::shared_ptr<Folder>& folder, const std::string& f
 }
 
 void Browser::open(const std::filesystem::path& directory) {
+    take_folder_view(directory, false);  // sorted once, as it is listed
     pane().columns.open(directory);
     if (pane().mode == Mode::grid) {
         pane().columns.suspend();
@@ -2534,6 +2535,7 @@ void Browser::open(const std::filesystem::path& directory) {
         pane().columns.suspend();
         pane().details.show(pane().columns.focused_folder());
     }
+    take_folder_view(directory, true);
     note_location();
 }
 
@@ -2585,22 +2587,30 @@ void Browser::show_items(const std::vector<std::filesystem::path>& items, bool d
     redraw_();
 }
 
-void Browser::note_location() { note_location(pane()); }
+void Browser::note_location() {
+    // A folder gone into in the grid or the details takes its view; walking through the columns
+    // leaves them as they are.
+    if (note_location(pane()) && per_folder_ && pane().mode != Mode::columns) {
+        if (const std::shared_ptr<Folder> shown = current_folder()) {
+            take_folder_view(shown->path(), true);
+        }
+    }
+}
 
-void Browser::note_location(Pane& pane) {
+bool Browser::note_location(Pane& pane) {
     if (pane.mode == Mode::columns && pane.columns.revealing()) {
-        return;  // noted once the columns have unfolded
+        return false;  // noted once the columns have unfolded
     }
     const std::shared_ptr<Folder> shown = folder_of(pane);
     if (!shown) {
-        return;
+        return false;
     }
     const fs::Entry* const cursor = shown->cursor_entry();
     if (!pane.history.empty() && pane.history[pane.here].folder == shown->path()) {
         if (cursor != nullptr) {
             pane.history[pane.here].cursor = cursor->name;
         }
-        return;
+        return false;
     }
     if (!pane.history.empty()) {
         pane.history.erase(pane.history.begin() + static_cast<std::ptrdiff_t>(pane.here) + 1,
@@ -2611,6 +2621,7 @@ void Browser::note_location(Pane& pane) {
         pane.history.erase(pane.history.begin());
     }
     pane.here = pane.history.size() - 1;
+    return true;
 }
 
 void Browser::back() { travel(-1); }
@@ -2680,10 +2691,119 @@ std::size_t Browser::grid_index(std::int32_t pixels) {
 
 void Browser::set_sort(fs::SortKey key, bool descending) {
     for (const std::unique_ptr<Pane>& each : panes_) {
-        each->details.set_sort(key, descending);
-        each->columns.set_order(each->details.order());
-        each->grid.set_order(each->details.order());
+        order_pane(*each, key, descending);
     }
+}
+
+void Browser::order_pane(Pane& pane, fs::SortKey key, bool descending) {
+    pane.details.set_sort(key, descending);
+    pane.columns.set_order(pane.details.order());
+    pane.grid.set_order(pane.details.order());
+}
+
+void Browser::choose_sort(fs::SortKey key, bool descending) {
+    chosen_sort_ = key;
+    chosen_descending_ = descending;
+    if (!per_folder_) {
+        set_sort(key, descending);
+        return;
+    }
+    // The tab shown, the others on its folder, and those where the folder has no order of its
+    // own.
+    const std::shared_ptr<Folder> shown = current_folder();
+    for (const std::unique_ptr<Pane>& each : panes_) {
+        const std::shared_ptr<Folder> folder = folder_of(*each);
+        if (each.get() == &pane() || !folder || folder_views_.find(folder->path()) == nullptr ||
+            (shown && folder->path() == shown->path())) {
+            order_pane(*each, key, descending);
+        }
+    }
+    remember_folder_view();
+}
+
+void Browser::choose_mode(Mode mode) {
+    pane().chosen = mode;
+    set_mode(mode);
+    remember_folder_view();
+}
+
+void Browser::set_per_folder(bool on) {
+    if (on == per_folder_) {
+        return;
+    }
+    if (on) {
+        for (const std::unique_ptr<Pane>& each : panes_) {
+            each->chosen = each->mode;
+        }
+        chosen_sort_ = sort_order().key;
+        chosen_descending_ = sort_order().descending;
+        per_folder_ = true;
+        if (const std::shared_ptr<Folder> folder = current_folder()) {
+            take_folder_view(folder->path(), true);  // the others as they are opened
+        }
+    } else {
+        per_folder_ = false;
+        set_sort(chosen_sort_, chosen_descending_);
+        set_mode(pane().chosen);
+        for (const std::unique_ptr<Pane>& each : panes_) {
+            each->chosen = each->mode;  // what state.toml keeps of a tab now
+        }
+    }
+    redraw_();
+}
+
+bool Browser::has_folder_view() const {
+    const std::shared_ptr<Folder> folder = current_folder();
+    return per_folder_ && folder && !folder->is_trash() &&
+           folder_views_.find(folder->path()) != nullptr;
+}
+
+void Browser::forget_folder_view() {
+    const std::shared_ptr<Folder> folder = current_folder();
+    if (!per_folder_ || !folder) {
+        return;
+    }
+    folder_views_ = folder_views_.without(folder->path());
+    take_folder_view(folder->path(), true);
+}
+
+Browser::Mode Browser::mode_for(const Pane& pane, const std::filesystem::path& folder) const {
+    if (!per_folder_) {
+        return pane.mode;
+    }
+    const State::FolderView* own = folder_views_.find(folder);
+    return own != nullptr ? static_cast<Mode>(own->mode) : pane.chosen;
+}
+
+void Browser::take_folder_view(const std::filesystem::path& folder, bool shown) {
+    if (!per_folder_) {
+        return;
+    }
+    const State::FolderView* own = folder_views_.find(folder);
+    const fs::SortKey key = own != nullptr ? own->sort_key : chosen_sort_;
+    const bool descending = own != nullptr ? own->sort_descending : chosen_descending_;
+    if (sort_order().key != key || sort_order().descending != descending) {
+        order_pane(pane(), key, descending);
+    }
+    // Without the pointer's replay that set_mode() makes: the next motion finds the view.
+    if (const Mode mode = mode_for(pane(), folder);
+        shown && mode != pane().mode && current_folder()) {
+        if (pointer_target_ == Target::view) {
+            view_pointer({.kind = ui::PointerEvent::Kind::leave}, Clock::now());
+        }
+        show_mode(mode);
+    }
+}
+
+void Browser::remember_folder_view() {
+    const std::shared_ptr<Folder> folder = current_folder();
+    if (!per_folder_ || !folder || folder->is_trash()) {
+        return;  // the trash has no path of its own to keep
+    }
+    folder_views_ = folder_views_.with({.folder = folder->path(),
+                                        .mode = static_cast<State::Mode>(pane().mode),
+                                        .sort_key = sort_order().key,
+                                        .sort_descending = sort_order().descending});
 }
 
 MenuItem Browser::sort_menu() {
@@ -2720,13 +2840,21 @@ MenuItem Browser::sort_menu() {
     for (const Key& choice_of : sort_keys) {
         sort.children.push_back(
             choice(choice_of.id, choice_of.label, now.key == choice_of.key,
-                   [this, key = choice_of.key] { set_sort(key, sort_order().descending); }));
+                   [this, key = choice_of.key] { choose_sort(key, sort_order().descending); }));
     }
     sort.children.push_back(choice(
         "sort:ascending", "Ascending", !now.descending,
-        [this] { set_sort(sort_order().key, false); }, true));
+        [this] { choose_sort(sort_order().key, false); }, true));
     sort.children.push_back(choice("sort:descending", "Descending", now.descending,
-                                   [this] { set_sort(sort_order().key, true); }));
+                                   [this] { choose_sort(sort_order().key, true); }));
+    if (has_folder_view()) {
+        MenuItem forget;
+        forget.id = "forget_folder_view";
+        forget.label = "Forget This Folder's View";
+        forget.separator = true;
+        forget.action = [this] { forget_folder_view(); };
+        sort.children.push_back(std::move(forget));
+    }
     return sort;
 }
 
@@ -2773,19 +2901,20 @@ static_assert(static_cast<int>(State::Mode::columns) == static_cast<int>(Browser
 
 State Browser::state() const {
     State state;
-    state.mode = static_cast<State::Mode>(pane().mode);
+    state.mode = static_cast<State::Mode>(per_folder_ ? pane().chosen : pane().mode);
     state.show_hidden = show_hidden_;
     state.sidebar_visible = sidebar_visible_;
     state.sidebar_width = sidebar_.width();
     state.info_visible = info_visible_;
     state.info_width = info_pane_.width();
     state.info_expanded = info_pane_.expanded();
-    state.sort_key = pane().details.order().key;
-    state.sort_descending = pane().details.order().descending;
+    state.sort_key = per_folder_ ? chosen_sort_ : sort_order().key;
+    state.sort_descending = per_folder_ ? chosen_descending_ : sort_order().descending;
     state.details_widths = pane().details.widths();
     state.list_size = pane().details.list_size();
     state.grid_icon = static_cast<std::int32_t>(pane().grid.icon_size());
     state.palette_recent = palette_recent_;
+    state.folder_views = folder_views_;
     if (panes_.size() > 1) {  // one tab: nothing to restore, the start folder is the start's
         for (std::size_t i = 0; i < panes_.size() && i < State::kMaxTabs; ++i) {
             const Pane& each = *panes_[i];
@@ -2802,10 +2931,11 @@ State Browser::state() const {
     return state;
 }
 
-State::Tab Browser::tab_of(const Pane& pane) {
+State::Tab Browser::tab_of(const Pane& pane) const {
     const std::shared_ptr<Folder> folder = folder_of(pane);
+    // With per_folder, the view chosen last: the folder's own comes back with it.
     State::Tab tab{.folder = folder ? folder->path() : std::filesystem::path{},
-                   .mode = static_cast<State::Mode>(pane.mode),
+                   .mode = static_cast<State::Mode>(per_folder_ ? pane.chosen : pane.mode),
                    .root = {},
                    .cursor = {},
                    .list_size = {},
@@ -2823,9 +2953,12 @@ State::Tab Browser::tab_of(const Pane& pane) {
 
 void Browser::restore_tab(const State::Tab& tab, std::size_t window_list, std::size_t window_grid) {
     pane().mode = static_cast<Mode>(tab.mode);
+    pane().chosen = pane().mode;
+    pane().mode = mode_for(pane(), tab.folder);
     const std::filesystem::path relative = tab.folder.lexically_relative(tab.root);
     if (pane().mode == Mode::columns && folder_there(tab.root) && !relative.empty() &&
         *relative.begin() != "..") {
+        take_folder_view(tab.folder, false);
         // The columns unfold as they were, down to the cursor in the folder shown.
         pane().columns.reveal(tab.root, tab.cursor.empty() ? tab.folder : tab.folder / tab.cursor);
     } else {
@@ -2870,6 +3003,9 @@ void Browser::apply(const State& state) {
     show_hidden_ = state.show_hidden;
     sidebar_.set_show_hidden(state.show_hidden);
     palette_recent_ = state.palette_recent;
+    folder_views_ = state.folder_views;
+    chosen_sort_ = state.sort_key;
+    chosen_descending_ = state.sort_descending;
     for (const std::unique_ptr<Pane>& each : panes_) {
         each->columns.set_show_hidden(state.show_hidden);
         each->grid.set_show_hidden(state.show_hidden);
@@ -2885,6 +3021,7 @@ void Browser::apply(const State& state) {
     set_list_size(state.list_size);
     set_grid_size(grid_index(state.grid_icon));
     const auto mode = static_cast<Mode>(state.mode);
+    pane().chosen = mode;
     if (current_folder()) {
         set_mode(mode);
     } else {
@@ -2894,21 +3031,23 @@ void Browser::apply(const State& state) {
 }
 
 void Browser::set_mode(Mode mode) {
-    if (mode == pane().mode) {
-        return;
-    }
-    std::shared_ptr<Folder> folder = current_folder();
-    if (!folder) {
+    if (mode == pane().mode || !current_folder()) {
         return;
     }
     // The view that leaves forgets the pointer; the one that comes finds it where it is.
     const auto now = Clock::now();
-    const ui::PointerEvent leave{.kind = ui::PointerEvent::Kind::leave};
-    const ui::PointerEvent motion{
-        .kind = ui::PointerEvent::Kind::motion, .x = pointer_x_, .y = pointer_y_};
     if (pointer_target_ == Target::view) {
-        view_pointer(leave, now);
+        view_pointer({.kind = ui::PointerEvent::Kind::leave}, now);
     }
+    show_mode(mode);
+    if (pointer_inside_) {
+        dispatch_pointer({.kind = ui::PointerEvent::Kind::motion, .x = pointer_x_, .y = pointer_y_},
+                         now);
+    }
+}
+
+void Browser::show_mode(Mode mode) {
+    std::shared_ptr<Folder> folder = current_folder();
     if (pane().mode == Mode::columns) {
         pane().columns.suspend();
     }
@@ -2923,9 +3062,6 @@ void Browser::set_mode(Mode mode) {
         case Mode::details:
             pane().details.show(std::move(folder));
             break;
-    }
-    if (pointer_inside_) {
-        dispatch_pointer(motion, now);
     }
     redraw_();
 }
@@ -3652,7 +3788,8 @@ void Browser::draw_navigation(ui::Renderer& renderer, const ui::Rect& row,
 }
 
 void Browser::go_to(const std::filesystem::path& folder, const std::string& child) {
-    if (pane().mode == Mode::columns) {
+    if (pane().mode == Mode::columns && mode_for(pane(), folder) == Mode::columns) {
+        take_folder_view(folder, false);
         // The column that shows folder already has its cursor on child.
         if (!pane().columns.focus_folder(folder)) {
             pane().columns.reveal(folder, child.empty() ? folder : folder / child);
@@ -4757,13 +4894,13 @@ void Browser::run(Command command, Clock::time_point now) {
         case Command::none:
             break;
         case Command::columns_view:
-            set_mode(Mode::columns);
+            choose_mode(Mode::columns);
             break;
         case Command::grid_view:
-            set_mode(Mode::grid);
+            choose_mode(Mode::grid);
             break;
         case Command::details_view:
-            set_mode(Mode::details);
+            choose_mode(Mode::details);
             break;
         case Command::toggle_info:
             set_info_visible(!info_visible_);

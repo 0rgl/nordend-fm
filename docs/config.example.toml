@@ -62,6 +62,12 @@ follow_accent = true
 # Scripts never start this way: they open as text. false: Nordend never starts a program.
 programs = true
 
+[view]
+# A view (Ctrl+1, 2, 3) and an order (Sort By) chosen in a folder are remembered for it, in
+# state.toml, and come back whenever it is opened; other folders take the ones chosen last.
+# Walking through the columns leaves them columns. Read live.
+per_folder = false
+
 [sidebar]
 # A folder tree under the places: a chevron unfolds a folder's subfolders. Read live.
 tree = false

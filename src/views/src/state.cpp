@@ -7,13 +7,17 @@
 #include <cstdlib>
 #include <fcntl.h>
 #include <format>
+#include <iterator>
+#include <memory>
 #include <mutex>
 #include <optional>
+#include <ranges>
 #include <sys/file.h>
 #include <system_error>
 #include <thread>
 #include <toml++/toml.hpp>
 #include <unistd.h>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -355,6 +359,49 @@ StateResult parse_state(std::string_view text, std::string_view source) {
             }
         }
     }
+
+    // [[folder_view]]: folder, mode, sort, descending. One that cannot be used is left out.
+    if (const toml::node* views = root.get("folder_view")) {
+        const auto problem = [&](const toml::node& node, std::string_view what) {
+            const toml::source_position where = node.source().begin;
+            result.problems.push_back(std::format("{}:{}:{}: {}; that folder's view is left out",
+                                                  source, where.line, where.column, what));
+        };
+        std::vector<State::FolderView> list;
+        if (const toml::array* array = views->as_array(); array == nullptr) {
+            problem(*views, "'folder_view' must be a list of tables ([[folder_view]])");
+        } else {
+            for (const toml::node& node : *array) {
+                const toml::table* table = node.as_table();
+                const std::optional<std::string_view> folder =
+                    table != nullptr ? (*table)["folder"].value<std::string_view>() : std::nullopt;
+                const std::optional<std::string_view> mode =
+                    table != nullptr ? (*table)["mode"].value<std::string_view>() : std::nullopt;
+                const std::optional<std::string_view> sort =
+                    table != nullptr ? (*table)["sort"].value<std::string_view>() : std::nullopt;
+                const auto* found_mode = std::ranges::find_if(
+                    kModes, [&](const auto& pair) { return mode == pair.first; });
+                const auto* found_sort = std::ranges::find_if(
+                    kSortKeys, [&](const auto& pair) { return sort == pair.first; });
+                const toml::node* descending =
+                    table != nullptr ? table->get("descending") : nullptr;
+                if (!folder || folder->empty() || folder->front() != '/' ||
+                    found_mode == kModes.end() || found_sort == kSortKeys.end() ||
+                    (descending != nullptr && !descending->is_boolean())) {
+                    problem(node,
+                            "a folder's view needs an absolute 'folder', a 'mode' and a 'sort', "
+                            "and 'descending' true or false");
+                    continue;
+                }
+                list.push_back(
+                    {.folder = std::filesystem::path{*folder},
+                     .mode = found_mode->second,
+                     .sort_key = found_sort->second,
+                     .sort_descending = descending != nullptr && descending->value_or(false)});
+            }
+        }
+        s.folder_views = State::FolderViews{std::move(list)};
+    }
     return result;
 }
 
@@ -409,6 +456,19 @@ std::string format_state(const State& s) {
             tabs += "shown = true\n";
         }
     }
+    std::string views;
+    for (const State::FolderView& view : s.folder_views.list()) {
+        const std::string folder = view.folder.string();
+        if (!valid_utf8(folder)) {
+            continue;
+        }
+        views += std::format("\n[[folder_view]]\nfolder = {}\nmode = \"{}\"\nsort = \"{}\"\n",
+                             toml_string(folder), word_of(kModes, view.mode),
+                             word_of(kSortKeys, view.sort_key));
+        if (view.sort_descending) {
+            views += "descending = true\n";
+        }
+    }
     return std::format(
                "# How Nordend was left, read at start. Written by Nordend: no need to edit it.\n"
                "\n"
@@ -446,7 +506,60 @@ std::string format_state(const State& s) {
                s.info_width, flag(s.info_expanded), word_of(kSortKeys, s.sort_key),
                flag(s.sort_descending), s.details_widths[0], s.details_widths[1],
                s.details_widths[2], s.window_width, s.window_height, flag(s.maximized), recent) +
-           tabs;
+           tabs + views;
+}
+
+State::FolderViews::FolderViews(std::vector<FolderView> list) {
+    // The last of each folder's, the newest kMax, oldest first.
+    std::vector<FolderView> kept;
+    std::unordered_set<std::string> seen;
+    for (auto view = list.rbegin(); view != list.rend() && kept.size() < kMax; ++view) {
+        if (seen.insert(view->folder.native()).second) {
+            kept.push_back(std::move(*view));
+        }
+    }
+    std::ranges::reverse(kept);
+    list_ = std::make_shared<const std::vector<FolderView>>(std::move(kept));
+}
+
+const std::vector<State::FolderView>& State::FolderViews::list() const noexcept {
+    static const std::vector<FolderView> kNone;
+    return list_ ? *list_ : kNone;
+}
+
+const State::FolderView* State::FolderViews::find(const std::filesystem::path& folder) const {
+    const std::vector<FolderView>& all = list();
+    const auto found = std::ranges::find_if(
+        all, [&](const FolderView& view) { return view.folder.native() == folder.native(); });
+    return found == all.end() ? nullptr : &*found;
+}
+
+State::FolderViews State::FolderViews::with(FolderView view) const {
+    std::vector<FolderView> next;
+    next.reserve(std::min(list().size() + 1, kMax));
+    const bool full = list().size() >= kMax && find(view.folder) == nullptr;
+    for (const FolderView& each : list() | std::views::drop(full ? 1 : 0)) {
+        if (each.folder.native() != view.folder.native()) {
+            next.push_back(each);
+        }
+    }
+    next.push_back(std::move(view));
+    FolderViews out;
+    out.list_ = std::make_shared<const std::vector<FolderView>>(std::move(next));
+    return out;
+}
+
+State::FolderViews State::FolderViews::without(const std::filesystem::path& folder) const {
+    if (find(folder) == nullptr) {
+        return *this;
+    }
+    std::vector<FolderView> next;
+    std::ranges::copy_if(list(), std::back_inserter(next), [&](const FolderView& view) {
+        return view.folder.native() != folder.native();
+    });
+    FolderViews out;
+    out.list_ = std::make_shared<const std::vector<FolderView>>(std::move(next));
+    return out;
 }
 
 namespace {
@@ -517,6 +630,25 @@ State merged_state(const State& base, const State& mine, const State& theirs) {
     take(out, base, mine, &State::window_width, &State::window_height, &State::maximized);
     take(out, base, mine, &State::tabs, &State::shown_tab);
     take(out, base, mine, &State::palette_recent);
+    // Folder by folder: what this window set or forgot since base, over theirs.
+    if (mine.folder_views != base.folder_views) {
+        State::FolderViews views = theirs.folder_views;
+        for (const State::FolderView& view : mine.folder_views.list()) {
+            const State::FolderView* before = base.folder_views.find(view.folder);
+            if (before == nullptr || *before != view) {
+                views = views.with(view);
+            }
+        }
+        // Gone from a full list may be only the oldest making room, not forgotten.
+        if (mine.folder_views.list().size() < State::FolderViews::kMax) {
+            for (const State::FolderView& view : base.folder_views.list()) {
+                if (mine.folder_views.find(view.folder) == nullptr) {
+                    views = views.without(view.folder);
+                }
+            }
+        }
+        out.folder_views = std::move(views);
+    }
     return out;
 }
 

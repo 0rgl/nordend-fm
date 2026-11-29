@@ -36,6 +36,16 @@ medians 2.3-2.5 ms and maxima 6.8-10.6 ms at the usual size, before and after; 2
 11.4-12.4 ms at the largest. The walk lets about 1 ms pass between frames, so few thumbnails
 arrive at once and none of them waited for the budget.
 
+### 2026-11-29: text layout lookups (#76)
+
+`FontSystem::layout()` for 250 file names already cached, as a details view draws them each frame
+(a small program linked against `nordend_ui`, GCC 15 `-O2`, Ryzen 7 4800HS, 2000 rounds, three
+runs): median 138-142 us before, with a `std::format` key per lookup; 19.6 us after, with the
+transparent lookup. Scrolling 10 000 entries in the details view (`nordend-snapshot --columns DIR
+--keys Ctrl+3 --bench 600 out.ppm 1440 810 2`, Fedora 45 container, radeonsi, five runs) stays at
+medians of 1.5-1.95 ms before and 1.8-1.9 ms after: each frame waits for the GPU (`glFinish`),
+so the 0.12 ms saved on the CPU does not show.
+
 ### 2026-11-14: Quick Look of an ORF, stage by stage
 
 Where an ORF's sharp picture spends its time, from the trace log this day added

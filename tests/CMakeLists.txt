@@ -34,6 +34,7 @@ add_executable(nordend-tests
     tiff_test.cpp
     image_test.cpp
     links_test.cpp
+    layout_cache_test.cpp
     load_test.cpp
     memory_test.cpp
     mime_test.cpp

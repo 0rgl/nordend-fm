@@ -46,6 +46,22 @@ transparent lookup. Scrolling 10 000 entries in the details view (`nordend-snaps
 medians of 1.5-1.95 ms before and 1.8-1.9 ms after: each frame waits for the GPU (`glFinish`),
 so the 0.12 ms saved on the CPU does not show.
 
+### 2026-11-29: glyph atlases made when needed (#67)
+
+A details view of 10 000 entries with Polish letters in their names, scrolled from top to bottom
+(`nordend-snapshot --columns DIR --keys Ctrl+3 --font-size PX --bench 600 --memory out.ppm W H
+2`), in a Fedora 45 container on the Renoir iGPU (radeonsi). The peak of `drm-memory-vram` in
+the process's `fdinfo`, sampled every 50 ms, the same in three runs each:
+
+| Window | Font | Atlases before | VRAM before | Atlases after | VRAM after |
+|---|---:|---:|---:|---:|---:|
+| 2880x1620 | 13 px | 21.0 MB | 58.3 MiB | 1.0 MB | 36.8 MiB |
+| 3840x2160 | 20 px | 21.0 MB | 71.9 MiB | 1.0 MB | 50.3 MiB |
+
+Mesa gives the whole texture at once, so the 20 MiB not made is 20 MiB less of the GPU's
+memory, which on an integrated GPU is the system's RAM. Neither run filled the 1024x1024 text
+atlas, so it never grew.
+
 ### 2026-11-14: Quick Look of an ORF, stage by stage
 
 Where an ORF's sharp picture spends its time, from the trace log this day added

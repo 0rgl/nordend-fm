@@ -39,8 +39,10 @@ struct BoxStyle {
 // they stay sharp at fractional scales.
 //
 // Usage per frame: begin_frame, any number of draw/clip calls, end_frame. Draw order is
-// paint order, also between boxes and text. Glyphs are rasterized on first use into two
-// 2048x2048 atlases (coverage and color) and reused across frames. Requires the GL context to be
+// paint order, also between boxes and text. Glyphs are rasterized on first use into atlases
+// (coverage, and color once a color glyph comes) and reused across frames. An atlas starts at
+// 1024x1024 and grows to 2048x2048 the first time it fills; whenever it fills, its glyphs start
+// over. Requires the GL context to be
 // current for every call, including construction and destruction. Throws std::runtime_error if the
 // shaders fail to build.
 class Renderer {
@@ -76,7 +78,8 @@ public:
 
     [[nodiscard]] FontSystem& fonts() noexcept { return fonts_; }
 
-    // GPU bytes of the two glyph atlases (the memory report).
+    // GPU bytes of the glyph atlases made by every Renderer in the process: one per window, and
+    // each window is a process of its own (the memory report).
     [[nodiscard]] static std::size_t atlas_bytes() noexcept;
 
     void draw_box(const Rect& rect, const BoxStyle& style);

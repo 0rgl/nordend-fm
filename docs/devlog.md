@@ -27,6 +27,15 @@ Work log, newest first. Each entry: what was done, decisions, measurements, open
   copy), and when the newer one is full the older one goes. A frame draws hundreds of labels, so
   what is on screen is never shaped again. 250 hits take 20 us instead of 140 (see
   [benchmarks](benchmarks.md#2026-11-29-text-layout-lookups-76)).
+- #67: the glyph atlases are made as they are needed. Both were made at 2048x2048 at start, 4
+  MiB for text (`R8`) and 16 MiB for color glyphs (`RGBA8`), and Mesa reserved all of it. The
+  color atlas is now made for the first color glyph (an emoji in a name), and an atlas starts at
+  1024x1024 and grows to 2048x2048 the first time it fills. A full atlas starts over on its own:
+  the glyphs of the other one stay. If the GPU has no memory for the larger texture, the atlas
+  stays at 1024 and the log says so. `Renderer::atlas_bytes()` counts what is allocated. A window
+  takes 21 MiB less VRAM (58.3 -> 36.8 MiB at 2880x1620, 71.9 -> 50.3 at 3840x2160 with a 20 px
+  font), and the text atlas did not fill at 1024 in either: see
+  [benchmarks](benchmarks.md#2026-11-29-glyph-atlases-made-when-needed-67).
 
 ---
 

@@ -435,6 +435,12 @@ README's [What's next](../README.md#whats-next).
   `[sidebar]` in `config.toml`, read live): the places by name (home, downloads, trash…), the
   disks by mount point or by their file system's UUID; the others follow in their usual order.
   Ctrl+K still offers a hidden place, and `nordend --check-config` reports a name it does not know.
+  From the sidebar itself, as bookmarks already could: a place's or a disk's right click has
+  **Move Up**, **Move Down** (Alt+↑ and Alt+↓ with the keyboard in the sidebar) and **Hide from
+  Sidebar**, kept in `state.toml` and never written into `config.toml`. They go over its keys:
+  the first move keeps the section's whole order as shown, and a place hidden this way stays
+  hidden even if `config.toml`'s order names it. Ctrl+K has **Show in Sidebar: …** for each
+  place hidden from the menu, and **Reset Sidebar Order** to go back to `config.toml`'s order.
   **Folder tree** (`[sidebar] tree = true` in `config.toml`, off by default, read live): each
   folder place gets a chevron that shows its subfolders, indented, one level at a time; a click
   on a name opens the folder. With the keyboard in the sidebar, → unfolds and goes into the first

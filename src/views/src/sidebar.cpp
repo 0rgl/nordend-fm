@@ -744,21 +744,35 @@ bool Sidebar::edit_key(const ui::KeyEvent& event) {
     if (!focused_ || (!rename && !move)) {
         return false;
     }
-    if (!cursor_ || *cursor_ >= places_.size() || !cursor_folder_.empty() ||
-        places_[*cursor_].section != fs::Place::Section::bookmarks) {
+    if (!cursor_ || *cursor_ >= places_.size() || !cursor_folder_.empty()) {
         return true;  // nothing to edit here, and nothing for the view either
     }
-    const std::filesystem::path folder = places_[*cursor_].path;
+    const fs::Place place = places_[*cursor_];  // a copy: moving it lists the places again
     if (rename) {
-        start_rename(folder);
+        if (place.section == fs::Place::Section::bookmarks) {
+            start_rename(place.path);
+        }
     } else if (move_) {
-        move_(folder, event.keysym == XKB_KEY_Up ? -1 : 1);
+        move_(place, event.keysym == XKB_KEY_Up ? -1 : 1);
     }
     return true;
 }
 
 void Sidebar::set_cursor_to(const std::filesystem::path& path) {
     const auto it = std::ranges::find(places_, path, &fs::Place::path);
+    if (it != places_.end()) {
+        cursor_ = static_cast<std::size_t>(it - places_.begin());
+        cursor_folder_.clear();
+        redraw_();
+    }
+}
+
+void Sidebar::set_cursor_to(const fs::Place& place) {
+    const auto it = std::ranges::find_if(places_, [&place](const fs::Place& other) {
+        return other.section == place.section && other.key == place.key &&
+               other.disk.volume == place.disk.volume && other.disk.uuid == place.disk.uuid &&
+               other.path == place.path;
+    });
     if (it != places_.end()) {
         cursor_ = static_cast<std::size_t>(it - places_.begin());
         cursor_folder_.clear();

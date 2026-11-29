@@ -12,6 +12,7 @@
 
 #include "nordend/core/event_loop.hpp"
 #include "nordend/core/worker_pool.hpp"
+#include "nordend/fs/places.hpp"
 #include "nordend/fs/sort.hpp"
 #include "nordend/views/grid_size.hpp"
 
@@ -107,6 +108,11 @@ struct State {
     };
 
     FolderViews folder_views;
+    // What the sidebar's menu did to Places and Devices (issue #54), named as config.toml's
+    // [sidebar] keys name them: an order (the whole section's, from the first Move Up or Move
+    // Down) goes before config.toml's, the hidden ones add to its.
+    static constexpr std::size_t kMaxSidebarNames = 64;
+    fs::SidebarRules sidebar_menu;
 
     bool operator==(const State&) const = default;
 };
@@ -120,6 +126,9 @@ struct StateResult {
     bool unreadable{false};  // there, but could not be read
     bool broken{false};      // read, but not TOML
 };
+
+// Well-formed UTF-8, the only text TOML holds: what is not is never written to state.toml.
+[[nodiscard]] bool valid_utf8(std::string_view text);
 
 // state.toml under $XDG_STATE_HOME (or ~/.local/state); empty without a home.
 [[nodiscard]] std::filesystem::path default_state_path();

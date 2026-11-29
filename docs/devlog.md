@@ -41,6 +41,27 @@ Work log, newest first. Each entry: what was done, decisions, measurements, open
   trash keeps none (it has no path to keep). A window whose list is full drops the oldest to
   make room, so its merge takes nothing away from the other window's then. Turned on live, the
   folder shown takes its view at once; turned off, the tab goes back to the view chosen last.
+- #54, second step: Places and Devices arranged from the sidebar. A place's or a disk's menu has
+  Move Up, Move Down and Hide from Sidebar, and Alt+↑/↓ in the sidebar moves whatever is under
+  the cursor (`Sidebar::MoveHandler` takes the `Place` now; F2 still renames bookmarks only).
+  What the menu does goes to `State::sidebar_menu`, an `fs::SidebarRules` written under
+  `[sidebar]` in `state.toml` with the same names as `config.toml`'s keys (a place's key, a
+  disk's UUID or else its mount point), never into `config.toml`. It goes over `config.toml`'s,
+  as decided for step 2: `show_places()` arranges the places by the file first, then by the
+  menu's order (the whole section, saved at the first move), then leaves out what the menu hid,
+  so a place hidden from the menu goes even when the file's order keeps it, under whatever name
+  the file gives it, and a place the file hides later is still hidden. A move goes one step
+  among the entries shown, past hidden ones and disks away, which keep their slots (the order
+  is built from the one before, or from how the file arranges the section), so Show in Sidebar
+  brings a place back where it was; it says so when the file still hides it. The cursor follows
+  the entry moved by its section, key and disk, not its path, which a bookmark or another disk
+  may share. The file chooser keeps its own `picker.toml` but shows Nordend's arrangement, read
+  from `state.toml`, and offers no way to change it. Ctrl+K lists Show in Sidebar for each place the menu hid (by its
+  label, or its name while it is not there) and Reset Sidebar Order while there is a menu
+  order. An entry with no name (a disk with neither a UUID nor a mount point, a place made up by
+  hand, a name that is not UTF-8) has no menu entries and does not move. Each list keeps at most
+  64 names. Nothing runs
+  until a menu entry or a key is used.
 
 ---
 

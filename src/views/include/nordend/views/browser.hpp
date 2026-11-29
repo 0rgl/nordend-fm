@@ -505,6 +505,29 @@ public:
     void repoint_bookmark(const std::filesystem::path& from, std::filesystem::path to);
     void move_bookmark(const std::filesystem::path& folder, int step);
 
+    // Places and Devices arranged from the sidebar's menu and Alt+Up, Alt+Down (issue #54),
+    // kept in state.toml. Moving one keeps the whole section's order as shown, which goes
+    // before [sidebar] places_order or devices_order; hiding one adds to places_hidden or
+    // devices_hidden, even over a name config.toml's order keeps. A bookmark moves as
+    // move_bookmark(); an entry with no name (sidebar_name()) stays where it is.
+    void move_place(const fs::Place& place, int step);
+    void hide_place(const fs::Place& place);
+    // What the menu arranged, from elsewhere: the file chooser shows Nordend's (state.toml).
+    void set_sidebar_menu(fs::SidebarRules menu);
+    // A place hidden from the menu shown again (Ctrl+K, "Show in Sidebar").
+    void show_in_sidebar(const std::string& name);
+    // The menu's orders forgotten: config.toml's again (Ctrl+K, "Reset Sidebar Order").
+    void reset_sidebar_order();
+
+    // The sidebar's menu on an entry (a right click): a disk's mount and eject, a bookmark's
+    // edits, the trash's "Empty Trash…", and Move Up, Move Down, Hide from Sidebar.
+    void place_menu(const fs::Place& place, float x, float y);
+
+    // A place's name in [sidebar]'s keys: its key in Places, a disk's file system UUID or else
+    // its mount point in Devices; empty for a bookmark, a disk with neither, or a name state.toml
+    // could not keep (not UTF-8).
+    [[nodiscard]] static std::string sidebar_name(const fs::Place& place);
+
     // The bookmarks file: fs::bookmarks_file() unless set (tests).
     void set_bookmarks_file(std::filesystem::path file) { bookmarks_file_ = std::move(file); }
 
@@ -887,10 +910,12 @@ private:
     void ask_erase(fs::TransferRequest request, std::string title, std::function<void()> after);
     // The delete confirmed and added up goes to the transfer thread.
     void submit_erase();
-    // The sidebar's menu on a place: the trash's has "Empty Trash".
-    void place_menu(const fs::Place& place, float x, float y);
     // The sidebar's places, the trash's icon full or empty.
     void show_places();
+    // place is hidden from the sidebar's menu.
+    [[nodiscard]] bool hidden_by_menu(const fs::Place& place) const;
+    // Move Up, Move Down and Hide from Sidebar for a place or a disk; none without a name.
+    [[nodiscard]] std::vector<MenuItem> arrange_items(const fs::Place& place);
     // Puts the cursor on the entry after the last one of going that stays (else the one before).
     static void cursor_after(Folder& folder, const std::unordered_set<std::string>& going);
     // The folder the keyboard is in: the focused column's, or the grid's.
@@ -1167,7 +1192,8 @@ private:
     std::size_t undo_replaced_{0};       // the undo on its way left these replaced files
     std::filesystem::path home_trash_;
     std::vector<fs::Place> places_;
-    fs::SidebarRules sidebar_rules_;
+    fs::SidebarRules sidebar_rules_;  // config.toml's
+    fs::SidebarRules sidebar_menu_;   // the menu's, over config.toml's
     bool per_folder_{false};
     State::FolderViews folder_views_;
     // With per_folder: the order chosen last, for folders with no order of their own.

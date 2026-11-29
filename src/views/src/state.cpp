@@ -151,7 +151,19 @@ std::string toml_string(std::string_view text) {
     return out;
 }
 
-// Well-formed UTF-8 (TOML text is): no stray, overlong or surrogate sequences.
+template <typename T, std::size_t N>
+const char* word_of(const std::array<std::pair<const char*, T>, N>& words, T value) {
+    for (const auto& [text, meaning] : words) {
+        if (meaning == value) {
+            return text;
+        }
+    }
+    return words.front().first;
+}
+
+}  // namespace
+
+// No stray, overlong or surrogate sequences.
 bool valid_utf8(std::string_view text) {
     std::size_t i = 0;
     while (i < text.size()) {
@@ -189,18 +201,6 @@ bool valid_utf8(std::string_view text) {
     }
     return true;
 }
-
-template <typename T, std::size_t N>
-const char* word_of(const std::array<std::pair<const char*, T>, N>& words, T value) {
-    for (const auto& [text, meaning] : words) {
-        if (meaning == value) {
-            return text;
-        }
-    }
-    return words.front().first;
-}
-
-}  // namespace
 
 std::filesystem::path default_state_path() {
     const char* xdg = std::getenv("XDG_STATE_HOME");  // NOLINT(concurrency-mt-unsafe)
@@ -274,6 +274,33 @@ StateResult parse_state(std::string_view text, std::string_view source) {
                             source, where.line, where.column));
         }
     }
+
+    // [sidebar] places_order ... devices_hidden: lists of names; what is not a string is left out.
+    const auto names = [&](std::string_view key, std::vector<std::string>& out) {
+        const toml::node* node = root.at_path(key).node();
+        if (node == nullptr) {
+            return;
+        }
+        const toml::array* list = node->as_array();
+        if (list == nullptr) {
+            const toml::source_position where = node->source().begin;
+            result.problems.push_back(
+                std::format("{}:{}:{}: '{}' must be a list of strings; left out", source,
+                            where.line, where.column, key));
+            return;
+        }
+        for (const toml::node& name : *list) {
+            const std::optional<std::string_view> value = name.value<std::string_view>();
+            if (value && !value->empty() && out.size() < State::kMaxSidebarNames &&
+                std::ranges::find(out, *value) == out.end()) {
+                out.emplace_back(*value);
+            }
+        }
+    };
+    names("sidebar.places_order", s.sidebar_menu.places_order);
+    names("sidebar.places_hidden", s.sidebar_menu.places_hidden);
+    names("sidebar.devices_order", s.sidebar_menu.devices_order);
+    names("sidebar.devices_hidden", s.sidebar_menu.devices_hidden);
 
     // [[tab]]: folder, mode, root (the columns'), shown. A tab that cannot be used is left out.
     if (const toml::node* tabs = root.get("tab")) {
@@ -430,6 +457,15 @@ std::string format_state(const State& s) {
                 std::format("{}{}", recent.empty() ? "" : ", ", toml_string(s.palette_recent[i]));
         }
     }
+    const auto names = [](const std::vector<std::string>& list) {
+        std::string out;
+        for (std::size_t i = 0; i < list.size() && i < State::kMaxSidebarNames; ++i) {
+            if (valid_utf8(list[i])) {
+                out += std::format("{}{}", out.empty() ? "" : ", ", toml_string(list[i]));
+            }
+        }
+        return out;
+    };
     std::string tabs;
     for (std::size_t i = 0; i < s.tabs.size(); ++i) {
         const State::Tab& tab = s.tabs[i];
@@ -481,6 +517,10 @@ std::string format_state(const State& s) {
                "[sidebar]\n"
                "visible = {}\n"
                "width = {}\n"
+               "places_order = [{}]\n"
+               "places_hidden = [{}]\n"
+               "devices_order = [{}]\n"
+               "devices_hidden = [{}]\n"
                "\n"
                "[info]\n"
                "visible = {}\n"
@@ -502,10 +542,13 @@ std::string format_state(const State& s) {
                "[palette]\n"
                "recent = [{}]\n",
                word_of(kModes, s.mode), flag(s.show_hidden), word_of(kListSizeWords, s.list_size),
-               s.grid_icon, flag(s.sidebar_visible), s.sidebar_width, flag(s.info_visible),
-               s.info_width, flag(s.info_expanded), word_of(kSortKeys, s.sort_key),
-               flag(s.sort_descending), s.details_widths[0], s.details_widths[1],
-               s.details_widths[2], s.window_width, s.window_height, flag(s.maximized), recent) +
+               s.grid_icon, flag(s.sidebar_visible), s.sidebar_width,
+               names(s.sidebar_menu.places_order), names(s.sidebar_menu.places_hidden),
+               names(s.sidebar_menu.devices_order), names(s.sidebar_menu.devices_hidden),
+               flag(s.info_visible), s.info_width, flag(s.info_expanded),
+               word_of(kSortKeys, s.sort_key), flag(s.sort_descending), s.details_widths[0],
+               s.details_widths[1], s.details_widths[2], s.window_width, s.window_height,
+               flag(s.maximized), recent) +
            tabs + views;
 }
 
@@ -630,6 +673,7 @@ State merged_state(const State& base, const State& mine, const State& theirs) {
     take(out, base, mine, &State::window_width, &State::window_height, &State::maximized);
     take(out, base, mine, &State::tabs, &State::shown_tab);
     take(out, base, mine, &State::palette_recent);
+    take(out, base, mine, &State::sidebar_menu);
     // Folder by folder: what this window set or forgot since base, over theirs.
     if (mine.folder_views != base.folder_views) {
         State::FolderViews views = theirs.folder_views;

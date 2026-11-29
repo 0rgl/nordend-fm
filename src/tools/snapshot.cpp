@@ -522,10 +522,24 @@ int main(int argc, char** argv) {
                 }
                 renderer.end_frame();
             };
+            // What is loading, waited for with a frame whenever one is asked for, as a window
+            // would draw it: thumbnails upload while drawing, a few each frame.
+            bool redraw_asked = false;
+            const auto settle = [&] {
+                for (int i = 0; i < 1000; ++i) {
+                    run_until(loop, [&] { return !columns->loading() || redraw_asked; });
+                    if (!columns->loading()) {
+                        return;
+                    }
+                    redraw_asked = false;
+                    frame();
+                }
+            };
             if (!columns_dir.empty()) {
                 const auto mime = nordend::fs::MimeDatabase::load();
                 columns = std::make_unique<views::Browser>(
-                    loop, pool, watcher, mime, [] {}, [](ui::CursorShape /*shape*/) {},
+                    loop, pool, watcher, mime, [&redraw_asked] { redraw_asked = true; },
+                    [](ui::CursorShape /*shape*/) {},
                     thumbnails.empty()
                         ? nullptr
                         : std::make_shared<nordend::thumbs::Cache>(thumbnails, "nordend-dev"));
@@ -656,7 +670,7 @@ int main(int argc, char** argv) {
                 // Each key finds what the one before loaded (Space, then Ctrl+A on the text).
                 for (const ui::KeyEvent& event : parse_keys(keys)) {
                     columns->key(event, views::Browser::Clock::now());
-                    run_until(loop, [&] { return !columns->loading(); });
+                    settle();
                 }
                 std::string_view fields{sort};
                 while (!fields.empty()) {
@@ -685,10 +699,7 @@ int main(int argc, char** argv) {
                 const auto start = std::chrono::steady_clock::now();
                 frame();
                 if (columns->loading()) {
-                    for (int i = 0; i < 1000 && columns->loading(); ++i) {
-                        run_until(loop, [&] { return !columns->loading(); });
-                        frame();
-                    }
+                    settle();
                     log::info("thumbnails ready in {:.0f} ms",
                               std::chrono::duration<double, std::milli>(
                                   std::chrono::steady_clock::now() - start)
@@ -883,8 +894,8 @@ int main(int argc, char** argv) {
                          pixels.data());
             if (memory) {
                 if (columns) {
-                    run_until(loop, [&] { return !columns->loading(); });
-                    frame();  // what arrived is uploaded
+                    settle();
+                    frame();
                     glFinish();
                 }
                 if (trim) {

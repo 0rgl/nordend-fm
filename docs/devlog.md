@@ -4,6 +4,23 @@ Work log, newest first. Each entry: what was done, decisions, measurements, open
 
 ---
 
+## 2026-11-29
+
+**Done**
+- #77: textures are premultiplied on the workers, and a frame uploads at most 8 MiB of
+  thumbnails. `ui::Texture` copied the RGBA pixels into a new vector and multiplied them by alpha
+  on the loop thread, while drawing; it now takes pixels already premultiplied and uploads them
+  as they are. `picture::premultiply()` does it in place, on pointers (with the hardening's index
+  checks the old copy and loop took 13 ms for an opaque 3840x2160 picture and 57 ms for one
+  with alpha; in place it takes 10.5 and 21, on a worker), in the thumbnail jobs of `Thumbnails` and Quick
+  Look and in Quick Look's picture job. `Thumbnails::get()` uploads up to
+  `kUploadBytesPerFrame` (two 1024 px thumbnails, or 32 of 256 px) and always at least one; the
+  rest stays as pixels, asks for another frame, and counts in `loading()`; `nordend-snapshot`
+  draws a frame whenever one is asked for while it waits, as a window does. Walking a grid of cached thumbnails shows no difference: see
+  [benchmarks](benchmarks.md#2026-11-29-textures-premultiplied-on-the-workers-77).
+
+---
+
 ## 2026-11-28 — 0.10.3
 
 **Done**

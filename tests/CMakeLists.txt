@@ -65,6 +65,7 @@ add_executable(nordend-tests
     syntax_colors_test.cpp
     state_test.cpp
     thumbs_test.cpp
+    thumbnails_test.cpp
     tools_test.cpp
     title_bar_test.cpp
     window_frame_test.cpp

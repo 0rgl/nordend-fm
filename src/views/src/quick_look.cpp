@@ -22,6 +22,7 @@
 #include "nordend/archive/archive.hpp"
 #include "nordend/core/log.hpp"
 #include "nordend/fs/icon.hpp"
+#include "nordend/picture/image.hpp"
 #include "nordend/views/format.hpp"
 
 namespace nordend::views {
@@ -268,6 +269,9 @@ QuickLook::Slot& QuickLook::ensure(const fs::Entry& entry, bool current) {
                 auto content = std::make_shared<preview::Content>(
                     source ? load_from_archive(provider, request, *source, token)
                            : provider.load(request, token));
+                if (auto* loaded = std::get_if<picture::Loaded>(content.get())) {
+                    picture::premultiply(loaded->image);
+                }
                 return Made{
                     .content = std::move(content), .started = started, .made = Clock::now()};
             },
@@ -295,8 +299,10 @@ QuickLook::Slot& QuickLook::ensure(const fs::Entry& entry, bool current) {
         slot.thumbnail_job = pool_.submit(
             core::Priority::visible,
             [cache = thumbnails_, path = slot.path](const core::CancelToken& /*token*/) {
-                return std::make_shared<picture::Image>(
-                    cache->get(path, thumbs::Size::large).image);
+                auto pixels =
+                    std::make_shared<picture::Image>(cache->get(path, thumbs::Size::large).image);
+                picture::premultiply(*pixels);
+                return pixels;
             },
             [this, alive = alive_, key](std::shared_ptr<picture::Image> pixels) {
                 if (!*alive) {

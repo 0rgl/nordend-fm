@@ -9,8 +9,8 @@
 
 namespace nordend::picture {
 
-// Decoded pixels: RGBA, 8 bits per channel, straight (not premultiplied) alpha, rows top to
-// bottom with no padding.
+// Decoded pixels: RGBA, 8 bits per channel, straight alpha (premultiplied only once premultiply()
+// has run), rows top to bottom with no padding.
 struct Image {
     std::uint32_t width{0};
     std::uint32_t height{0};
@@ -25,5 +25,9 @@ inline constexpr const char* kTooLarge = "image too large";
 // The image turned as EXIF orientation says (2-8 mirror and/or rotate; 1 or anything else
 // returns it as it is).
 [[nodiscard]] Image apply_orientation(Image image, std::uint8_t orientation);
+
+// The color multiplied by alpha, in place, as GPU textures want it. On a worker: it walks every
+// pixel.
+void premultiply(Image& image) noexcept;
 
 }  // namespace nordend::picture

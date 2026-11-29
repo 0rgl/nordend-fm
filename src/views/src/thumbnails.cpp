@@ -7,8 +7,11 @@
 namespace nordend::views {
 
 Thumbnails::Thumbnails(core::WorkerPool& pool, std::shared_ptr<const thumbs::Cache> cache,
-                       std::function<void()> redraw)
-    : pool_{pool}, cache_{std::move(cache)}, redraw_{std::move(redraw)} {}
+                       std::function<void()> redraw, std::size_t upload_bytes_per_frame)
+    : pool_{pool},
+      cache_{std::move(cache)},
+      redraw_{std::move(redraw)},
+      upload_budget_{upload_bytes_per_frame} {}
 
 Thumbnails::~Thumbnails() {
     *alive_ = false;
@@ -38,7 +41,9 @@ const ui::Texture* Thumbnails::get(const std::filesystem::path& file, std::int64
             [cache = cache_, file, size](const core::CancelToken& token) {
                 thumbs::Thumbnail thumbnail =
                     cache->get(file, size, [&token] { return token.cancelled(); });
-                return std::make_shared<picture::Image>(std::move(thumbnail.image));
+                auto pixels = std::make_shared<picture::Image>(std::move(thumbnail.image));
+                picture::premultiply(*pixels);
+                return pixels;
             },
             [this, alive = alive_, key](std::shared_ptr<picture::Image> pixels) {
                 if (!*alive) {
@@ -54,16 +59,24 @@ const ui::Texture* Thumbnails::get(const std::filesystem::path& file, std::int64
                     found->second.failed = true;
                 } else {
                     found->second.pixels = std::move(pixels);
+                    ++waiting_;
                 }
                 redraw_();
             });
         return nullptr;
     }
     if (slot.pixels) {
+        // A frame uploads up to its budget (at least one): the rest waits for the next frame.
+        if (uploaded_ > 0 && uploaded_ + slot.pixels->rgba.size() > upload_budget_) {
+            redraw_();
+            return nullptr;
+        }
+        uploaded_ += slot.pixels->rgba.size();
         slot.texture = std::make_unique<ui::Texture>(slot.pixels->width, slot.pixels->height,
                                                      slot.pixels->rgba);
         bytes_ += slot.texture->bytes();
         slot.pixels.reset();
+        --waiting_;
     }
     return slot.texture.get();
 }
@@ -76,6 +89,8 @@ void Thumbnails::end_frame() {
             if (slot.job) {
                 slot.job->cancel();
                 --in_flight_;
+            } else {
+                --waiting_;
             }
             it = slots_.erase(it);
         } else {
@@ -103,6 +118,7 @@ void Thumbnails::end_frame() {
         }
     }
     ++frame_;
+    uploaded_ = 0;
 }
 
 Thumbnails::Usage Thumbnails::usage() const {

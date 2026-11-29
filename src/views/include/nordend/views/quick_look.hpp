@@ -96,7 +96,8 @@ public:
     // The shown entry's content is still being made (snapshots, tests).
     [[nodiscard]] bool loading() const;
 
-    // The shown entry's content once made; nullptr before (tests).
+    // The shown entry's content once made; nullptr before (tests). A picture's pixels are
+    // premultiplied, ready for the GPU.
     [[nodiscard]] const preview::Content* content() const;
 
     // The name of the entry shown; empty when closed.

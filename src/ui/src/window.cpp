@@ -219,10 +219,33 @@ void Window::draw() {
         WindowFrame::draw(*renderer_, state_.activated, corner_radius_);
     }
     renderer_->end_frame();
-    if (eglSwapBuffers(egl_.display(), egl_surface_) != EGL_TRUE) {
+    if (!swap()) {
         log::error("eglSwapBuffers failed (0x{:04x})", eglGetError());
+        renderer_->forget_damage();
     }
     log::trace("frame {}x{} logical, {}x{} buffer", width_, height_, buffer_width_, buffer_height_);
+}
+
+bool Window::swap() {
+    const EglContext::SwapWithDamage swap_with_damage = egl_.swap_with_damage();
+    const std::span<const PixelRect> damage = renderer_->damage();
+    if (swap_with_damage == nullptr ||
+        (damage.size() == 1 &&
+         damage.front() == PixelRect{.width = buffer_width_, .height = buffer_height_})) {
+        return eglSwapBuffers(egl_.display(), egl_surface_) == EGL_TRUE;
+    }
+    // EGL counts rows from the bottom. No rect would mean the whole surface: a frame that changed
+    // nothing still goes out (frame callbacks pace the next one), with one pixel.
+    damage_rects_.clear();
+    for (const PixelRect& rect : damage) {
+        damage_rects_.insert(damage_rects_.end(), {rect.x, buffer_height_ - rect.y - rect.height,
+                                                   rect.width, rect.height});
+    }
+    if (damage_rects_.empty()) {
+        damage_rects_ = {0, 0, 1, 1};
+    }
+    return swap_with_damage(egl_.display(), egl_surface_, damage_rects_.data(),
+                            static_cast<EGLint>(damage_rects_.size() / 4)) == EGL_TRUE;
 }
 
 wl_surface* Window::make_drag_icon(std::int32_t width, std::int32_t height,
@@ -250,12 +273,14 @@ wl_surface* Window::make_drag_icon(std::int32_t width, std::int32_t height,
     }
     eglMakeCurrent(egl_.display(), icon.egl_surface, icon.egl_surface, egl_.context());
     eglSwapInterval(egl_.display(), 0);
+    renderer_->track_damage(false);
     renderer_->begin_frame(buffer_width, buffer_height,
                            static_cast<float>(scale_120) / kScaleDenominator, background_);
     renderer_->set_zoom(zoom_);
     draw(*renderer_,
          Rect{0.0F, 0.0F, static_cast<float>(width) / zoom_, static_cast<float>(height) / zoom_});
     renderer_->end_frame();
+    renderer_->track_damage(true);
     if (eglSwapBuffers(egl_.display(), icon.egl_surface) != EGL_TRUE) {
         log::warn("drag image: eglSwapBuffers failed (0x{:04x})", eglGetError());
     }

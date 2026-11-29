@@ -867,6 +867,8 @@ int main(int argc, char** argv) {
                 // frames are timed.
                 std::vector<double> times;
                 times.reserve(static_cast<std::size_t>(walk_frames));
+                std::vector<double> damaged;  // share of the buffer the compositor is told about
+                damaged.reserve(static_cast<std::size_t>(walk_frames));
                 ui::KeyEvent down;
                 down.keysym = XKB_KEY_Down;
                 for (int i = 0; i < walk_frames; ++i) {
@@ -878,16 +880,25 @@ int main(int argc, char** argv) {
                     times.push_back(std::chrono::duration<double, std::milli>(
                                         std::chrono::steady_clock::now() - start)
                                         .count());
+                    double area = 0.0;
+                    for (const ui::PixelRect& rect : renderer.damage()) {
+                        area += static_cast<double>(rect.width) * rect.height;
+                    }
+                    damaged.push_back(
+                        100.0 * area /
+                        (static_cast<double>(buffer_width) * static_cast<double>(buffer_height)));
                 }
                 std::ranges::sort(times);
-                const auto at = [&](double q) {
-                    return times[static_cast<std::size_t>(q *
-                                                          static_cast<double>(times.size() - 1))];
+                std::ranges::sort(damaged);
+                const auto at = [](const std::vector<double>& values, double q) {
+                    return values[static_cast<std::size_t>(q *
+                                                           static_cast<double>(values.size() - 1))];
                 };
                 std::printf(
                     "walked %d entries at %dx%d: median %.2f ms, p95 %.2f ms, max %.2f ms "
-                    "per frame\n",
-                    walk_frames, buffer_width, buffer_height, at(0.5), at(0.95), times.back());
+                    "per frame; damage median %.1f %% of the buffer, p95 %.1f %%\n",
+                    walk_frames, buffer_width, buffer_height, at(times, 0.5), at(times, 0.95),
+                    times.back(), at(damaged, 0.5), at(damaged, 0.95));
             }
             frame();
             glReadPixels(0, 0, buffer_width, buffer_height, GL_RGBA, GL_UNSIGNED_BYTE,

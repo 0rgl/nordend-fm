@@ -54,6 +54,23 @@ Work log, newest first. Each entry: what was done, decisions, measurements, open
   proposed, is left out: on FUSE (sshfs) and CIFS it never revalidates, so sizes and dates could
   stay old for good, not for a few seconds. Locally the listing takes the same time.
   Measurements in [benchmarks](benchmarks.md#2026-11-29-copies-and-the-page-cache-81).
+- #75: each frame tells the compositor what changed. `Window::draw()` swapped with
+  `eglSwapBuffers`, so Mesa damaged the whole surface for a hover or a cursor step. The renderer
+  now hashes every draw into 64x64 tiles of the buffer, in paint order: a box with its shadow's
+  reach, a glyph with the atlases' resets (glyphs move in them), an image with its texture's
+  serial (GL hands ids out again, serials never), a background clear, each cut to its clip with
+  the clip in the hash. `end_frame()` compares the tiles with the last frame's and merges the
+  changed ones into rectangles (runs along a row, grown down while the span matches; more than
+  64 become their bounding box); a change of size, scale, clear or window frame damages
+  everything. `Window::swap()` passes them to `eglSwapBuffersWithDamageKHR` (or EXT) when EGL has
+  it, rows counted from the bottom, and one pixel when nothing changed (no rectangle would mean
+  everything). A failed swap makes the next frame whole; a drag icon drawn by the same renderer
+  leaves the window's history alone. Rendering stays a full redraw: buffer age and partial
+  update would need numbers first. The damage chosen this way never misses a change the views
+  make, which rectangles passed by each of about 250 `redraw_()` calls could. Walking a list,
+  the compositor is told of 17 % of the buffer in the columns and 49 % in the details view
+  (where the list scrolls), instead of all of it: see
+  [benchmarks](benchmarks.md#2026-11-29-damage-75). `nordend-snapshot --walk` prints the share.
 
 ---
 

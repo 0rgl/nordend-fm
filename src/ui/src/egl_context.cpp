@@ -1,9 +1,11 @@
 #include "nordend/ui/egl_context.hpp"
 
 #include <EGL/eglext.h>
+#include <algorithm>
 #include <array>
 #include <format>
 #include <stdexcept>
+#include <string_view>
 
 #include "nordend/core/log.hpp"
 
@@ -12,6 +14,18 @@ namespace {
 
 [[noreturn]] void throw_egl(const char* what) {
     throw std::runtime_error{std::format("{} failed (EGL error 0x{:04x})", what, eglGetError())};
+}
+
+// Whether the space-separated list names extension exactly.
+bool has_extension(const char* list, std::string_view extension) {
+    for (std::string_view rest{list != nullptr ? list : ""}; !rest.empty();) {
+        const std::size_t end = std::min(rest.find(' '), rest.size());
+        if (rest.substr(0, end) == extension) {
+            return true;
+        }
+        rest.remove_prefix(std::min(end + 1, rest.size()));
+    }
+    return false;
 }
 
 }  // namespace
@@ -27,6 +41,15 @@ EglContext::EglContext(const Display& display)
         throw_egl("eglInitialize");
     }
     log::debug("EGL {}.{} ({})", major, minor, eglQueryString(display_, EGL_VENDOR));
+    // Tells the compositor which part of a frame changed (Renderer::damage).
+    const char* const extensions = eglQueryString(display_, EGL_EXTENSIONS);
+    if (has_extension(extensions, "EGL_KHR_swap_buffers_with_damage")) {
+        swap_with_damage_ = reinterpret_cast<SwapWithDamage>(  // NOLINT: EGL's own way
+            eglGetProcAddress("eglSwapBuffersWithDamageKHR"));
+    } else if (has_extension(extensions, "EGL_EXT_swap_buffers_with_damage")) {
+        swap_with_damage_ = reinterpret_cast<SwapWithDamage>(  // NOLINT: EGL's own way
+            eglGetProcAddress("eglSwapBuffersWithDamageEXT"));
+    }
 
     if (eglBindAPI(EGL_OPENGL_ES_API) != EGL_TRUE) {
         eglTerminate(display_);

@@ -168,3 +168,38 @@ TEST_CASE("renderer: adjacent translucent panels meet at fractional pixel bounda
         }
     }
 }
+
+TEST_CASE("renderer: the text atlas starts small and grows once; the color one comes when needed") {
+    const std::unique_ptr<ui::Offscreen> gl = offscreen();
+    if (!gl) {
+        return;
+    }
+    ui::FontSystem fonts;
+    ui::Renderer renderer{fonts};
+    constexpr std::size_t mib = std::size_t{1} << 20;
+    const auto draw = [&](const char* text, float size) {
+        renderer.begin_frame(kWidth, kHeight, 1.0F, ui::Color::rgb(0x000000));
+        renderer.draw_text(text, 4.0F, 4.0F, size, ui::Color::rgb(0xFFFFFF));
+        renderer.end_frame();
+        std::vector<std::uint8_t> pixels(static_cast<std::size_t>(kWidth) * kHeight * 4);
+        glReadPixels(0, 0, kWidth, kHeight, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+        return pixels;
+    };
+    CHECK(ui::Renderer::atlas_bytes() == mib);
+    const std::vector<std::uint8_t> before = draw("Atlas", 24.0F);
+    CHECK(ui::Renderer::atlas_bytes() == mib);
+
+    // Large glyphs fill 1024x1024: it starts over at 2048x2048, and draws the same.
+    draw("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789", 240.0F);
+    CHECK(ui::Renderer::atlas_bytes() == 4 * mib);
+    CHECK(draw("Atlas", 24.0F) == before);
+
+    // A color glyph, when a color font is installed, makes the color atlas.
+    const ui::TextLayout& emoji = fonts.layout("\U0001F600", 24.0F, 1.0F);
+    REQUIRE_FALSE(emoji.glyphs.empty());
+    const ui::GlyphBitmap bitmap =
+        fonts.rasterize(emoji.glyphs.front().font, emoji.glyphs.front().glyph, 24.0F);
+    const bool color = bitmap.color && bitmap.width > 0 && bitmap.height > 0;
+    draw("\U0001F600", 24.0F);
+    CHECK(ui::Renderer::atlas_bytes() == (color ? 8 * mib : 4 * mib));
+}

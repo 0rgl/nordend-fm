@@ -3,10 +3,13 @@
 #include <GLES3/gl3.h>
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <format>
 #include <iterator>
+#include <memory>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -216,7 +219,9 @@ void main() {
 )glsl";
 
 constexpr std::size_t kMaxInstancesPerDraw = 4096;
-constexpr std::int32_t kAtlasSize = 2048;
+// An atlas starts small and grows once, the first time it fills up.
+constexpr std::int32_t kAtlasStartSize = 1024;
+constexpr std::int32_t kAtlasMaxSize = 2048;
 constexpr std::int32_t kAtlasPadding = 1;  // keeps linear filtering from bleeding neighbours
 
 GLuint compile_shader(GLenum type, const char* source) {
@@ -336,21 +341,26 @@ private:
     GLuint instance_vbo_{0};
 };
 
+// GPU bytes of the glyph atlases made, in the process (the memory report).
+std::atomic<std::size_t> g_atlas_bytes{0};
+
 // One texture packed with glyph bitmaps in shelves (rows of the height of their tallest glyph).
 class Atlas {
 public:
-    Atlas(GLint internal_format, GLenum format) : format_{format} {
+    Atlas(GLint internal_format, GLenum format, std::size_t texel_bytes)
+        : internal_format_{internal_format}, format_{format}, texel_bytes_{texel_bytes} {
         glGenTextures(1, &texture_);
-        glBindTexture(GL_TEXTURE_2D, texture_);
-        glTexImage2D(GL_TEXTURE_2D, 0, internal_format, kAtlasSize, kAtlasSize, 0, format,
-                     GL_UNSIGNED_BYTE, nullptr);
+        allocate(kAtlasStartSize);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     }
 
-    ~Atlas() { glDeleteTextures(1, &texture_); }
+    ~Atlas() {
+        g_atlas_bytes -= bytes();
+        glDeleteTextures(1, &texture_);
+    }
 
     Atlas(const Atlas&) = delete;
     Atlas& operator=(const Atlas&) = delete;
@@ -359,18 +369,20 @@ public:
 
     [[nodiscard]] GLuint texture() const noexcept { return texture_; }
 
+    [[nodiscard]] std::int32_t size() const noexcept { return size_; }
+
     // Uploads the bitmap and returns its top-left texel, or false when the atlas is full.
     bool insert(std::int32_t width, std::int32_t height, const std::uint8_t* pixels,
                 std::int32_t& out_x, std::int32_t& out_y) {
-        if (width + kAtlasPadding > kAtlasSize || height + kAtlasPadding > kAtlasSize) {
+        if (width + kAtlasPadding > size_ || height + kAtlasPadding > size_) {
             return false;
         }
-        if (cursor_x_ + width + kAtlasPadding > kAtlasSize) {
+        if (cursor_x_ + width + kAtlasPadding > size_) {
             cursor_x_ = 0;
             cursor_y_ += shelf_height_ + kAtlasPadding;
             shelf_height_ = 0;
         }
-        if (cursor_y_ + height + kAtlasPadding > kAtlasSize) {
+        if (cursor_y_ + height + kAtlasPadding > size_) {
             return false;
         }
         out_x = cursor_x_;
@@ -384,15 +396,44 @@ public:
         return true;
     }
 
-    void clear() noexcept {
+    // Empty again; one still at its start size grows once (its glyphs are gone either way), and
+    // stays as it was when the GPU has no memory for the larger one.
+    void clear() {
         cursor_x_ = 0;
         cursor_y_ = 0;
         shelf_height_ = 0;
+        if (size_ < kAtlasMaxSize && !allocate(kAtlasMaxSize)) {
+            log::warn("glyph atlas: no GPU memory to grow to {0}x{0}", kAtlasMaxSize);
+            allocate(kAtlasStartSize);
+        }
     }
 
 private:
+    [[nodiscard]] std::size_t bytes() const noexcept {
+        return static_cast<std::size_t>(size_) * static_cast<std::size_t>(size_) * texel_bytes_;
+    }
+
+    // False when the GPU had no memory for it.
+    bool allocate(std::int32_t size) {
+        while (glGetError() != GL_NO_ERROR) {
+        }
+        glBindTexture(GL_TEXTURE_2D, texture_);
+        glTexImage2D(GL_TEXTURE_2D, 0, internal_format_, size, size, 0, format_, GL_UNSIGNED_BYTE,
+                     nullptr);
+        if (glGetError() == GL_OUT_OF_MEMORY) {
+            return false;
+        }
+        g_atlas_bytes -= bytes();
+        size_ = size;
+        g_atlas_bytes += bytes();
+        return true;
+    }
+
     GLuint texture_{0};
+    GLint internal_format_;
     GLenum format_;
+    std::size_t texel_bytes_;
+    std::int32_t size_{0};
     std::int32_t cursor_x_{0};
     std::int32_t cursor_y_{0};
     std::int32_t shelf_height_{0};
@@ -477,8 +518,8 @@ struct Renderer::Gl {
                     sizeof(GlyphInstance)};
     GLint frame_content_uniform{glGetUniformLocation(boxes.program(), "u_frame_content")};
     GLint frame_radius_uniform{glGetUniformLocation(boxes.program(), "u_frame_radius")};
-    Atlas coverage_atlas{GL_R8, GL_RED};
-    Atlas color_atlas{GL_RGBA8, GL_RGBA};
+    Atlas coverage_atlas{GL_R8, GL_RED, 1};
+    std::unique_ptr<Atlas> color_atlas;  // made for the first color glyph (an emoji)
     std::unordered_map<GlyphKey, GlyphEntry, GlyphKeyHash> entries;
 
     Gl() {
@@ -773,28 +814,31 @@ void Renderer::draw_layout(const TextLayout& layout, float x, float y, Color col
     }
 }
 
-// Rasterizes a glyph into its atlas. When an atlas is full, pending glyphs are drawn and the
-// whole cache starts over: simple, and rare with 2048x2048 atlases.
+// Rasterizes a glyph into its atlas. When an atlas is full, pending glyphs are drawn and that
+// atlas starts over, grown once if it was still small: simple, and rare.
 Renderer::GlyphEntry Renderer::rasterize(const ShapedGlyph& glyph, float pixel_size) {
     const GlyphBitmap bitmap = fonts_.rasterize(glyph.font, glyph.glyph, pixel_size);
     GlyphEntry entry{.left = bitmap.left, .top = bitmap.top, .color = bitmap.color};
     if (bitmap.width == 0 || bitmap.height == 0) {
         return entry;
     }
-    Atlas& atlas = bitmap.color ? gl_->color_atlas : gl_->coverage_atlas;
+    if (bitmap.color && !gl_->color_atlas) {
+        gl_->color_atlas = std::make_unique<Atlas>(GL_RGBA8, GL_RGBA, 4);
+    }
+    Atlas& atlas = bitmap.color ? *gl_->color_atlas : gl_->coverage_atlas;
     std::int32_t x = 0;
     std::int32_t y = 0;
     if (!atlas.insert(bitmap.width, bitmap.height, bitmap.pixels.data(), x, y)) {
         log::debug("glyph atlas full: flushing and starting over");
         flush();
-        gl_->entries.clear();
-        gl_->coverage_atlas.clear();
-        gl_->color_atlas.clear();
+        std::erase_if(gl_->entries,
+                      [&](const auto& item) { return item.second.color == bitmap.color; });
+        atlas.clear();
         if (!atlas.insert(bitmap.width, bitmap.height, bitmap.pixels.data(), x, y)) {
             return entry;  // larger than the whole atlas
         }
     }
-    constexpr auto atlas_size = static_cast<float>(kAtlasSize);
+    const auto atlas_size = static_cast<float>(atlas.size());
     entry.width = bitmap.width;
     entry.height = bitmap.height;
     entry.uv = {static_cast<float>(x) / atlas_size, static_cast<float>(y) / atlas_size,
@@ -865,7 +909,7 @@ void Renderer::flush() {
         glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_2D, gl_->coverage_atlas.texture());
         glActiveTexture(GL_TEXTURE1);
-        glBindTexture(GL_TEXTURE_2D, gl_->color_atlas.texture());
+        glBindTexture(GL_TEXTURE_2D, gl_->color_atlas ? gl_->color_atlas->texture() : 0);
         glActiveTexture(GL_TEXTURE0);
         gl_->glyphs.draw(glyphs_.data(), glyphs_.size(), sizeof(GlyphInstance), view_width_,
                          view_height_);
@@ -873,9 +917,6 @@ void Renderer::flush() {
     }
 }
 
-std::size_t Renderer::atlas_bytes() noexcept {
-    constexpr auto texels = static_cast<std::size_t>(kAtlasSize) * kAtlasSize;
-    return texels * (1 + 4);  // R8 coverage, RGBA8 color
-}
+std::size_t Renderer::atlas_bytes() noexcept { return g_atlas_bytes; }
 
 }  // namespace nordend::ui

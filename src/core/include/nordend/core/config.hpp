@@ -67,6 +67,13 @@ struct Config {
         bool programs{true};
     };
 
+    struct View {
+        // A view and a sort order chosen in a folder are remembered for it (in state.toml) and
+        // come back when it is opened again; other folders take the ones chosen last. Followed
+        // live.
+        bool per_folder{false};
+    };
+
     struct Sidebar {
         // A folder tree under the places: a chevron unfolds a folder's subfolders, read on a
         // worker one level at a time. Followed live.
@@ -117,6 +124,7 @@ struct Config {
     Window window;
     Terminal terminal;
     Open open;
+    View view;
     Sidebar sidebar;
     Thumbnails thumbnails;
     std::vector<Action> actions;  // in the file's order; a broken one is left out

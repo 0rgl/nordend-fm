@@ -837,6 +837,9 @@ int main(int argc, char** argv) {
                 thumbnail_cache->set_skipped(thumbnail_skips(fresh.thumbnails, homes));
             }
             if (columns) {
+                if (!pick) {
+                    columns->set_per_folder(fresh.view.per_folder);
+                }
                 columns->set_sidebar_tree(fresh.sidebar.tree);
                 columns->set_sidebar_rules(sidebar_rules(fresh.sidebar));
             }
@@ -880,6 +883,9 @@ int main(int argc, char** argv) {
                                        std::move(done));
                 });
             opener->set_programs(config.open.programs);
+            if (!pick) {
+                columns->set_per_folder(config.view.per_folder);
+            }
             columns->set_sidebar_tree(config.sidebar.tree);
             columns->set_sidebar_rules(sidebar_rules(config.sidebar));
             // A program without its execute bit: Nordend's card asks before it runs.

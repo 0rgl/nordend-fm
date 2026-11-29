@@ -168,6 +168,23 @@ public:
 
     void set_mode(Mode mode);
 
+    // A view chosen (Ctrl+1, 2, 3, the status bar's buttons): with [view] per_folder it is
+    // remembered for the folder shown as well.
+    void choose_mode(Mode mode);
+
+    // [view] per_folder (issue #64): a view or an order chosen in a folder is remembered for it,
+    // and comes back whenever it is opened (in the columns, not while walking through them);
+    // other folders take the ones chosen last. Off: one order for the window, a view per tab.
+    void set_per_folder(bool on);
+
+    [[nodiscard]] bool per_folder() const noexcept { return per_folder_; }
+
+    // The folder shown has a view of its own (per_folder).
+    [[nodiscard]] bool has_folder_view() const;
+
+    // The folder shown back to the views chosen last ("Forget This Folder's View").
+    void forget_folder_view();
+
     using Step = HistoryStep;
 
     static constexpr std::size_t kHistorySize = 100;
@@ -201,9 +218,12 @@ public:
 
     [[nodiscard]] bool shows_hidden() const noexcept { return show_hidden_; }
 
-    // The window's order, the same in every view and every folder they show: from the context
-    // menu's "Sort By", or a click on a title of the details.
+    // The window's order, the same in every view and every folder they show.
     void set_sort(fs::SortKey key, bool descending);
+
+    // An order chosen (the context menu's "Sort By", a click on a title of the details, Ctrl+K):
+    // the window's, or with per_folder the folder shown's and the one chosen last.
+    void choose_sort(fs::SortKey key, bool descending);
 
     // The tab shown's lists' rows (columns and details) and grid cells: Ctrl+plus/minus/0,
     // Ctrl+wheel (ROADMAP 8.1), each tab its own; a new tab takes the one it comes from. Indexes
@@ -768,12 +788,23 @@ private:
     };
 
     // What state.toml keeps of pane (state(), close_tab()).
-    [[nodiscard]] static State::Tab tab_of(const Pane& pane);
+    [[nodiscard]] State::Tab tab_of(const Pane& pane) const;
     // The pane shown takes tab's folder, view, cursor and zoom (restore_tabs(), reopen_tab());
     // window_list and window_grid for a tab written before tabs had a zoom of their own.
     void restore_tab(const State::Tab& tab, std::size_t window_list, std::size_t window_grid);
-    // The folder pane shows into its history: a new step when it changed, else its cursor.
-    static void note_location(Pane& pane);
+    // The folder pane shows into its history: a new step when it changed (true), else its
+    // cursor.
+    static bool note_location(Pane& pane);
+    // The view folder takes with per_folder: its own, else the one chosen last in pane.
+    [[nodiscard]] Mode mode_for(const Pane& pane, const std::filesystem::path& folder) const;
+    // The pane shown takes folder's view and order (per_folder); before it shows folder, only
+    // the order.
+    void take_folder_view(const std::filesystem::path& folder, bool shown);
+    // The pane shown in mode, its folder handed over; the pointer is the caller's.
+    void show_mode(Mode mode);
+    // The view and order of pane() become the folder shown's own (per_folder).
+    void remember_folder_view();
+    static void order_pane(Pane& pane, fs::SortKey key, bool descending);
     // Before the pane at index goes: a ClosedTab for reopen_tab(), the oldest dropped past
     // kMaxClosedTabs.
     void remember_closed(std::size_t index);
@@ -1137,6 +1168,11 @@ private:
     std::filesystem::path home_trash_;
     std::vector<fs::Place> places_;
     fs::SidebarRules sidebar_rules_;
+    bool per_folder_{false};
+    State::FolderViews folder_views_;
+    // With per_folder: the order chosen last, for folders with no order of their own.
+    fs::SortKey chosen_sort_{fs::SortKey::name};
+    bool chosen_descending_{false};
     fs::DirectoryModel trash_model_;  // every trash, for the sidebar's icon
     bool trash_full_{false};
     CutMarks cut_marks_;

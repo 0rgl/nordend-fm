@@ -50,6 +50,15 @@ README's [What's next](../README.md#whats-next).
   are the window's, the same in every tab.
 - **One folder, three ways of looking at it.** Switching views keeps the cursor, the selection and
   the file types already detected. The status bar has a button for each view.
+- **A view for each folder**, off by default, as Thunar's "Remember view settings for each
+  folder" and Dolphin's "Remember display style for each folder": with `[view] per_folder =
+  true`, the view (Ctrl+1, 2, 3) and the order (Sort By, a click on a title of the details)
+  chosen in a folder are remembered for it and come back whenever it is opened, in any tab.
+  Other folders take the view and order chosen last. Walking through the columns leaves them
+  columns; a folder remembered as grid or details opens that way when a tab opens it, or when
+  you go there with Ctrl+L, a place, a bookmark, Back or Forward. "Forget This Folder's View",
+  in Sort By and Ctrl+K, puts a folder back to the others' views. The last 500 folders are kept
+  in `state.toml`, the oldest forgotten first; zoom stays the tab's.
 
 ## Moving and selecting
 
@@ -671,7 +680,7 @@ waits for them), so a grid of 100 MP photos peaks at about 1.2 GB in the helpers
 ## Settings
 
 - `~/.config/nordend/config.toml`: font family, monospace font, text size, double-click time and distance,
-  the icon in the accent, the sidebar's folder tree ([example](config.example.toml)). `nordend --check-config` reports every problem with its
+  the icon in the accent, the sidebar's folder tree, a view for each folder ([example](config.example.toml)). `nordend --check-config` reports every problem with its
   line.
 - Its options complete in bash, zsh and fish (installed with it; 0rgl's issue #39).
 - No settings window: the defaults are the system's fonts (fontconfig's `sans-serif` and
@@ -699,7 +708,7 @@ waits for them), so a grid of 100 MP photos peaks at about 1.2 GB in the helpers
 - **Remembered from one start to the next** (`~/.local/state/nordend/state.toml`, written by
   Nordend): the view, the details' order and column widths, hidden files shown or not, the
   sidebar and the info pane (shown, width, "More details"), the window's size and whether it was
-  maximized; with two tabs or more, the tabs (each one's folder, view, cursor and, in the columns,
+  maximized; with `[view] per_folder`, the views of folders; with two tabs or more, the tabs (each one's folder, view, cursor and, in the columns,
   where they start) and which was shown, back when Nordend starts without a folder (Super+E;
   folders gone meanwhile are left out). With one tab, not the last folder: Nordend opens Home, or
   the folder given. Not the back/forward history. A broken file only means the defaults. With

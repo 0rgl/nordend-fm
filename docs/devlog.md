@@ -23,6 +23,24 @@ Work log, newest first. Each entry: what was done, decisions, measurements, open
   written decomposed (NFD, as macOS writes them) is not found by a composed letter typed. The status bar shows the text for the pause (`show_message` takes a time now),
   in the error colour when nothing matches. A prefix check per key over what is in memory: no
   timer of its own, nothing while idle.
+- #64: a view and an order for each folder, off by default (`[view] per_folder`). `State` has
+  `folder_views` (`[[folder_view]]` in `state.toml`: folder, mode, sort, descending), the last
+  500 kept, oldest first; a `State` is copied once a frame, so the list is shared and replaced,
+  never changed in place, and copies cost a reference count. Two windows merge it folder by
+  folder: what one set or forgot since it read the file goes over the other's. A choice made by
+  the user (`choose_mode()`, `choose_sort()`: Ctrl+1, 2, 3, the status bar's buttons, Sort By, a
+  details title, Ctrl+K) is remembered for the folder shown and becomes the view and order
+  chosen last (`Pane::chosen`, `Browser::chosen_sort_`), which folders without their own take,
+  as Thunar's "last active view". A folder takes its view in `open()` (its order before it is
+  listed, so it is sorted once), in `go_to()` (Back, Forward), when restoring a tab, and when
+  `note_location()` sees the grid or the details go into a new folder; walking through the
+  columns changes nothing, and the columns keep one order. `state.toml` keeps the views chosen
+  last, not those of the folder shown. With the key off nothing changes: one order for the
+  window, a view per tab, and the remembered views stay in the file. The lookup is a string
+  compare over at most 500 paths, once per folder opened. The file chooser leaves it off, and the
+  trash keeps none (it has no path to keep). A window whose list is full drops the oldest to
+  make room, so its merge takes nothing away from the other window's then. Turned on live, the
+  folder shown takes its view at once; turned off, the tab goes back to the view chosen last.
 
 ---
 

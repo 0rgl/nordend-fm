@@ -45,6 +45,8 @@ struct Pane {
     GridView grid;
     DetailsView details;
     ViewMode mode{ViewMode::columns};
+    // With [view] per_folder: the view chosen last, for folders with no view of their own.
+    ViewMode chosen{ViewMode::columns};
     std::vector<HistoryStep> history;
     std::size_t here{0};  // where history is now
 };

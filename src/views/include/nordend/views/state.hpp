@@ -68,6 +68,46 @@ struct State {
     static constexpr std::size_t kMaxRecent = 10;
     std::vector<std::string> palette_recent;
 
+    // The view and the order chosen in a folder, with [view] per_folder (issue #64).
+    struct FolderView {
+        std::filesystem::path folder;
+        Mode mode{Mode::columns};
+        fs::SortKey sort_key{fs::SortKey::name};
+        bool sort_descending{false};
+
+        bool operator==(const FolderView&) const = default;
+    };
+
+    // The folders' views, oldest first, at most kMax. Never changed in place but replaced, and
+    // shared between copies, so a State copied once a frame costs no more for them.
+    class FolderViews {
+    public:
+        static constexpr std::size_t kMax = 500;
+
+        FolderViews() = default;
+        // The newest kMax, the last of each folder's.
+        explicit FolderViews(std::vector<FolderView> list);
+
+        [[nodiscard]] const std::vector<FolderView>& list() const noexcept;
+
+        // folder's view; nullptr when it has none.
+        [[nodiscard]] const FolderView* find(const std::filesystem::path& folder) const;
+
+        // With view as the newest, its folder's old one gone and the oldest past kMax.
+        [[nodiscard]] FolderViews with(FolderView view) const;
+
+        [[nodiscard]] FolderViews without(const std::filesystem::path& folder) const;
+
+        bool operator==(const FolderViews& other) const {
+            return list_ == other.list_ || list() == other.list();
+        }
+
+    private:
+        std::shared_ptr<const std::vector<FolderView>> list_;
+    };
+
+    FolderViews folder_views;
+
     bool operator==(const State&) const = default;
 };
 

@@ -221,7 +221,8 @@ method behind it ([Speed](#speed)), and each safety guarantee with how it is kep
 **Browsing**
 - Three views of the same folder: columns, a thumbnail grid, a details table
   (<kbd>Ctrl</kbd>+<kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd>); switching keeps your place and your
-  selection; zoom; sort by name, size, date or type
+  selection; zoom; sort by name, size, date or type; a view and an order for each folder if
+  you want them (`[view] per_folder = true`)
 - Tabs (<kbd>Ctrl</kbd>+<kbd>T</kbd>, or a middle click on a folder), each with its folder, view
   and history, all back at the next start
 - Command palette (<kbd>Ctrl</kbd>+<kbd>K</kbd>): every command, place and tab, fuzzy-matched

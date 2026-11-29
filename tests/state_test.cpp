@@ -72,6 +72,14 @@ State changed() {
     s.window_width = 1400;
     s.window_height = 900;
     s.maximized = true;
+    s.folder_views = State::FolderViews{{{.folder = "/home/a/Pictures",
+                                          .mode = State::Mode::grid,
+                                          .sort_key = SortKey::modified,
+                                          .sort_descending = true},
+                                         {.folder = "/srv/code",
+                                          .mode = State::Mode::details,
+                                          .sort_key = SortKey::name,
+                                          .sort_descending = false}}};
     return s;
 }
 

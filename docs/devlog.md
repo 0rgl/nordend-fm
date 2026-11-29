@@ -78,6 +78,17 @@ nordend-portal 0.44 (0.35). About 71 800 lines of C++20 and 31 000 of tests, 761
 green in the four builds. No fuzzing for this release: the parsers the fuzz targets cover are
 the same code as in 0.10.3, fuzzed for 15 minutes each before it.
 
+**After the release**
+- Packit built 0.11.0 in COPR by itself (build 11406707, Fedora 43, 44 and 45 green). It installs
+  and runs in clean Fedora 43 and 44 containers, and on Fedora 45.
+- The damage checked on Hyprland with `debug:damage_blink`: hovering a row marks a band of a few
+  rows (the 64 px tiles), the path field's cursor a small area, scrolling the whole window, and
+  nothing is left stale on screen.
+
+**Open**
+- Hovering a row also redraws the status bar, and sometimes other places. Worth finding out what
+  changes there, and whether it is work that can go.
+
 ---
 
 ## 2026-11-28 — 0.10.3

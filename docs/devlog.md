@@ -4,7 +4,7 @@ Work log, newest first. Each entry: what was done, decisions, measurements, open
 
 ---
 
-## 2026-11-29
+## 2026-11-29 — 0.11.0
 
 **Done**
 - #77: textures are premultiplied on the workers, and a frame uploads at most 8 MiB of
@@ -71,6 +71,12 @@ Work log, newest first. Each entry: what was done, decisions, measurements, open
   the compositor is told of 17 % of the buffer in the columns and 49 % in the details view
   (where the list scrolls), instead of all of it: see
   [benchmarks](benchmarks.md#2026-11-29-damage-75). `nordend-snapshot --walk` prints the share.
+
+**Measured** (Release, in a `void-glibc-full` container with Void's GCC 14.2.1, as the README's
+numbers): nordend 5.59 MiB (4.64 stripped; 0.10.3: 5.58 / 4.62), nordend-preview 1.24 (1.11),
+nordend-portal 0.44 (0.35). About 71 800 lines of C++20 and 31 000 of tests, 761 test cases,
+green in the four builds. No fuzzing for this release: the parsers the fuzz targets cover are
+the same code as in 0.10.3, fuzzed for 15 minutes each before it.
 
 ---
 

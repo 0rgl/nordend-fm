@@ -7,6 +7,7 @@
 #include <memory>
 #include <string>
 #include <utility>
+#include <vector>
 #include <wayland-client.h>
 #include <wayland-egl.h>
 
@@ -221,6 +222,8 @@ private:
     static void on_frame_done(void* data, wl_callback* callback, std::uint32_t time_ms);
 
     void draw();
+    // Swaps the drawn frame, telling the compositor what changed when EGL can; false on failure.
+    bool swap();
     // Recomputes the frame's margin from the state, then the physical buffer size from the
     // logical size, the margin and the scale; resizes the wl_egl_window if it changed.
     void update_buffer_size();
@@ -258,6 +261,7 @@ private:
     std::function<void()> close_handler_;
     std::function<void()> frame_shown_handler_;
     std::unique_ptr<Renderer> renderer_;      // needs the context current: see ~Window
+    std::vector<EGLint> damage_rects_;        // swap()'s, kept between frames
     EGLSurface egl_surface_{EGL_NO_SURFACE};  // destroyed first, in ~Window
 
     // Reverse order = teardown order: frame callback, decoration, toplevel, xdg_surface,

@@ -1,5 +1,7 @@
 #pragma once
 
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <span>
@@ -12,6 +14,16 @@
 #include "nordend/ui/texture.hpp"
 
 namespace nordend::ui {
+
+// Whole physical pixels from the buffer's top-left.
+struct PixelRect {
+    std::int32_t x{0};
+    std::int32_t y{0};
+    std::int32_t width{0};
+    std::int32_t height{0};
+
+    bool operator==(const PixelRect&) const = default;
+};
 
 // A colour for the bytes [start, end) of a line of text (syntax colours).
 struct ColorRun {
@@ -62,6 +74,20 @@ public:
     void begin_frame(std::int32_t buffer_width, std::int32_t buffer_height, float scale,
                      Color clear, float margin = 0.0F, float background_opacity = 1.0F);
     void end_frame();
+
+    // After end_frame: where this frame differs from the one before, for the compositor. Every
+    // draw is hashed into the tiles it reaches (kDamageTile pixels square) and the tiles compared
+    // with the last frame's; the whole buffer for the first frame and when the size, the scale,
+    // the clear or the window's frame changed. Empty when nothing changed.
+    static constexpr std::int32_t kDamageTile = 64;
+
+    [[nodiscard]] std::span<const PixelRect> damage() const noexcept { return damage_; }
+
+    // The last frame never reached the screen (a failed swap): the next one damages everything.
+    void forget_damage() noexcept { last_tiles_.clear(); }
+
+    // Frames drawn for something else (a drag icon) leave the window's damage alone.
+    void track_damage(bool track) noexcept { track_damage_ = track; }
 
     // With a margin: rounds the content's corners to radius, then puts outline (one pixel
     // around the content) and the shadows behind it, in the margin. Call after the content, with
@@ -132,6 +158,8 @@ private:
     void push_glyph(const GlyphInstance& instance);
     void flush();
     void apply_clip();
+    // A draw over [x0, x1) x [y0, y1) (view pixels), cut to the clip, into the frame's tiles.
+    void touch(float x0, float y0, float x1, float y1, std::uint64_t hash);
 
     std::unique_ptr<Gl> gl_;
     FontSystem& fonts_;
@@ -150,6 +178,21 @@ private:
     float scale_{1.0F};        // frame_scale_ × the zoom
     float frame_scale_{1.0F};  // the output's, from begin_frame
     float background_opacity_{1.0F};
+
+    // Damage: this frame's tiles, the last frame's, and what does not fit in tiles (size, scale,
+    // clear, window frame); the glyph atlases' resets, since glyphs move in them.
+    std::array<std::int32_t, 4> clip_px_{};  // view pixels: x0, y0, x1, y1, with a clip
+    std::int32_t tile_columns_{0};
+    std::int32_t tile_rows_{0};
+    std::vector<std::uint64_t> tiles_;
+    std::vector<std::uint64_t> last_tiles_;
+    std::uint64_t frame_hash_{0};
+    std::uint64_t last_frame_hash_{0};
+    std::uint64_t atlas_resets_{0};
+    std::vector<PixelRect> damage_;
+    std::vector<std::size_t> damage_above_;  // end_frame's, kept between frames
+    std::vector<std::size_t> damage_here_;
+    bool track_damage_{true};
 };
 
 }  // namespace nordend::ui

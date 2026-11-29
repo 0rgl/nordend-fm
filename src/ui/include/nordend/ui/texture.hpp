@@ -28,11 +28,15 @@ public:
 
     [[nodiscard]] unsigned id() const noexcept { return id_; }
 
+    // Unique in the process, unlike id(), which GL hands out again once a texture is gone.
+    [[nodiscard]] std::uint64_t serial() const noexcept { return serial_; }
+
     // GPU memory, mipmaps included (about 4/3 of the image).
     [[nodiscard]] std::size_t bytes() const noexcept;
 
 private:
     unsigned id_{0};
+    std::uint64_t serial_;
     std::uint32_t width_;
     std::uint32_t height_;
 };

@@ -80,6 +80,16 @@ The old copy ended with up to 2 GiB still to be written, so its time is shorter 
 Listing 20 000 local files (`nordend-bench-dir --runs 6`, readdir + stat) takes 67.6 ms before
 and 67.7 ms after (minimum of six); network file systems were not measured.
 
+### 2026-11-29: damage (#75)
+
+10 000 entries at 2880x1620 in a Fedora 45 container (radeonsi). What the hashing costs, the
+details view scrolled from top to bottom (`nordend-snapshot --columns DIR --keys Ctrl+3 --bench
+600 out.ppm 1440 810 2`, three runs): medians 1.4-2.0 ms before and 1.5-1.6 ms after, within
+the GPU's noise. What the compositor is told, the cursor walking 200 entries down
+(`--walk 200`): 17.0 % of the buffer in the columns (p95 17.2 %), 48.6 % in the details view
+(p95 48.8 %), where the list scrolls with the cursor; before, every frame damaged all of it.
+What the compositor saves was not measured: it needs a session's GPU, not a container's.
+
 ### 2026-11-14: Quick Look of an ORF, stage by stage
 
 Where an ORF's sharp picture spends its time, from the trace log this day added

@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <bit>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -13,6 +14,7 @@
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 #include <unordered_map>
 
 #include "nordend/core/log.hpp"
@@ -267,6 +269,28 @@ GLuint link_program(const char* vertex_source, const char* fragment_source) {
 
 // Logical -> physical, rounded to the nearest pixel edge.
 float snap(float logical, float scale) { return std::round(logical * scale); }
+
+// Damage hashing: one 64-bit value per tile, every draw mixed in in paint order.
+constexpr std::uint64_t mix(std::uint64_t hash, std::uint64_t value) {
+    hash = (hash ^ value) * 0x9E3779B97F4A7C15U;
+    return hash ^ (hash >> 32U);
+}
+
+template <class T>
+std::uint64_t hash_of(const T& value, std::uint64_t seed) {
+    static_assert(std::is_trivially_copyable_v<T> && sizeof(T) % sizeof(std::uint32_t) == 0);
+    const auto words =
+        std::bit_cast<std::array<std::uint32_t, sizeof(T) / sizeof(std::uint32_t)>>(value);
+    for (const std::uint32_t word : words) {
+        seed = mix(seed, word);
+    }
+    return seed;
+}
+
+std::uint64_t hash_of(float value) { return std::bit_cast<std::uint32_t>(value); }
+
+// More rectangles than this become their bounding box.
+constexpr std::size_t kMaxDamageRects = 64;
 
 struct Attribute {
     GLuint location;
@@ -569,6 +593,21 @@ void Renderer::begin_frame(std::int32_t buffer_width, std::int32_t buffer_height
     glDisable(GL_SCISSOR_TEST);
     glEnable(GL_BLEND);
     glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);  // premultiplied alpha
+
+    if (!track_damage_) {
+        return;
+    }
+    tile_columns_ = (buffer_width_ + kDamageTile - 1) / kDamageTile;
+    tile_rows_ = (buffer_height_ + kDamageTile - 1) / kDamageTile;
+    tiles_.assign(static_cast<std::size_t>(tile_columns_) * static_cast<std::size_t>(tile_rows_),
+                  0);
+    frame_hash_ = 0;
+    for (const std::uint64_t value :
+         {static_cast<std::uint64_t>(buffer_width_), static_cast<std::uint64_t>(buffer_height_),
+          static_cast<std::uint64_t>(inset), hash_of(scale), hash_of(background_opacity_),
+          hash_of(clear.r), hash_of(clear.g), hash_of(clear.b), hash_of(clear.a)}) {
+        frame_hash_ = mix(frame_hash_, value);
+    }
 }
 
 void Renderer::set_view(std::int32_t x, std::int32_t y, std::int32_t width, std::int32_t height) {
@@ -589,6 +628,11 @@ void Renderer::frame_window(float radius, std::span<const WindowShadow> shadows,
         return;
     }
     flush();
+    frame_hash_ = mix(frame_hash_, hash_of(radius));
+    frame_hash_ = hash_of(outline, frame_hash_);
+    for (const WindowShadow& shadow : shadows) {
+        frame_hash_ = hash_of(shadow, frame_hash_);
+    }
     const auto x = static_cast<float>(view_x_);
     const auto y = static_cast<float>(view_y_);
     const auto width = static_cast<float>(view_width_);
@@ -685,6 +729,8 @@ void Renderer::fill_background(const Rect& rect, Color color) {
     push_clip(rect.intersect(content));
     glClearColor(color.r, color.g, color.b, color.a);
     glClear(GL_COLOR_BUFFER_BIT);
+    touch(0.0F, 0.0F, static_cast<float>(view_width_), static_cast<float>(view_height_),
+          hash_of(color, 4));
     pop_clip();
 }
 
@@ -692,6 +738,107 @@ void Renderer::end_frame() {
     flush();
     if (!clips_.empty()) {
         log::warn("renderer: {} clip(s) still pushed at end of frame", clips_.size());
+    }
+    if (!track_damage_) {
+        return;
+    }
+    damage_.clear();
+    const PixelRect whole{.x = 0, .y = 0, .width = buffer_width_, .height = buffer_height_};
+    if (frame_hash_ != last_frame_hash_ || tiles_.size() != last_tiles_.size()) {
+        damage_.push_back(whole);
+    } else {
+        // Changed tiles in runs along each row; a run under one of the same span grows it.
+        std::vector<std::size_t>& above = damage_above_;  // rects ending on the row above
+        std::vector<std::size_t>& here = damage_here_;
+        above.clear();
+        for (std::int32_t row = 0; row < tile_rows_; ++row) {
+            here.clear();
+            const auto changed = [&](std::int32_t column) {
+                const std::size_t at =
+                    (static_cast<std::size_t>(row) * static_cast<std::size_t>(tile_columns_)) +
+                    static_cast<std::size_t>(column);
+                return tiles_[at] != last_tiles_[at];
+            };
+            for (std::int32_t column = 0; column < tile_columns_;) {
+                if (!changed(column)) {
+                    ++column;
+                    continue;
+                }
+                const std::int32_t start = column;
+                while (column < tile_columns_ && changed(column)) {
+                    ++column;
+                }
+                const PixelRect run{.x = start * kDamageTile,
+                                    .y = row * kDamageTile,
+                                    .width = (column - start) * kDamageTile,
+                                    .height = kDamageTile};
+                const auto grown = std::ranges::find_if(above, [&](std::size_t index) {
+                    return damage_[index].x == run.x && damage_[index].width == run.width;
+                });
+                if (grown != above.end()) {
+                    damage_[*grown].height += kDamageTile;
+                    here.push_back(*grown);
+                } else {
+                    here.push_back(damage_.size());
+                    damage_.push_back(run);
+                }
+            }
+            std::swap(above, here);
+        }
+        for (PixelRect& rect : damage_) {
+            rect.width = std::min(rect.width, buffer_width_ - rect.x);
+            rect.height = std::min(rect.height, buffer_height_ - rect.y);
+        }
+        if (damage_.size() > kMaxDamageRects) {
+            std::int32_t x0 = buffer_width_;
+            std::int32_t y0 = buffer_height_;
+            std::int32_t x1 = 0;
+            std::int32_t y1 = 0;
+            for (const PixelRect& rect : damage_) {
+                x0 = std::min(x0, rect.x);
+                y0 = std::min(y0, rect.y);
+                x1 = std::max(x1, rect.x + rect.width);
+                y1 = std::max(y1, rect.y + rect.height);
+            }
+            damage_.assign(1, {.x = x0, .y = y0, .width = x1 - x0, .height = y1 - y0});
+        }
+    }
+    std::swap(tiles_, last_tiles_);
+    last_frame_hash_ = frame_hash_;
+}
+
+void Renderer::touch(float x0, float y0, float x1, float y1, std::uint64_t hash) {
+    if (!track_damage_ || !(x1 > x0) || !(y1 > y0)) {
+        return;  // also NaN
+    }
+    // Within the buffer before the casts: a far-away or infinite draw stays defined.
+    const auto limit = [](float value, std::int32_t size) {
+        return std::clamp(value, -1.0F, static_cast<float>(size) + 1.0F);
+    };
+    auto left = static_cast<std::int32_t>(std::floor(limit(x0, buffer_width_)));
+    auto top = static_cast<std::int32_t>(std::floor(limit(y0, buffer_height_)));
+    auto right = static_cast<std::int32_t>(std::ceil(limit(x1, buffer_width_)));
+    auto bottom = static_cast<std::int32_t>(std::ceil(limit(y1, buffer_height_)));
+    if (!clips_.empty()) {
+        left = std::max(left, clip_px_[0]);
+        top = std::max(top, clip_px_[1]);
+        right = std::min(right, clip_px_[2]);
+        bottom = std::min(bottom, clip_px_[3]);
+        hash = hash_of(clip_px_, hash);
+    }
+    left = std::max(left + view_x_, 0);
+    top = std::max(top + view_y_, 0);
+    right = std::min(right + view_x_, buffer_width_);
+    bottom = std::min(bottom + view_y_, buffer_height_);
+    if (right <= left || bottom <= top) {
+        return;
+    }
+    for (std::int32_t row = top / kDamageTile; row <= (bottom - 1) / kDamageTile; ++row) {
+        std::uint64_t* tile = tiles_.data() + (static_cast<std::ptrdiff_t>(row) * tile_columns_);
+        for (std::int32_t column = left / kDamageTile; column <= (right - 1) / kDamageTile;
+             ++column) {
+            tile[column] = mix(tile[column], hash);
+        }
     }
 }
 
@@ -759,6 +906,7 @@ void Renderer::draw_image(const Texture& texture, const Rect& rect, const Corner
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, texture.id());
     gl_->images.draw(&instance, 1, sizeof(ImageInstance), view_width_, view_height_);
+    touch(x0 - 1.0F, y0 - 1.0F, x1 + 1.0F, y1 + 1.0F, hash_of(instance, mix(3, texture.serial())));
 }
 
 float Renderer::draw_text(std::string_view utf8, float x, float y, float size, Color color,
@@ -831,6 +979,7 @@ Renderer::GlyphEntry Renderer::rasterize(const ShapedGlyph& glyph, float pixel_s
     if (!atlas.insert(bitmap.width, bitmap.height, bitmap.pixels.data(), x, y)) {
         log::debug("glyph atlas full: flushing and starting over");
         flush();
+        ++atlas_resets_;
         std::erase_if(gl_->entries,
                       [&](const auto& item) { return item.second.color == bitmap.color; });
         atlas.clear();
@@ -848,6 +997,11 @@ Renderer::GlyphEntry Renderer::rasterize(const ShapedGlyph& glyph, float pixel_s
 }
 
 void Renderer::push_box(const BoxInstance& instance) {
+    // A shadow reaches three sigmas out; every edge a pixel of antialiasing.
+    const float reach = (3.0F * instance.params[1]) + 1.0F;
+    touch(instance.rect[0] - reach, instance.rect[1] - reach,
+          instance.rect[0] + instance.rect[2] + reach, instance.rect[1] + instance.rect[3] + reach,
+          hash_of(instance, 1));
     if (!glyphs_.empty()) {
         flush();  // keep paint order between text and boxes
     }
@@ -858,6 +1012,8 @@ void Renderer::push_box(const BoxInstance& instance) {
 }
 
 void Renderer::push_glyph(const GlyphInstance& instance) {
+    touch(instance.rect[0], instance.rect[1], instance.rect[0] + instance.rect[2],
+          instance.rect[1] + instance.rect[3], hash_of(instance, mix(2, atlas_resets_)));
     if (!boxes_.empty()) {
         flush();
     }
@@ -893,6 +1049,7 @@ void Renderer::apply_clip() {
     const auto y0 = static_cast<GLint>(snap(clip.y, scale_));
     const auto x1 = static_cast<GLint>(snap(clip.right(), scale_));
     const auto y1 = static_cast<GLint>(snap(clip.bottom(), scale_));
+    clip_px_ = {x0, y0, x1, y1};
     glEnable(GL_SCISSOR_TEST);
     // GL's scissor origin is the bottom-left corner.
     glScissor(view_x_ + x0, buffer_height_ - view_y_ - y1, std::max(0, x1 - x0),

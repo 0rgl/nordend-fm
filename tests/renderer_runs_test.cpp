@@ -203,3 +203,64 @@ TEST_CASE("renderer: the text atlas starts small and grows once; the color one c
     draw("\U0001F600", 24.0F);
     CHECK(ui::Renderer::atlas_bytes() == (color ? 8 * mib : 4 * mib));
 }
+
+TEST_CASE("renderer: damage is what changed since the last frame, by tiles") {
+    constexpr std::int32_t width = 256;
+    constexpr std::int32_t height = 128;
+    const std::unique_ptr<ui::Offscreen> gl = offscreen(width, height);
+    if (!gl) {
+        return;
+    }
+    ui::FontSystem fonts;
+    ui::Renderer renderer{fonts};
+    const std::array<std::uint8_t, 4> red{255, 0, 0, 255};
+    const ui::Texture first{1, 1, red};
+    const ui::Texture second{1, 1, red};
+
+    struct Scene {
+        std::uint32_t clear{0xFFFFFF};
+        std::uint32_t box{0x000000};
+        std::uint32_t clipped{0x000000};
+        const ui::Texture* image{nullptr};
+    };
+
+    const auto draw = [&](const Scene& scene) {
+        renderer.begin_frame(width, height, 1.0F, ui::Color::rgb(scene.clear));
+        renderer.fill_rect({10, 10, 20, 20}, ui::Color::rgb(scene.box));
+        renderer.push_clip({128, 64, 64, 64});
+        renderer.fill_rect({0, 0, 256, 128}, ui::Color::rgb(scene.clipped));
+        renderer.pop_clip();
+        renderer.draw_text("Tiles", 70, 4, 13, ui::Color::rgb(0x000000));
+        renderer.draw_image(*scene.image, {200, 70, 40, 40});
+        renderer.end_frame();
+        return std::vector<ui::PixelRect>{renderer.damage().begin(), renderer.damage().end()};
+    };
+    const ui::PixelRect whole{.x = 0, .y = 0, .width = width, .height = height};
+    Scene scene{.image = &first};
+    CHECK(draw(scene) == std::vector{whole});  // the first frame
+    CHECK(draw(scene).empty());
+
+    scene.box = 0x0000FF;  // a box in the first tile
+    CHECK(draw(scene) == std::vector{ui::PixelRect{.x = 0, .y = 0, .width = 64, .height = 64}});
+    CHECK(draw(scene).empty());
+
+    scene.clipped = 0x00FF00;  // a box over everything, clipped to one tile
+    CHECK(draw(scene) == std::vector{ui::PixelRect{.x = 128, .y = 64, .width = 64, .height = 64}});
+
+    scene.image = &second;  // another texture, the same pixels: GL may reuse ids, not serials
+    CHECK(draw(scene) == std::vector{ui::PixelRect{.x = 192, .y = 64, .width = 64, .height = 64}});
+
+    scene.clear = 0xEEEEEE;  // the clear: everything
+    CHECK(draw(scene) == std::vector{whole});
+
+    // A drag icon drawn in between, of another size, leaves the window's damage alone.
+    renderer.track_damage(false);
+    renderer.begin_frame(32, 32, 1.0F, ui::Color::rgb(0x000000));
+    renderer.end_frame();
+    renderer.track_damage(true);
+    CHECK(draw(scene).empty());
+
+    // A frame that never reached the screen: the next one is whole.
+    renderer.forget_damage();
+    CHECK(draw(scene) == std::vector{whole});
+}

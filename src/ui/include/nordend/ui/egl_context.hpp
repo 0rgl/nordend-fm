@@ -25,10 +25,17 @@ public:
 
     [[nodiscard]] EGLContext context() const noexcept { return context_; }
 
+    // eglSwapBuffersWithDamageKHR (or EXT): rects as x, y from the bottom, width, height. Null
+    // when the driver has neither.
+    using SwapWithDamage = EGLBoolean (*)(EGLDisplay, EGLSurface, const EGLint*, EGLint);
+
+    [[nodiscard]] SwapWithDamage swap_with_damage() const noexcept { return swap_with_damage_; }
+
 private:
     EGLDisplay display_;
     EGLConfig config_{nullptr};
     EGLContext context_{nullptr};
+    SwapWithDamage swap_with_damage_{nullptr};
 };
 
 }  // namespace nordend::ui

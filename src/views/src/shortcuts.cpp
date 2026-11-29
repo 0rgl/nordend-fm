@@ -461,7 +461,7 @@ constexpr std::array kShortcuts{
              .keysyms = {XKB_KEY_F2}},
     Shortcut{.group = "Sidebar",
              .keys = "Alt+↑  Alt+↓",
-             .action = "Move a bookmark up, down",
+             .action = "Move a place, bookmark or disk up, down",
              .scope = scope::kSidebar,
              .modifiers = kAlt,
              .keysyms = {XKB_KEY_Up, XKB_KEY_Down}},

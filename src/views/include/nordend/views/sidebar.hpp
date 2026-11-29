@@ -146,11 +146,11 @@ public:
     // A drag over that zone: a line shows where the bookmarks would go (after the last one).
     void set_bookmark_drop(bool shown);
 
-    // Bookmarks edited from the sidebar: renamed (an empty label gives the folder's name back),
-    // moved one shown bookmark up (step -1) or down (+1).
+    // Bookmarks renamed from the sidebar (an empty label gives the folder's name back); a place,
+    // a bookmark or a disk moved one up (step -1) or down (+1) among those shown.
     using RenameHandler =
         std::function<void(const std::filesystem::path& folder, const std::string& label)>;
-    using MoveHandler = std::function<void(const std::filesystem::path& folder, int step)>;
+    using MoveHandler = std::function<void(const fs::Place& place, int step)>;
 
     void set_rename_handler(RenameHandler rename) { rename_ = std::move(rename); }
 
@@ -185,12 +185,16 @@ public:
     void confirm_rename();
     void cancel_rename();
 
-    // F2 (rename) and Alt+Up, Alt+Down (move) on the bookmark under the cursor, while focused.
-    // True for these keys even off a bookmark: they are the sidebar's, never the view's.
+    // F2 (rename, a bookmark) and Alt+Up, Alt+Down (move: a bookmark, a place, a disk) on the
+    // entry under the cursor, while focused. True for these keys anywhere in the sidebar: they
+    // are its, never the view's.
     bool edit_key(const ui::KeyEvent& event);
 
     // The cursor on the place at path, when it is listed (a bookmark pointed elsewhere).
     void set_cursor_to(const std::filesystem::path& path);
+    // The cursor on place, found by its section, key, disk and path (a place moved: another
+    // entry may have its path, a disk not mounted has none).
+    void set_cursor_to(const fs::Place& place);
 
 private:
     struct Row {

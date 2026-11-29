@@ -180,7 +180,7 @@ Browser::Browser(core::EventLoop& loop, core::WorkerPool& pool, fs::DirectoryWat
             rename_bookmark(folder, label);
         });
     sidebar_.set_move_handler(
-        [this](const std::filesystem::path& folder, int step) { move_bookmark(folder, step); });
+        [this](const fs::Place& place, int step) { move_place(place, step); });
     home_trash_ = fs::home_trash();
     trash_model_.set_change_handler([this](const fs::ModelChange& /*change*/) {
         const bool full = !trash_model_.listing().entries().empty();
@@ -1046,6 +1046,7 @@ void Browser::place_menu(const fs::Place& place, float x, float y) {
             eject.action = [this, place] { eject_place(place); };
             items.push_back(std::move(eject));
         }
+        std::ranges::move(arrange_items(place), std::back_inserter(items));
         menu_.open(x, y, std::move(items), false);
         return;
     }
@@ -1105,18 +1106,22 @@ void Browser::place_menu(const fs::Place& place, float x, float y) {
         menu_.open(x, y, std::move(items), false);
         return;
     }
-    if (!fs::is_trash(place.path)) {
-        return;  // the others have none
+    std::vector<MenuItem> items;
+    if (fs::is_trash(place.path)) {
+        MenuItem empty;
+        empty.id = "empty_trash";
+        empty.label = "Empty Trash…";
+        empty.enabled = trash_full_;
+        empty.action = [this] { empty_trash(); };
+        items.push_back(std::move(empty));
     }
+    std::ranges::move(arrange_items(place), std::back_inserter(items));
+    if (items.empty()) {
+        return;  // a place without a name has none
+    }
+    items.front().separator = false;
     ++menu_generation_;
     menu_loaders_.clear();
-    MenuItem empty;
-    empty.id = "empty_trash";
-    empty.label = "Empty Trash…";
-    empty.enabled = trash_full_;
-    empty.action = [this] { empty_trash(); };
-    std::vector<MenuItem> items;
-    items.push_back(std::move(empty));
     menu_.open(x, y, std::move(items), false);
 }
 
@@ -1153,7 +1158,195 @@ void Browser::show_places() {
             place.icon = trash_full_ ? "trash-filled" : "trash";
         }
     }
-    sidebar_.set_places(fs::arrange_places(std::move(places), sidebar_rules_));
+    // config.toml's [sidebar] decides what is shown and in which order; the menu's order goes
+    // over that order, and what the menu hid is left out (issue #54).
+    std::vector<fs::Place> shown = fs::arrange_places(std::move(places), sidebar_rules_);
+    shown = fs::arrange_places(std::move(shown), {.places_order = sidebar_menu_.places_order,
+                                                  .places_hidden = {},
+                                                  .devices_order = sidebar_menu_.devices_order,
+                                                  .devices_hidden = {}});
+    std::erase_if(shown, [this](const fs::Place& place) { return hidden_by_menu(place); });
+    sidebar_.set_places(std::move(shown));
+}
+
+bool Browser::hidden_by_menu(const fs::Place& place) const {
+    const std::string name = sidebar_name(place);
+    const std::vector<std::string>& hidden = place.section == fs::Place::Section::devices
+                                                 ? sidebar_menu_.devices_hidden
+                                                 : sidebar_menu_.places_hidden;
+    return !name.empty() && std::ranges::find(hidden, name) != hidden.end();
+}
+
+std::string Browser::sidebar_name(const fs::Place& place) {
+    std::string name;
+    if (place.section == fs::Place::Section::places) {
+        name = place.key;
+    } else if (place.section == fs::Place::Section::devices) {
+        name = !place.disk.uuid.empty() ? place.disk.uuid : place.path.string();
+    }
+    return valid_utf8(name) ? name : std::string{};  // state.toml could not keep it
+}
+
+void Browser::move_place(const fs::Place& place, int step) {
+    if (place.section == fs::Place::Section::bookmarks) {
+        move_bookmark(place.path, step);
+        return;
+    }
+    const std::string name = sidebar_name(place);
+    if (name.empty() || pick_) {
+        return;
+    }
+    const bool devices = place.section == fs::Place::Section::devices;
+    std::vector<std::string> visible;
+    for (const fs::Place& shown : sidebar_.places()) {
+        std::string each = shown.section == place.section ? sidebar_name(shown) : std::string{};
+        if (!each.empty() && std::ranges::find(visible, each) == visible.end()) {
+            visible.push_back(std::move(each));
+        }
+    }
+    if (std::ranges::find(visible, name) == visible.end()) {
+        return;
+    }
+    // The order so far: the menu's, or else the section as config.toml arranges it (what the
+    // menu hid included) and then the rest of config.toml's order (disks away). Each one named
+    // as sidebar_name() names what is listed, so a place hidden or a disk away keeps its slot.
+    std::vector<std::string>& menu_order =
+        devices ? sidebar_menu_.devices_order : sidebar_menu_.places_order;
+    std::vector<std::string> before = menu_order;
+    if (before.empty()) {
+        for (const fs::Place& each : fs::arrange_places(places_, sidebar_rules_)) {
+            if (each.section == place.section && !sidebar_name(each).empty()) {
+                before.push_back(sidebar_name(each));
+            }
+        }
+        std::ranges::copy(devices ? sidebar_rules_.devices_order : sidebar_rules_.places_order,
+                          std::back_inserter(before));
+    }
+    std::vector<std::string> order;
+    for (const std::string& each : before) {
+        const auto listed = std::ranges::find_if(places_, [&](const fs::Place& other) {
+            return other.section == place.section && fs::names_place(other, each);
+        });
+        std::string kept = listed != places_.end() ? sidebar_name(*listed) : each;
+        if (!kept.empty() && std::ranges::find(order, kept) == order.end()) {
+            order.push_back(std::move(kept));
+        }
+    }
+    for (const std::string& each : visible) {
+        if (std::ranges::find(order, each) == order.end()) {
+            order.push_back(each);
+        }
+    }
+    // One step among those shown.
+    const auto from = std::ranges::find(order, name) - order.begin();
+    auto to = from + step;
+    while (to >= 0 && to < std::ssize(order) &&
+           std::ranges::find(visible, order[static_cast<std::size_t>(to)]) == visible.end()) {
+        to += step;
+    }
+    if (to < 0 || to >= std::ssize(order)) {
+        return;
+    }
+    // Moved next to that one, past the hidden ones between them, which keep their order.
+    const auto at = order.begin();
+    if (step < 0) {
+        std::rotate(at + to, at + from, at + from + 1);
+    } else {
+        std::rotate(at + from, at + from + 1, at + to + 1);
+    }
+    if (order.size() > State::kMaxSidebarNames) {
+        order.resize(State::kMaxSidebarNames);  // as state.toml keeps it
+    }
+    menu_order = std::move(order);
+    show_places();
+    sidebar_.set_cursor_to(place);
+}
+
+void Browser::hide_place(const fs::Place& place) {
+    const std::string name = sidebar_name(place);
+    if (name.empty() || pick_) {
+        return;
+    }
+    std::vector<std::string>& hidden = place.section == fs::Place::Section::devices
+                                           ? sidebar_menu_.devices_hidden
+                                           : sidebar_menu_.places_hidden;
+    if (std::ranges::find(hidden, name) == hidden.end()) {
+        if (hidden.size() >= State::kMaxSidebarNames) {
+            show_message(std::format("The menu hides at most {} places in a section",
+                                     State::kMaxSidebarNames),
+                         true);
+            return;
+        }
+        hidden.push_back(name);  // left in the order: shown again, it comes back where it was
+    }
+    show_places();
+    show_message(std::format("“{}” hidden: Ctrl+K, Show in Sidebar brings it back", place.label),
+                 false);
+}
+
+void Browser::show_in_sidebar(const std::string& name) {
+    const std::size_t before =
+        sidebar_menu_.places_hidden.size() + sidebar_menu_.devices_hidden.size();
+    std::erase(sidebar_menu_.places_hidden, name);
+    std::erase(sidebar_menu_.devices_hidden, name);
+    if (sidebar_menu_.places_hidden.size() + sidebar_menu_.devices_hidden.size() == before) {
+        return;
+    }
+    show_places();
+    const auto named = [&name](const fs::Place& place) { return sidebar_name(place) == name; };
+    const auto there = std::ranges::find_if(places_, named);
+    if (there != places_.end() && std::ranges::none_of(sidebar_.places(), named)) {
+        show_message(
+            std::format("“{}” stays hidden: config.toml's [sidebar] hides it", there->label),
+            false);
+    }
+}
+
+void Browser::reset_sidebar_order() {
+    sidebar_menu_.places_order.clear();
+    sidebar_menu_.devices_order.clear();
+    show_places();
+}
+
+std::vector<MenuItem> Browser::arrange_items(const fs::Place& place) {
+    const std::string name = sidebar_name(place);
+    if (name.empty() || pick_) {
+        return {};  // the file chooser shows Nordend's arrangement, and leaves it alone
+    }
+    std::vector<std::string> shown;
+    for (const fs::Place& other : sidebar_.places()) {
+        if (other.section == place.section && !sidebar_name(other).empty()) {
+            shown.push_back(sidebar_name(other));
+        }
+    }
+    std::vector<MenuItem> items;
+    MenuItem up;
+    up.id = "move_place_up";
+    up.label = "Move Up";
+    up.keys = "Alt+↑";
+    up.enabled = !shown.empty() && shown.front() != name;
+    up.separator = true;
+    up.action = [this, place] { move_place(place, -1); };
+    items.push_back(std::move(up));
+    MenuItem down;
+    down.id = "move_place_down";
+    down.label = "Move Down";
+    down.keys = "Alt+↓";
+    down.enabled = !shown.empty() && shown.back() != name;
+    down.action = [this, place] { move_place(place, 1); };
+    items.push_back(std::move(down));
+    MenuItem hide;
+    hide.id = "hide_place";
+    hide.label = "Hide from Sidebar";
+    hide.separator = true;
+    hide.action = [this, place] { hide_place(place); };
+    items.push_back(std::move(hide));
+    return items;
+}
+
+void Browser::set_sidebar_menu(fs::SidebarRules menu) {
+    sidebar_menu_ = std::move(menu);
+    show_places();
 }
 
 void Browser::set_sidebar_rules(fs::SidebarRules rules) {
@@ -2915,6 +3108,7 @@ State Browser::state() const {
     state.grid_icon = static_cast<std::int32_t>(pane().grid.icon_size());
     state.palette_recent = palette_recent_;
     state.folder_views = folder_views_;
+    state.sidebar_menu = sidebar_menu_;
     if (panes_.size() > 1) {  // one tab: nothing to restore, the start folder is the start's
         for (std::size_t i = 0; i < panes_.size() && i < State::kMaxTabs; ++i) {
             const Pane& each = *panes_[i];
@@ -3006,6 +3200,8 @@ void Browser::apply(const State& state) {
     folder_views_ = state.folder_views;
     chosen_sort_ = state.sort_key;
     chosen_descending_ = state.sort_descending;
+    sidebar_menu_ = state.sidebar_menu;
+    show_places();
     for (const std::unique_ptr<Pane>& each : panes_) {
         each->columns.set_show_hidden(state.show_hidden);
         each->grid.set_show_hidden(state.show_hidden);

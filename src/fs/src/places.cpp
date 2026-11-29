@@ -534,6 +534,8 @@ bool named_in(const Place& place, const std::vector<std::string>& names) {
 
 }  // namespace
 
+bool names_place(const Place& place, std::string_view name) { return named(place, name); }
+
 std::vector<Place> arrange_places(std::vector<Place> places, const SidebarRules& rules) {
     if (rules == SidebarRules{}) {
         return places;

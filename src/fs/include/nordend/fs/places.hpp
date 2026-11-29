@@ -133,6 +133,10 @@ struct SidebarRules {
     bool operator==(const SidebarRules&) const = default;
 };
 
+// name, as [sidebar]'s keys write it, is place's: its key in Places; in Devices its mount
+// point, or its file system's UUID in any case.
+[[nodiscard]] bool names_place(const Place& place, std::string_view name);
+
 // places with the listed places and devices first, in the order given, and the hidden ones left
 // out; a place named in both lists stays. A device's UUID matches in any case and every mount of
 // it; a mount point matches that mount only. The bookmarks stay as they are, and every section

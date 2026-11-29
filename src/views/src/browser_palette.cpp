@@ -281,6 +281,26 @@ std::vector<PaletteItem> Browser::palette_items() {
         }
     }
 
+    // What the sidebar's menu hid, by its label while it is there (a disk unplugged: its name).
+    const auto hidden_label = [this](const std::string& name) {
+        const auto found = std::ranges::find_if(
+            places_, [&name](const fs::Place& place) { return sidebar_name(place) == name; });
+        return found != places_.end() ? found->label : name;
+    };
+    for (const std::string& name :
+         pick_ ? std::vector<std::string>{} : sidebar_menu_.places_hidden) {
+        add("show_in_sidebar:" + name, "Show in Sidebar: " + hidden_label(name), "",
+            [this, name] { show_in_sidebar(name); });
+    }
+    for (const std::string& name :
+         pick_ ? std::vector<std::string>{} : sidebar_menu_.devices_hidden) {
+        add("show_in_sidebar:" + name, "Show in Sidebar: " + hidden_label(name), "",
+            [this, name] { show_in_sidebar(name); });
+    }
+    if (!pick_ && (!sidebar_menu_.places_order.empty() || !sidebar_menu_.devices_order.empty())) {
+        add("reset_sidebar_order", "Reset Sidebar Order", "", [this] { reset_sidebar_order(); });
+    }
+
     // Nordend.
     if (folder && !in_trash) {
         command(Command::find_files, "find_files", "Find Files…");

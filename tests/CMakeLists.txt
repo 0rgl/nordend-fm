@@ -60,6 +60,7 @@ add_executable(nordend-tests
     scroll_bar_test.cpp
     scroller_test.cpp
     shortcuts_test.cpp
+    sidebar_menu_test.cpp
     scale_test.cpp
     scripts_test.cpp
     sort_test.cpp

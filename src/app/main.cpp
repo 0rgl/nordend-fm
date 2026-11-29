@@ -1042,6 +1042,11 @@ int main(int argc, char** argv) {
                 });
             }
             columns->apply(remembered.state);
+            if (pick) {
+                // picker.toml keeps the chooser's own folder and view; the sidebar is Nordend's.
+                columns->set_sidebar_menu(
+                    views::load_state(views::default_state_path()).state.sidebar_menu);
+            }
             // Without a folder (Super+E) the tabs come back as they were left; with one
             // (xdg-open) a single tab on it (ROADMAP 9.1d); with --reveal ("Show in Folder",
             // issue #16) a tab for each folder of the items, them selected.

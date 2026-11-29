@@ -80,6 +80,10 @@ State changed() {
                                           .mode = State::Mode::details,
                                           .sort_key = SortKey::name,
                                           .sort_descending = false}}};
+    s.sidebar_menu = {.places_order = {"music", "home"},
+                      .places_hidden = {"desktop"},
+                      .devices_order = {"AAAA-1111"},
+                      .devices_hidden = {"/mnt/backup"}};
     return s;
 }
 

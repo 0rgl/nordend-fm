@@ -71,6 +71,12 @@ green in the four builds. No fuzzing for this release: the parsers the fuzz targ
 the same code as in 0.11.0. The paragraph on how versions are numbered is gone from the README
 and the CHANGELOG.
 
+**After the release**
+- Packit built 0.12.0 in COPR by itself (build 11407196, Fedora 43, 44 and 45 green). It installs
+  and runs in clean Fedora 43, 44 and 45 containers.
+- The three features were tried by hand on Fedora 45 with Hyprland before the release, with
+  `[view] per_folder = true`.
+
 ---
 
 ## 2026-11-29 — 0.11.0

@@ -36,6 +36,24 @@ Work log, newest first. Each entry: what was done, decisions, measurements, open
   takes 21 MiB less VRAM (58.3 -> 36.8 MiB at 2880x1620, 71.9 -> 50.3 at 3840x2160 with a 20 px
   font), and the text atlas did not fill at 1024 in either: see
   [benchmarks](benchmarks.md#2026-11-29-glyph-atlases-made-when-needed-67).
+- #81: copies of large files leave the page cache as they found it, and listings ask only for
+  what an entry keeps. `copy_data()` asks for sequential reading on the source of anything over
+  one buffer. From 64 MiB on, `DropBehind` starts the writeback of every 8 MiB chunk of the copy,
+  waits for the chunk before it, and drops it (dirty pages cannot be dropped, hence the wait), and
+  the tail at the end. The source's pages are dropped only in the chunks that were not cached
+  before the copy: `cachestat` (Linux 6.5) is asked for every chunk at the start, since
+  readahead fills the next chunk before it is copied. It answers for one's own files only, and
+  podman's default seccomp profile refuses it; then the source stays as it is. A write error
+  from `sync_file_range` fails the copy: the wait takes the error that `fsync` would report
+  later, and a move between disks would then delete the original. Where `sync_file_range` does
+  not work, the copy is not dropped. The time to "done" is now the time the data takes to reach
+  the disk: 1.6-1.8 s instead of 1.0-1.5 s for 2 GiB on NVMe, where the old copy left the rest to
+  be written after it ended.
+- `stat_entry()` uses `statx()` with only the fields `Entry` keeps, each used when the file
+  system gave it, and `AT_NO_AUTOMOUNT` as `fstatat` implied it. `AT_STATX_DONT_SYNC`, as #81
+  proposed, is left out: on FUSE (sshfs) and CIFS it never revalidates, so sizes and dates could
+  stay old for good, not for a few seconds. Locally the listing takes the same time.
+  Measurements in [benchmarks](benchmarks.md#2026-11-29-copies-and-the-page-cache-81).
 
 ---
 

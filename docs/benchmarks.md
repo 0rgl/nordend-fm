@@ -62,6 +62,24 @@ Mesa gives the whole texture at once, so the 20 MiB not made is 20 MiB less of t
 memory, which on an integrated GPU is the system's RAM. Neither run filled the 1024x1024 text
 atlas, so it never grew.
 
+### 2026-11-29: copies and the page cache (#81)
+
+A 2 GiB file copied with `nordend-transfer` on ext4 (a podman volume on the laptop's NVMe, in a
+Fedora 45 container with seccomp off so that `cachestat` answers; the container's own overlayfs
+does not pass `sync_file_range` on), the source first read in full ("warm") or dropped ("cold").
+How much of each file is in the page cache afterwards, by `mincore`:
+
+| Build | Source | Time | Source cached after | Copy cached after |
+|---|---|---:|---:|---:|
+| before | warm | 1.01-1.47 s | 2048 MiB | 2048 MiB |
+| after | warm | 1.64-1.96 s | 2048 MiB | 0 MiB |
+| before | cold | 1.80-2.54 s | 2048 MiB | 2048 MiB |
+| after | cold | 2.70-2.79 s | 0 MiB | 0 MiB |
+
+The old copy ended with up to 2 GiB still to be written, so its time is shorter than the disk's.
+Listing 20 000 local files (`nordend-bench-dir --runs 6`, readdir + stat) takes 67.6 ms before
+and 67.7 ms after (minimum of six); network file systems were not measured.
+
 ### 2026-11-14: Quick Look of an ORF, stage by stage
 
 Where an ORF's sharp picture spends its time, from the trace log this day added

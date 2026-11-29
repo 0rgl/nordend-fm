@@ -315,6 +315,25 @@ TEST_CASE("transfer: between two file systems the bytes go through read and writ
     CHECK(seen.back().bytes_done == data.size());
 }
 
+TEST_CASE("transfer: a large file, written out and dropped chunk by chunk, keeps every byte") {
+    // Over the size from which written chunks are waited for and dropped, and not a whole number
+    // of chunks: the tail at the end goes the same way.
+    Tree t;
+    std::string data((std::size_t{65} << 20U) + 12345U, '\0');
+    for (std::size_t i = 0; i < data.size(); ++i) {
+        data[i] = static_cast<char>((i * 31U) % 251U);
+    }
+    std::ofstream{t.from / "large.raw", std::ios::binary} << data;
+    std::vector<TransferProgress> seen;
+    const TransferResult result = t.run(
+        TransferKind::copy, {"large.raw"},
+        {.progress = [&](const TransferProgress& p) { seen.push_back(p); }, .resolve = nullptr});
+    CHECK(result.errors.empty());
+    CHECK(read_file(t.to / "large.raw") == data);
+    REQUIRE_FALSE(seen.empty());
+    CHECK(seen.back().bytes_done == data.size());
+}
+
 TEST_CASE("transfer: loose files copied at once, each with its sidecars, in the order asked") {
     TempDir dir;
     const fs::path from = dir.path / "from";

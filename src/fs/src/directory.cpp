@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <cstdint>
 #include <cstring>
 #include <dirent.h>
 #include <fcntl.h>
@@ -33,26 +34,45 @@ struct DirCloser {
     void operator()(DIR* dir) const noexcept { closedir(dir); }
 };
 
-// Fills kind, size and time; false when the entry is gone.
+// Only what Entry keeps: a network file system need not fetch the rest. AT_NO_AUTOMOUNT as
+// fstatat implies it: listing /mnt mounts nothing.
+constexpr unsigned kStatxMask = STATX_TYPE | STATX_MODE | STATX_SIZE | STATX_MTIME;
+
+std::int64_t nanoseconds(const statx_timestamp& time) {
+    return (time.tv_sec * 1'000'000'000) + time.tv_nsec;
+}
+
+// Fills kind, size and time, each when the file system gave it; false when the entry is gone.
 bool stat_entry(int dir_fd, Entry& entry) {
-    struct stat info{};
-    if (fstatat(dir_fd, entry.name.c_str(), &info, AT_SYMLINK_NOFOLLOW) != 0) {
+    struct statx info{};
+    if (statx(dir_fd, entry.name.c_str(), AT_SYMLINK_NOFOLLOW | AT_NO_AUTOMOUNT, kStatxMask,
+              &info) != 0) {
         return errno != ENOENT;  // keep it with unknown kind on other errors (EACCES, ...)
     }
-    if (S_ISLNK(info.st_mode)) {
+    if ((info.stx_mask & STATX_TYPE) != 0 && S_ISLNK(info.stx_mode)) {
         entry.is_link = true;
-        struct stat target{};
-        if (fstatat(dir_fd, entry.name.c_str(), &target, 0) != 0) {
+        struct statx target{};
+        if (statx(dir_fd, entry.name.c_str(), AT_NO_AUTOMOUNT, kStatxMask, &target) != 0) {
             entry.kind = EntryKind::other;  // dangling
-            entry.modified_ns = (info.st_mtim.tv_sec * 1'000'000'000) + info.st_mtim.tv_nsec;
+            if ((info.stx_mask & STATX_MTIME) != 0) {
+                entry.modified_ns = nanoseconds(info.stx_mtime);
+            }
             return true;
         }
         info = target;
     }
-    entry.kind = kind_of(info.st_mode);
-    entry.mode = static_cast<std::uint16_t>(info.st_mode & 07777);
-    entry.size = static_cast<std::uint64_t>(info.st_size);
-    entry.modified_ns = (info.st_mtim.tv_sec * 1'000'000'000) + info.st_mtim.tv_nsec;
+    if ((info.stx_mask & STATX_TYPE) != 0) {
+        entry.kind = kind_of(info.stx_mode);
+    }
+    if ((info.stx_mask & STATX_MODE) != 0) {
+        entry.mode = static_cast<std::uint16_t>(info.stx_mode & 07777U);
+    }
+    if ((info.stx_mask & STATX_SIZE) != 0) {
+        entry.size = info.stx_size;
+    }
+    if ((info.stx_mask & STATX_MTIME) != 0) {
+        entry.modified_ns = nanoseconds(info.stx_mtime);
+    }
     return true;
 }
 

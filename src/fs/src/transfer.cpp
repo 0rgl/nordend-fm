@@ -10,12 +10,14 @@
 #include <fcntl.h>
 #include <format>
 #include <functional>
+#include <linux/mman.h>
 #include <mutex>
 #include <optional>
 #include <ranges>
 #include <set>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
+#include <sys/syscall.h>
 #include <system_error>
 #include <thread>
 #include <unistd.h>
@@ -28,6 +30,8 @@ namespace nordend::fs {
 namespace {
 
 constexpr std::size_t kChunk = std::size_t{8} << 20U;  // bytes per copy_file_range call
+// Files from this size leave the page cache as they are copied.
+constexpr std::uint64_t kDropCacheFrom = std::uint64_t{64} << 20U;
 // read/write fallback (between file systems): 128 KiB as cp; 256 KiB and more were 20 % slower
 // into a compressed btrfs (benchmarks.md, 0.8.0), the same in tmpfs.
 constexpr std::size_t kBuffer = std::size_t{128} << 10U;
@@ -39,6 +43,97 @@ constexpr std::size_t kCopiers = 8;
 constexpr std::size_t kWaiting = 256;
 
 std::error_code last_error() { return {errno, std::generic_category()}; }
+
+// A large file's copy leaves no pages behind, so copying many gigabytes keeps what other programs
+// had cached. Each chunk's writeback is started; the chunk before it is waited for and dropped
+// (dirty pages cannot be), so the disk never stands still. The source's pages are dropped only
+// in the chunks that were not cached before the copy.
+class DropBehind {
+public:
+    DropBehind(int from, int to, std::uint64_t size) : from_{from}, to_{to} {
+        // Asked before anything is read: readahead fills the next chunk before it is copied.
+        // cachestat came in Linux 6.5, and answers for one's own files only: else nothing of the
+        // source is dropped.
+#ifdef __NR_cachestat
+        for (std::uint64_t offset = 0; offset < size; offset += kChunk) {
+            cachestat_range range{.off = offset, .len = kChunk};
+            struct cachestat stat{};
+            if (syscall(__NR_cachestat, from, &range, &stat, 0) != 0) {
+                cold_.clear();
+                break;
+            }
+            cold_.push_back(stat.nr_cache == 0);
+        }
+#else
+        (void)size;
+#endif
+    }
+
+    // After done bytes are copied; false on a write error (errno says which).
+    bool advance(off_t done) {
+        if (done - started_ < static_cast<off_t>(kChunk)) {
+            return true;
+        }
+        if (!sync(started_, done, SYNC_FILE_RANGE_WRITE) || !drop(dropped_, started_)) {
+            return false;
+        }
+        started_ = done;
+        return true;
+    }
+
+    // At the end, the rest too.
+    bool finish(off_t done) { return drop(dropped_, started_) && drop(started_, done); }
+
+private:
+    // False on a write error. A file system without sync_file_range turns dropping off.
+    bool sync(off_t begin, off_t end, unsigned flags) {
+        if (!on_ || end <= begin) {
+            return true;
+        }
+        if (sync_file_range(to_, begin, end - begin, flags) == 0) {
+            return true;
+        }
+        if (errno == EINVAL || errno == ESPIPE || errno == ENOSYS || errno == EOPNOTSUPP) {
+            on_ = false;
+            return true;
+        }
+        return false;
+    }
+
+    // [begin, end) of the copy on the disk, then out of the cache (where sync_file_range works),
+    // and the source's cold chunks.
+    bool drop(off_t begin, off_t end) {
+        if (!sync(
+                begin, end,
+                SYNC_FILE_RANGE_WAIT_BEFORE | SYNC_FILE_RANGE_WRITE | SYNC_FILE_RANGE_WAIT_AFTER)) {
+            return false;
+        }
+        if (end <= begin) {
+            return true;
+        }
+        if (on_) {
+            posix_fadvise(to_, begin, end - begin, POSIX_FADV_DONTNEED);
+        }
+        constexpr auto chunk = static_cast<off_t>(kChunk);
+        for (auto i = static_cast<std::size_t>(begin / chunk);
+             i < cold_.size() && static_cast<off_t>(i) * chunk < end; ++i) {
+            if (cold_[i]) {
+                const off_t from = std::max(begin, static_cast<off_t>(i) * chunk);
+                const off_t to = std::min(end, static_cast<off_t>(i + 1) * chunk);
+                posix_fadvise(from_, from, to - from, POSIX_FADV_DONTNEED);
+            }
+        }
+        dropped_ = end;
+        return true;
+    }
+
+    int from_;
+    int to_;
+    bool on_{true};
+    off_t started_{0};        // writeback started up to here
+    off_t dropped_{0};        // dropped up to here
+    std::vector<bool> cold_;  // per chunk of the source: not cached before the copy
+};
 
 // A file descriptor closed on every path.
 class Fd {
@@ -284,7 +379,7 @@ private:
     // made gets what the merge put there that was not there before (what an undo takes away).
     bool merge(const std::filesystem::path& source, const std::filesystem::path& target,
                const std::string& where, std::vector<PlacedItem>& made);
-    bool copy_data(int from, int to, const std::string& where);
+    bool copy_data(int from, int to, std::uint64_t size, const std::string& where);
     // A free hidden name next to target for a temporary.
     std::filesystem::path temporary(const std::filesystem::path& target);
 
@@ -399,7 +494,15 @@ std::filesystem::path Engine::temporary(const std::filesystem::path& target) {
     }
 }
 
-bool Engine::copy_data(int from, int to, const std::string& where) {
+bool Engine::copy_data(int from, int to, std::uint64_t size, const std::string& where) {
+    if (size > kBuffer) {
+        posix_fadvise(from, 0, 0, POSIX_FADV_SEQUENTIAL);
+    }
+    std::optional<DropBehind> drop;
+    if (size >= kDropCacheFrom) {
+        drop.emplace(from, to, size);
+    }
+    off_t done = 0;
     bool fallback = false;
     std::vector<char> buffer;
     for (;;) {
@@ -438,9 +541,18 @@ bool Engine::copy_data(int from, int to, const std::string& where) {
             return false;
         }
         if (copied == 0) {
+            if (drop && !drop->finish(done)) {
+                error(where, last_error());
+                return false;
+            }
             return true;
         }
         add_bytes(static_cast<std::uint64_t>(copied));
+        done += copied;
+        if (drop && !drop->advance(done)) {
+            error(where, last_error());
+            return false;
+        }
     }
 }
 
@@ -470,7 +582,7 @@ bool Engine::copy_file(const std::filesystem::path& source, const struct stat& i
         return false;
     }
     const auto give_up = [&part] { unlink(part.c_str()); };
-    if (!copy_data(from.get(), to.get(), where)) {
+    if (!copy_data(from.get(), to.get(), static_cast<std::uint64_t>(opened.st_size), where)) {
         give_up();
         return false;
     }

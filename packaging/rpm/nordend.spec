@@ -12,7 +12,7 @@
 %bcond check 1
 
 Name:           nordend
-Version:        0.10.3
+Version:        0.11.0
 Release:        1%{?dist}
 Summary:        Native Wayland file manager
 
@@ -127,6 +127,11 @@ test -x %{_vpath_builddir}/tests/nordend-tests
 %{zsh_completions_dir}/_nordend
 
 %changelog
+* Sun Nov 29 2026 0rgl <30941756+0rgl@users.noreply.github.com> - 0.11.0-1
+- 21 MiB less video memory per window; the compositor told which part of each frame changed;
+  copies of large files leave the page cache as they found it and end when the data is on the
+  disk; pictures premultiplied on the workers; text layouts looked up without allocating
+
 * Sat Nov 28 2026 0rgl <30941756+0rgl@users.noreply.github.com> - 0.10.3-1
 - Thumbnails of large files made at most two at a time, while the picture shown in Quick Look
   never waits for them; a thumbnail that scrolls out of view stops being made, even mid-picture

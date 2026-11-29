@@ -78,9 +78,11 @@ public:
     // A button is there (a view's, "?", a transfer's ×), as last drawn: the pointer is a hand.
     [[nodiscard]] bool clickable_at(float x, float y) const;
 
-    // Shows text in place of the status for kMessageTime; a new message replaces it. error
-    // draws it in the error color.
-    void show_message(std::string text, bool error);
+    // Shows text in place of the status for time; a new message replaces it. error draws it in
+    // the error color.
+    void show_message(std::string text, bool error, std::chrono::milliseconds time = kMessageTime);
+
+    void clear_message();
 
     // The message shown; empty when there is none.
     [[nodiscard]] const std::string& message() const noexcept { return message_; }

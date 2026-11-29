@@ -63,6 +63,9 @@ KeyEvent chord(xkb_keysym_t keysym, Modifiers modifiers) {
     KeyEvent event;
     event.keysym = keysym;
     event.modifiers = modifiers;
+    if (keysym >= XKB_KEY_space && keysym <= XKB_KEY_asciitilde) {
+        event.text = std::string(1, static_cast<char>(keysym));  // as a keyboard sends it
+    }
     return event;
 }
 
@@ -293,7 +296,8 @@ TEST_CASE("shortcuts: nothing else does anything") {
                     continue;
                 }
                 CHECK_MESSAGE((nordend::views::listed(event, scope_of(mode)) ||
-                               nordend::views::command_for(event) != Command::none),
+                               nordend::views::command_for(event) != Command::none ||
+                               nordend::views::typed_character(event)),
                               describe(event) << " in mode " << static_cast<int>(mode));
                 f.reset(mode);
             }

@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <xkbcommon/xkbcommon-keysyms.h>
 
+#include "nordend/ui/text_field.hpp"
+
 namespace nordend::views {
 namespace {
 
@@ -136,6 +138,13 @@ constexpr std::array kShortcuts{
              .action = "First, last",
              .scope = scope::kViews,
              .keysyms = {XKB_KEY_Home, XKB_KEY_End}},
+    Shortcut{.group = "Moving",
+             .keys = "A…Z  0…9",
+             .action = "The name that starts so",
+             .scope = scope::kViews,
+             .any_shift = true,
+             .any_character = true,
+             .keysyms = {XKB_KEY_a, XKB_KEY_z, XKB_KEY_A, XKB_KEY_Z, XKB_KEY_0, XKB_KEY_9}},
     Shortcut{.group = "Moving",
              .keys = "Enter",
              .action = "Open (files in their app)",
@@ -495,6 +504,9 @@ constexpr std::array kShortcuts{
 }  // namespace
 
 bool Shortcut::matches(const ui::KeyEvent& event) const {
+    if (any_character) {
+        return false;  // the browser types them before any view could have them
+    }
     ui::Modifiers pressed = event.modifiers;
     if (any_shift) {
         pressed.shift = false;
@@ -517,6 +529,11 @@ Command command_for(const ui::KeyEvent& event) {
         }
     }
     return Command::none;
+}
+
+bool typed_character(const ui::KeyEvent& event) {
+    return !event.modifiers.ctrl && !event.modifiers.alt && !event.modifiers.super &&
+           ui::typable(event.text);
 }
 
 bool listed(const ui::KeyEvent& event, std::uint16_t where) {

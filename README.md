@@ -233,6 +233,7 @@ method behind it ([Speed](#speed)), and each safety guarantee with how it is kep
   (`[sidebar] tree = true`)
 - Type a path (<kbd>Ctrl</kbd>+<kbd>L</kbd>): <kbd>Tab</kbd> completes folder names, red when
   nothing matches
+- Type the start of a name in a folder and the cursor goes to it
 - Info pane beside every view: preview, dates, EXIF, and a folder's size added up on a worker
   as you stop on it (or several selected)
 - Folders follow changes on disk (inotify); history with <kbd>Alt</kbd>+<kbd>←</kbd>

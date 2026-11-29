@@ -14,6 +14,9 @@
 
 namespace nordend::ui {
 
+// text is something typed: not empty, and no control character in it.
+[[nodiscard]] bool typable(std::string_view text);
+
 // The colors a TextField is drawn with.
 struct FieldColors {
     Color background;

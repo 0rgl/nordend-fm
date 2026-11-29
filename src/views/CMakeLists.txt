@@ -44,6 +44,7 @@ add_library(nordend_views
     src/quick_look.cpp
     src/text_selection.cpp
     src/thumbnails.cpp
+    src/type_ahead.cpp
     src/undo.cpp)
 add_library(nordend::views ALIAS nordend_views)
 

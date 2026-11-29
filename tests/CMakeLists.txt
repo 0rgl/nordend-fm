@@ -80,6 +80,7 @@ add_executable(nordend-tests
     transfer_test.cpp
     trash_test.cpp
     trash_view_test.cpp
+    type_ahead_test.cpp
     undo_test.cpp
     worker_pool_test.cpp
     xcursor_test.cpp)

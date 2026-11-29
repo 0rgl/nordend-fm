@@ -55,6 +55,7 @@
 #include "nordend/views/status_bar.hpp"
 #include "nordend/views/tab_bar.hpp"
 #include "nordend/views/thumbnails.hpp"
+#include "nordend/views/type_ahead.hpp"
 #include "nordend/views/undo.hpp"
 
 namespace nordend::views {
@@ -888,6 +889,11 @@ private:
     bool take_key(const ui::KeyEvent& event, Clock::time_point now);
     void take_pointer(const ui::PointerEvent& event, Clock::time_point now);
     bool view_key(const ui::KeyEvent& event, Clock::time_point now);
+    // A character or Backspace for the name being typed (issue #60).
+    bool type_key(const ui::KeyEvent& event, Clock::time_point now);
+    // A name is being typed in the folder shown (Escape drops it).
+    [[nodiscard]] bool typing(Clock::time_point now) const;
+    void stop_typing();
     void dispatch_pointer(const ui::PointerEvent& event, Clock::time_point now);
     // The callback the views and the sidebar set their resize arrows through.
     [[nodiscard]] std::function<void(ui::CursorShape)> resize_cursor();
@@ -986,6 +992,7 @@ private:
     PathEntry path_entry_;
     TabBar tab_bar_;
     StatusBar status_bar_;
+    TypeAhead type_ahead_;
     PickBar pick_bar_;
     ShortcutsOverlay shortcuts_;
     NameEditor editor_;

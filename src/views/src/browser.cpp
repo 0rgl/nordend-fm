@@ -393,6 +393,7 @@ void Browser::select_tab(std::size_t index) {
         return;
     }
     path_entry_.close();  // the field belongs to the tab that opened it
+    stop_typing();
     note_location();
     leave_pane();
     active_ = index;
@@ -4602,6 +4603,10 @@ bool Browser::take_key(const ui::KeyEvent& event, Clock::time_point now) {
         return sidebar_.rename_key(event);  // every key is the bookmark's label meanwhile
     }
     const Command command = command_for(event);
+    if (event.keysym == XKB_KEY_Escape && event.modifiers == ui::Modifiers{} && typing(now)) {
+        stop_typing();  // before what else Escape does: cut marks, a file chooser's Cancel
+        return true;
+    }
     if (event.keysym == XKB_KEY_Escape && event.modifiers == ui::Modifiers{} &&
         !cut_marks_.names.empty() && !shortcuts_.is_open() && !quick_look_.is_open() &&
         !sidebar_.focused()) {
@@ -4703,10 +4708,18 @@ bool Browser::take_key(const ui::KeyEvent& event, Clock::time_point now) {
         // The view does not see keys meanwhile.
         return listed(event, scope::kSidebar) && sidebar_.key(event);
     }
-    return view_key(event, now);
+    if (type_key(event, now)) {
+        return true;
+    }
+    const bool handled = view_key(event, now);
+    if (handled) {
+        stop_typing();
+    }
+    return handled;
 }
 
 void Browser::run(Command command, Clock::time_point now) {
+    stop_typing();
     if (const std::shared_ptr<Folder> shown = current_folder(); shown && shown->is_trash()) {
         switch (command) {
             case Command::rename:
@@ -5315,6 +5328,49 @@ void Browser::open_terminal() {
     const fs::Entry* const cursor = folder->cursor_entry();
     terminal_(cursor != nullptr && cursor->is_directory() ? folder->path() / cursor->name
                                                           : folder->path());
+}
+
+bool Browser::type_key(const ui::KeyEvent& event, Clock::time_point now) {
+    const std::shared_ptr<Folder> folder = current_folder();
+    if (!folder) {
+        return false;
+    }
+    const std::filesystem::path& where = folder->path();
+    if (event.keysym == XKB_KEY_BackSpace && event.modifiers == ui::Modifiers{}) {
+        const std::string before = type_ahead_.text();
+        if (!type_ahead_.erase(where, now, event.repeat)) {
+            return false;  // the parent folder
+        }
+        if (type_ahead_.text().empty()) {
+            if (status_bar_.message() == before) {
+                status_bar_.clear_message();
+            }
+            return true;
+        }
+    } else if (!typed_character(event) || !type_ahead_.type(where, event.text, now)) {
+        return false;
+    }
+    const std::optional<std::size_t> found = first_starting(folder->entries(), type_ahead_.text());
+    if (found) {
+        folder->set_cursor(found);
+    }
+    status_bar_.show_message(type_ahead_.text(), !found, TypeAhead::kPause);
+    return true;
+}
+
+bool Browser::typing(Clock::time_point now) const {
+    const std::shared_ptr<Folder> folder = current_folder();
+    return folder && type_ahead_.active(folder->path(), now);
+}
+
+void Browser::stop_typing() {
+    if (type_ahead_.text().empty()) {
+        return;
+    }
+    if (status_bar_.message() == type_ahead_.text()) {
+        status_bar_.clear_message();
+    }
+    type_ahead_.clear();
 }
 
 bool Browser::view_key(const ui::KeyEvent& event, Clock::time_point now) {

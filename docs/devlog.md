@@ -4,7 +4,7 @@ Work log, newest first. Each entry: what was done, decisions, measurements, open
 
 ---
 
-## 2026-11-29
+## 2026-11-29 — 0.12.0
 
 **Done**
 - #60: typing the start of a name moves the cursor to it. A character without Ctrl, Alt or
@@ -62,6 +62,14 @@ Work log, newest first. Each entry: what was done, decisions, measurements, open
   hand, a name that is not UTF-8) has no menu entries and does not move. Each list keeps at most
   64 names. Nothing runs
   until a menu entry or a key is used.
+
+
+**Measured** (Release, in a `void-glibc-full` container with Void's GCC 14.2.1, as the README's
+numbers): nordend 5.66 MiB (4.69 stripped; 0.11.0: 5.59 / 4.64), nordend-preview 1.24 (1.11),
+nordend-portal 0.44 (0.35). About 72 800 lines of C++20 and 32 000 of tests, 799 test cases,
+green in the four builds. No fuzzing for this release: the parsers the fuzz targets cover are
+the same code as in 0.11.0. The paragraph on how versions are numbered is gone from the README
+and the CHANGELOG.
 
 ---
 

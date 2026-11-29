@@ -9,10 +9,10 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/0rgl/nordend-fm/releases/tag/v0.11.0"><img src="https://img.shields.io/badge/release-v0.11.0-2a6a9e" alt="release v0.11.0"></a>
+  <a href="https://github.com/0rgl/nordend-fm/releases/tag/v0.12.0"><img src="https://img.shields.io/badge/release-v0.12.0-2a6a9e" alt="release v0.12.0"></a>
   <img src="https://img.shields.io/badge/C%2B%2B-20-00599C?logo=cplusplus&logoColor=white" alt="C++20">
   <img src="https://img.shields.io/badge/Wayland-native-FFBC00?logo=wayland&logoColor=black" alt="Wayland native">
-  <img src="https://img.shields.io/badge/tests-761%20%C2%B7%20ASan%20%C2%B7%20TSan-4B32C3" alt="761 tests, ASan, TSan">
+  <img src="https://img.shields.io/badge/tests-799%20%C2%B7%20ASan%20%C2%B7%20TSan-4B32C3" alt="799 tests, ASan, TSan">
   <img src="https://img.shields.io/badge/fuzzed-7%20parsers-c0392b" alt="7 parsers fuzzed">
   <a href="https://github.com/0rgl/nordend-fm/actions/workflows/ci.yml"><img src="https://github.com/0rgl/nordend-fm/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
   <img src="https://img.shields.io/badge/license-MIT-3DA639" alt="MIT license">
@@ -25,13 +25,12 @@
 </p>
 
 > [!NOTE]
-> **Latest update · Nordend 0.11.0**
+> **Latest update · Nordend 0.12.0**
 >
-> **Less video memory, and copies that leave the page cache alone.** A window takes 21 MiB less
-> of the GPU's memory. Each frame tells the compositor which part of the window changed, instead
-> of all of it. A copy of a large file no longer pushes out what other programs had cached, and
-> it ends when the data is on the disk. Pictures are prepared for the GPU off the drawing thread.
-> [Install it](#install).
+> **Type to jump, a view for each folder, and a sidebar arranged from its menu.** Typing the
+> start of a name in a folder moves the cursor to it. With `[view] per_folder = true`, each
+> folder remembers its own view and sort order. Places and disks in the sidebar can be moved
+> and hidden from their right-click menu, as bookmarks already could. [Install it](#install).
 
 ## Install
 
@@ -53,7 +52,7 @@ openSUSE Tumbleweed. Ubuntu 24.04 and Linux Mint 22 cannot build Nordend (their 
 Download it, read it, run it:
 
 ```sh
-curl -fLO https://raw.githubusercontent.com/0rgl/nordend-fm/v0.11.0/scripts/nordend-setup
+curl -fLO https://raw.githubusercontent.com/0rgl/nordend-fm/v0.12.0/scripts/nordend-setup
 less nordend-setup
 sh nordend-setup           # asks what to do; or: sh nordend-setup install
 ```
@@ -102,7 +101,7 @@ cp -r /tmp/nordend-fm/packaging/void/nordend srcpkgs/
 sudo xbps-install -R hostdir/binpkgs nordend
 ```
 
-The package is the latest release, **0.11.0**. What `main` gains after it comes with the next
+The package is the latest release, **0.12.0**. What `main` gains after it comes with the next
 release; to have it at once, build from source.
 
 </details>
@@ -174,7 +173,7 @@ command and it shows where things stand and asks what to do, or name the command
 A new release, for example:
 
 ```sh
-nordend-setup check     # ✓ Nordend 0.11.0 is out: nordend-setup update
+nordend-setup check     # ✓ Nordend 0.12.0 is out: nordend-setup update
 nordend-setup update    # builds and installs it; your settings stay
 ```
 
@@ -293,9 +292,9 @@ Everything it does, area by area: [docs/features.md](docs/features.md).
 
 | | |
 |---|---|
-| Binary | **5.59 MB** (4.64 MB stripped), x86-64; the decoders and the text and archive readers in `nordend-preview`, 1.24 MB (1.11 stripped), a separate caged helper; the file chooser's service `nordend-portal`, 0.44 MB (0.35 stripped), started only when an application asks |
+| Binary | **5.66 MB** (4.69 MB stripped), x86-64; the decoders and the text and archive readers in `nordend-preview`, 1.24 MB (1.11 stripped), a separate caged helper; the file chooser's service `nordend-portal`, 0.44 MB (0.35 stripped), started only when an application asks |
 | Libraries | 17 direct (the helper and the service: 8 each); no GTK, no Qt, no GLib |
-| Code | about 71 800 lines of C++20, 31 000 of tests (761 test cases, under ASan and TSan too) |
+| Code | about 72 800 lines of C++20, 32 000 of tests (799 test cases, under ASan and TSan too) |
 | Memory | **25 MB** of its own at start; pictures are decoded in the helpers, which give their memory back after a quiet second |
 | Idle | **0 CPU**: nothing is drawn while nothing moves |
 
@@ -437,16 +436,13 @@ report), and `--set-file-chooser` / `--unset-file-chooser`.
 
 ## Versions
 
-Nordend stays at 0.x while it is young: a new **minor** version (0.7.0) brings features you can
-see, a **patch** (0.7.1) only fixes things. 1.0.0 will come once Nordend has been its author's
-everyday file manager for a while and its files (`config.toml`, `state.toml`) have settled. The
-latest three; every release is in [CHANGELOG.md](CHANGELOG.md):
+The latest three; every release is in [CHANGELOG.md](CHANGELOG.md):
 
 | Version | What it brought |
 |---|---|
+| [0.12.0](https://github.com/0rgl/nordend-fm/releases/tag/v0.12.0), 2026-11-29 | Type the start of a name to jump to it (#60); a view and an order for each folder, off by default (`[view] per_folder`, #64); places and disks moved and hidden from the sidebar's menu (#54) |
 | [0.11.0](https://github.com/0rgl/nordend-fm/releases/tag/v0.11.0), 2026-11-29 | 21 MiB less video memory per window (#67); the compositor told which part of the window changed (#75); copies of large files that leave the page cache as they found it, and end when the data is on the disk (#81); pictures prepared for the GPU on the workers, text layouts looked up without allocating (#77, #76) |
 | [0.10.3](https://github.com/0rgl/nordend-fm/releases/tag/v0.10.3), 2026-11-28 | Thumbnails of files of 20 MiB or more made at most two at a time, a grid of 100 MP photos taking about 1.2 GB in the preview helpers instead of 4.4 GB, while the picture shown in Quick Look never waits for them (#79); a thumbnail that scrolls out of view stops being made, even mid-picture (#78) |
-| [0.10.2](https://github.com/0rgl/nordend-fm/releases/tag/v0.10.2), 2026-11-27 | Names in the alphabetical order of your language; thumbnails taken out of the cache with their files, and kept out of it for removable disks and the folders named in `config.toml`; 2 inotify instances per window instead of 13; two windows keep each other's changes in `state.toml`. Safety: a program from an archive asks before it runs, Restore stays on the trash's disk, the preview helper's cage refuses executable memory. Fedora packages in COPR |
 
 ## What's next
 

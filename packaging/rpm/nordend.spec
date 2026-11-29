@@ -12,7 +12,7 @@
 %bcond check 1
 
 Name:           nordend
-Version:        0.11.0
+Version:        0.12.0
 Release:        1%{?dist}
 Summary:        Native Wayland file manager
 
@@ -127,6 +127,11 @@ test -x %{_vpath_builddir}/tests/nordend-tests
 %{zsh_completions_dir}/_nordend
 
 %changelog
+* Sun Nov 29 2026 0rgl <30941756+0rgl@users.noreply.github.com> - 0.12.0-1
+- Typing the start of a name moves the cursor to it; a view and a sort order remembered for
+  each folder, off by default ([view] per_folder); places and disks moved and hidden from the
+  sidebar's menu
+
 * Sun Nov 29 2026 0rgl <30941756+0rgl@users.noreply.github.com> - 0.11.0-1
 - 21 MiB less video memory per window; the compositor told which part of each frame changed;
   copies of large files leave the page cache as they found it and end when the data is on the

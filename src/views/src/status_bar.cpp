@@ -108,15 +108,25 @@ void StatusBar::update(const Folder& folder) {
         });
 }
 
-void StatusBar::show_message(std::string text, bool error) {
+void StatusBar::show_message(std::string text, bool error, std::chrono::milliseconds time) {
     loop_.remove(message_timer_);
     message_ = std::move(text);
     message_error_ = error;
-    message_timer_ = loop_.add_timer(kMessageTime, std::chrono::milliseconds{0}, [this] {
+    message_timer_ = loop_.add_timer(time, std::chrono::milliseconds{0}, [this] {
         message_timer_ = 0;
         message_.clear();
         redraw_();
     });
+    redraw_();
+}
+
+void StatusBar::clear_message() {
+    if (message_timer_ == 0) {
+        return;
+    }
+    loop_.remove(message_timer_);
+    message_timer_ = 0;
+    message_.clear();
     redraw_();
 }
 

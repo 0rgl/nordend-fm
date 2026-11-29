@@ -4,6 +4,28 @@ Work log, newest first. Each entry: what was done, decisions, measurements, open
 
 ---
 
+## 2026-11-29
+
+**Done**
+- #60: typing the start of a name moves the cursor to it. A character without Ctrl, Alt or
+  Super, reaching no command, goes to `TypeAhead` in `Browser::take_key()`, after the commands
+  and before the view, so Space stays Quick Look and "?" the shortcuts. The text lasts while keys
+  come less than `TypeAhead::kPause` (1 s) apart, in one folder; Backspace takes a character off
+  (once it is empty, Backspace is the parent folder again, but a key held down stops there
+  instead of climbing on), Escape drops it before anything else Escape does (cut marks, a file
+  chooser's Cancel), and any command, key the view takes or other tab ends it. Characters are
+  not `listed()` for the views (`typed_character()`), so a view that reacted to a letter would
+  still fail the shortcuts test. `first_starting()` walks the folder's entries in the order shown,
+  so hidden files count only while shown, and in the columns the focused column is the one
+  searched. Case is folded with `towlower_l` in `C.UTF-8`, since Nordend keeps the C locale,
+  whose case mapping stops at ASCII, so "ż" finds `Żaba.txt`; a byte that is not UTF-8
+  (overlong, a surrogate, past U+10FFFF) matches only itself. Names are not normalized: one
+  written decomposed (NFD, as macOS writes them) is not found by a composed letter typed. The status bar shows the text for the pause (`show_message` takes a time now),
+  in the error colour when nothing matches. A prefix check per key over what is in memory: no
+  timer of its own, nothing while idle.
+
+---
+
 ## 2026-11-29 — 0.11.0
 
 **Done**

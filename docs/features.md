@@ -62,6 +62,12 @@ README's [What's next](../README.md#whats-next).
   A press on a bar never selects or drags a file.
 - **Keyboard first:** arrows, Page Up/Down, Home and End; Enter, Right or Alt+Down to go in;
   Backspace, Left or Alt+Up to go back. The cursor lands on the folder you came from.
+- **Type a name to go to it:** letters and digits typed in any view move the cursor to the first
+  entry, in the order shown, whose name starts with them, case aside ("ras" finds
+  `raspberry.jpg`, then "raz" goes on to `razor.txt`), as in Thunar and Dolphin. The text shows
+  in the status bar, red when nothing matches; after a second's pause the next key starts again.
+  Backspace takes a character off and Escape drops the text; Space still opens Quick Look. In
+  the columns it works in the column with the cursor, and hidden files count only while shown.
 - **History:** Alt+Left and Alt+Right, or the mouse's back and forward buttons, go through the
   folders opened (the last 100), each with the cursor where it was left. Opening a folder after
   going back drops the ones ahead; a folder deleted meanwhile is skipped, with a message.

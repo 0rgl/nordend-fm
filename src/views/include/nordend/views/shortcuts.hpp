@@ -74,6 +74,9 @@ struct Shortcut {
     ui::Modifiers modifiers{};
     // Shift does not matter: the key is a character that may need it ("?", "+").
     bool any_shift{false};
+    // Any character typed without Ctrl, Alt or Super (typed_character()), which matches() leaves
+    // to the browser; keysyms then hold a few for the tests.
+    bool any_character{false};
     std::array<xkb_keysym_t, 8> keysyms{};  // unused slots are 0 (XKB_KEY_NoSymbol)
     Command command{Command::none};
 
@@ -89,6 +92,9 @@ struct Shortcut {
 
 // The browser's command for event; Command::none when it has none.
 [[nodiscard]] Command command_for(const ui::KeyEvent& event);
+
+// A character typed without Ctrl, Alt or Super: the start of a name in a view (issue #60).
+[[nodiscard]] bool typed_character(const ui::KeyEvent& event);
 
 // event is listed for one of the scopes in where.
 [[nodiscard]] bool listed(const ui::KeyEvent& event, std::uint16_t where);

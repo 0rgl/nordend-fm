@@ -20,15 +20,14 @@ bool separator(char c) {
            c == ')' || c == '[' || c == ']';
 }
 
-// Text a key may type: no control characters.
+}  // namespace
+
 bool typable(std::string_view text) {
     return !text.empty() && std::ranges::none_of(text, [](char c) {
         const auto byte = static_cast<unsigned char>(c);
         return byte < 0x20U || byte == 0x7FU;
     });
 }
-
-}  // namespace
 
 TextField::TextField(std::string text) { set_text(std::move(text)); }
 

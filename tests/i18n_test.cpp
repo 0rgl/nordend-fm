@@ -60,7 +60,7 @@ struct Language {
                 ::unsetenv(kNames.at(i));
             }
         }
-        std::setlocale(LC_MESSAGES, "C");
+        nordend::core::init_translations(NORDEND_TEST_LOCALE);
     }
 
     Language(const Language&) = delete;

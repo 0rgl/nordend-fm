@@ -7,6 +7,7 @@ add_executable(nordend-tests
     compress_test.cpp
     extract_test.cpp
     archive_test.cpp
+    batch_rename_test.cpp
     breadcrumb_test.cpp
     clipboard_test.cpp
     column_view_test.cpp

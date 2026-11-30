@@ -13,6 +13,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include "names.hpp"
 #include "nordend/core/i18n.hpp"
 
 namespace nordend::fs {
@@ -40,15 +41,6 @@ std::error_code rename_noreplace(const std::filesystem::path& from,
         return std::make_error_code(std::errc::file_exists);
     }
     return std::rename(from.c_str(), to.c_str()) == 0 ? std::error_code{} : last_error();
-}
-
-// "photo.ORF" -> {"photo", ".ORF"}; no dot (or only a leading one) -> {name, ""}.
-std::pair<std::string_view, std::string_view> split_extension(std::string_view name) {
-    const std::size_t dot = name.rfind('.');
-    if (dot == std::string_view::npos || dot == 0) {
-        return {name, {}};
-    }
-    return {name.substr(0, dot), name.substr(dot)};
 }
 
 // A hidden file written in a directory, until it takes its name: gone unless published.
@@ -408,15 +400,15 @@ std::vector<std::string> sidecars_of(std::span<const std::string> names, std::st
         }
         // A duplicate: stem, "_", two digits or more, the extension; unless a file has that name
         // ("IMG_1234.CR2" next to "IMG.CR2"): then the sidecar is that file's.
-        if (extension.empty() || std::ranges::find(names, base) != names.end() ||
-            !base.starts_with(stem) || !base.ends_with(extension) ||
+        if (extension.empty() || !base.starts_with(stem) || !base.ends_with(extension) ||
             base.size() < stem.size() + extension.size() + 3 || base[stem.size()] != '_') {
             continue;
         }
         const std::string_view number =
             base.substr(stem.size() + 1, base.size() - stem.size() - 1 - extension.size());
         if (number.size() < 2 ||
-            !std::ranges::all_of(number, [](char c) { return c >= '0' && c <= '9'; })) {
+            !std::ranges::all_of(number, [](char c) { return c >= '0' && c <= '9'; }) ||
+            std::ranges::find(names, base) != names.end()) {
             continue;
         }
         sidecars.push_back(candidate);

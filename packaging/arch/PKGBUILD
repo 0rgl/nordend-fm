@@ -20,6 +20,7 @@ depends=(
   libstdc++
   libwebp
   libxkbcommon
+  pcre2
   sdbus-cpp
   shared-mime-info
   tomlplusplus

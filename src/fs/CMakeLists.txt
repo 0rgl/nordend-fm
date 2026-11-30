@@ -1,5 +1,6 @@
 add_library(nordend_fs
     src/archive_folder.cpp
+    src/batch_rename.cpp
     src/compress.cpp
     src/directory.cpp
     src/directory_model.cpp
@@ -26,4 +27,4 @@ add_library(nordend::fs ALIAS nordend_fs)
 target_include_directories(nordend_fs PUBLIC include)
 target_link_libraries(nordend_fs
     PUBLIC nordend::core nordend::archive
-    PRIVATE PkgConfig::ZLIB nordend::warnings)
+    PRIVATE PkgConfig::PCRE2 PkgConfig::ZLIB nordend::warnings)

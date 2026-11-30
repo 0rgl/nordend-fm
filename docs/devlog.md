@@ -4,6 +4,43 @@ Work log, newest first. Each entry: what was done, decisions, measurements, open
 
 ---
 
+## 2026-11-30 — Batch renaming, first part: names from rules (#20)
+
+**Done**
+- `fs/batch_rename.hpp`: `plan_renames()` gives the new names of several entries of one folder
+  from rules, checked before anything moves; the panel and the renames themselves come next.
+  Find and replace first, in the name without its extension, the extension or both (a folder's
+  name is whole); then numbering in the items' order through a template, `{n}` the number and
+  `{name}` the name so far (`bug-report_{n}`, `{name} {n}`), with a start, a step and zero
+  padding; numbering keeps the extension the replacement left (`photo 1.tar.gz`). A new name is
+  refused when it cannot name an entry (`name_problem()`) or is only an extension (`.jpg` would
+  hide the file), when an entry that stays has it, or when another item or sidecar takes it
+  too. Swaps and chains pass, since a name freed by a rename counts as free; the check runs
+  again until nothing new is blocked, as a blocked item keeps its name and may block another.
+  darktable sidecars follow a photo that gets a new name, also when they are selected with it,
+  as copies do; a selected sidecar of a photo that stays is renamed on its own.
+- `sidecars_of()` looks for a duplicate's photo among the names only after the cheap checks:
+  3000 raw files and their 3000 sidecars, all selected, were about 10^11 string compares a
+  plan, and a plan runs at each key typed in the panel.
+- `fs::NamePattern`: PCRE2 (`libpcre2-8`, a new dependency, already on every system Nordend
+  packages for) instead of `std::regex`, whose libstdc++ matcher recurses and can exhaust the
+  stack or backtrack for minutes on a 255-byte name. No JIT; at most 100 000 match steps, a
+  depth of 10 000 and 1 MiB of heap per name, and a pattern of 1000 bytes at most: `(a+)+$`
+  on 250 `a`s and a `!` gives up in 0.8 ms with "The pattern takes too long on this name". Plain
+  text goes through PCRE2 too (`PCRE2_LITERAL`, `PCRE2_SUBSTITUTE_LITERAL`), so case folding is
+  Unicode's either way. `PCRE2_MATCH_INVALID_UTF`: names that are not valid UTF-8 are searched
+  as well. Regular expressions take `PCRE2_UCP` (`\w` matches "ż"); replacements take `$1`,
+  `${1}`, `${name}` and `$$`, a group that took no part in the match inserting nothing
+  (`PCRE2_SUBSTITUTE_UNSET_EMPTY`, as sed and Perl). A bad pattern says where, in characters.
+- Only `nordend` and `nordend-portal` load `libpcre2-8`; the caged `nordend-preview` does not.
+- `nordend-fuzz-rename`: pattern, replacement, template and names from the input; a new name
+  the plan lets through must pass `name_problem()`.
+- `pcre2` in the RPM spec, the PKGBUILD, the Void template, the Nix package, CI and
+  nordend-setup (apt `libpcre2-dev`, dnf, zypper and xbps `pcre2-devel`, pacman `pcre2`).
+- Five new texts in the eight catalogs.
+
+---
+
 ## 2026-11-30 — Pictures and text dropped from other programs (#63)
 
 **Done**

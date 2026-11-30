@@ -142,7 +142,7 @@ prints the command for yours:
 sudo xbps-install -S cmake ninja pkgconf wayland-devel wayland-protocols \
     libxkbcommon-devel libglvnd-devel MesaLib-devel \
     harfbuzz-devel freetype-devel fontconfig-devel tomlplusplus-devel \
-    libwebp-devel libjxl-devel zlib-devel sdbus-c++-devel
+    libwebp-devel libjxl-devel pcre2-devel zlib-devel sdbus-c++-devel
 git clone https://github.com/0rgl/nordend-fm
 cd nordend-fm
 cmake -B build -G Ninja

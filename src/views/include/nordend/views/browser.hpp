@@ -16,6 +16,7 @@
 #include "nordend/core/event_loop.hpp"
 #include "nordend/core/i18n.hpp"
 #include "nordend/core/worker_pool.hpp"
+#include "nordend/fs/batch_rename.hpp"
 #include "nordend/fs/directory_model.hpp"
 #include "nordend/fs/directory_watcher.hpp"
 #include "nordend/fs/file_filter.hpp"
@@ -718,6 +719,10 @@ public:
     // with its darktable sidecars, and the cursor on the entry after it.
     void restore();
 
+    // Renames entries of the folder shown all at once (batch renaming), sidecars along, as one
+    // operation for Ctrl+Z: all of them, or none. The new names are selected.
+    void rename_entries(std::vector<fs::NameChange> changes);
+
     // Ctrl+Z: undoes the last operation on files (a rename, a new folder or file, a copy, a move,
     // a trashing, a restore) by doing its inverse: copies and new entries go to the trash, never
     // deleted. Ctrl+Shift+Z: undoes the undo. Only the last one, while Nordend runs.
@@ -974,6 +979,10 @@ private:
     void open_terminal();
     void rename(const std::shared_ptr<Folder>& folder, const std::string& from,
                 const std::string& to);
+    // A batch of renames in directory done (or refused): recorded for Ctrl+Z as purpose, the
+    // thumbnails following the names.
+    void renamed(const std::filesystem::path& directory, const fs::BatchRenamed& result,
+                 Purpose purpose);
     void transfer_progress(const fs::TransferRequest& request,
                            const fs::TransferProgress& progress);
     void transfer_done(const fs::TransferRequest& request, const fs::TransferResult& result);

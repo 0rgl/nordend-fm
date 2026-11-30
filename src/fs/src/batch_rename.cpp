@@ -2,10 +2,17 @@
 
 #include <algorithm>
 #include <array>
+#include <cerrno>
+#include <dirent.h>
+#include <fcntl.h>
 #include <format>
 #include <map>
 #include <optional>
+#include <random>
+#include <ranges>
 #include <set>
+#include <sys/stat.h>
+#include <unistd.h>
 
 #define PCRE2_CODE_UNIT_WIDTH 8
 #include <pcre2.h>
@@ -50,6 +57,108 @@ std::string numbered(std::string_view numbering, std::string_view name, std::str
         }
     }
     return filled;
+}
+
+std::error_code last_error() { return {errno, std::generic_category()}; }
+
+// renameat2() within the directory dir that fails with EEXIST instead of replacing to.
+std::error_code rename_within(int dir, const std::string& from, const std::string& to) {
+    if (renameat2(dir, from.c_str(), dir, to.c_str(), RENAME_NOREPLACE) == 0) {
+        return {};
+    }
+    if (errno != EINVAL && errno != ENOSYS) {
+        return last_error();
+    }
+    // A file system without RENAME_NOREPLACE (some network and FUSE ones): check, then rename.
+    struct stat info{};
+    if (fstatat(dir, to.c_str(), &info, AT_SYMLINK_NOFOLLOW) == 0) {
+        return std::make_error_code(std::errc::file_exists);
+    }
+    return renameat(dir, from.c_str(), dir, to.c_str()) == 0 ? std::error_code{} : last_error();
+}
+
+// from and to are one entry: a change of case on a file system that ignores it (FAT, exFAT).
+bool same_entry(int dir, const std::string& from, const std::string& to) {
+    struct stat a{};
+    struct stat b{};
+    return fstatat(dir, from.c_str(), &a, AT_SYMLINK_NOFOLLOW) == 0 &&
+           fstatat(dir, to.c_str(), &b, AT_SYMLINK_NOFOLLOW) == 0 && a.st_dev == b.st_dev &&
+           a.st_ino == b.st_ino;
+}
+
+// One entry's way through a batch: its name, the new one, and a hidden one between when it is
+// part of a cycle (a swap).
+struct Move {
+    enum class At : std::uint8_t { from, temporary, to };
+
+    std::string from;
+    std::string to;
+    std::string temporary;
+    At at{At::from};
+
+    [[nodiscard]] const std::string& name(At where) const {
+        switch (where) {
+            case At::from:
+                return from;
+            case At::temporary:
+                return temporary;
+            case At::to:
+                break;
+        }
+        return to;
+    }
+};
+
+// A rename done: which move, from where to where.
+struct Step {
+    std::size_t move{0};
+    Move::At before{Move::At::from};
+    Move::At after{Move::At::to};
+};
+
+// Undoes the steps done, the last first; says where an entry that cannot go back is.
+std::vector<std::string> put_back(int dir, std::vector<Move>& moves,
+                                  const std::vector<Step>& steps) {
+    for (const Step& step : std::views::reverse(steps)) {
+        Move& move = moves[step.move];
+        if (move.at == step.after &&
+            !rename_within(dir, move.name(step.after), move.name(step.before))) {
+            move.at = step.before;
+        }
+    }
+    std::vector<std::string> stranded;
+    for (const Move& move : moves) {
+        if (move.at != Move::At::from) {
+            stranded.push_back(
+                core::trf("“{}” could not be named “{}” again", move.name(move.at), move.from));
+        }
+    }
+    return stranded;
+}
+
+// The names in the directory dir, read through its descriptor; error says why not.
+std::vector<std::string> list(int dir, std::error_code& error) {
+    std::vector<std::string> names;
+    const int copy = fcntl(dir, F_DUPFD_CLOEXEC, 0);
+    DIR* const stream = copy < 0 ? nullptr : fdopendir(copy);
+    if (stream == nullptr) {
+        error = last_error();
+        if (copy >= 0) {
+            close(copy);
+        }
+        return names;
+    }
+    rewinddir(stream);
+    errno = 0;
+    while (const dirent* entry = readdir(stream)) {
+        const std::string_view name{entry->d_name};
+        if (name != "." && name != "..") {
+            names.emplace_back(name);
+        }
+    }
+    error = errno != 0 ? last_error() : std::error_code{};
+    closedir(stream);
+    return names;
 }
 
 }  // namespace
@@ -293,6 +402,171 @@ RenamePlan plan_renames(std::span<const RenameItem> items, const RenameRules& ru
         }
     }
     return plan;
+}
+
+BatchRenamed rename_batch(const std::filesystem::path& directory,
+                          std::span<const NameChange> changes) {
+    BatchRenamed result;
+    std::set<std::string_view> froms;
+    for (const NameChange& change : changes) {
+        for (const std::string& name : {change.from, change.to}) {
+            if (const std::optional<std::string> why = name_problem(name)) {
+                result.problem = core::trf("Cannot rename {}: {}", change.from, *why);
+                return result;
+            }
+        }
+        if (!froms.insert(change.from).second) {
+            result.problem = core::trf("Cannot rename {}: {}", change.from,
+                                       std::make_error_code(std::errc::invalid_argument).message());
+            return result;
+        }
+    }
+    const int dir = open(directory.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    if (dir < 0) {
+        result.problem = core::trf("Cannot rename in {}: {}", directory.filename().string(),
+                                   last_error().message());
+        return result;
+    }
+
+    struct Closer {
+        int fd;
+
+        explicit Closer(int owned) : fd{owned} {}
+
+        Closer(const Closer&) = delete;
+        Closer& operator=(const Closer&) = delete;
+        Closer(Closer&&) = delete;
+        Closer& operator=(Closer&&) = delete;
+
+        ~Closer() { close(fd); }
+    } const closer{dir};
+
+    // Each entry, and the sidecars a regular file has now (unless they are changes of their own).
+    std::error_code unread;
+    const std::vector<std::string> names = list(dir, unread);
+    if (unread) {
+        result.problem =
+            core::trf("Cannot rename in {}: {}", directory.filename().string(), unread.message());
+        return result;
+    }
+    std::vector<Move> moves;
+    for (const NameChange& change : changes) {
+        if (change.from == change.to) {
+            continue;
+        }
+        moves.push_back({.from = change.from, .to = change.to, .temporary = {}});
+        struct stat info{};
+        if (fstatat(dir, change.from.c_str(), &info, AT_SYMLINK_NOFOLLOW) != 0) {
+            result.problem = core::trf("Cannot rename {}: {}", change.from, last_error().message());
+            return result;
+        }
+        if (!S_ISREG(info.st_mode)) {
+            continue;
+        }
+        for (auto& [sidecar, renamed] : sidecar_renames(names, change.from, change.to)) {
+            if (!froms.contains(sidecar)) {
+                moves.push_back(
+                    {.from = std::move(sidecar), .to = std::move(renamed), .temporary = {}});
+                ++result.sidecars;
+            }
+        }
+    }
+
+    // A move goes once nothing stands on its new name: a chain from its end, each move freeing
+    // the name the next one waits for. Only a cycle (a swap) takes a hidden name first.
+    std::map<std::string_view, std::size_t> standing;  // a name, the move still on it
+    std::map<std::string_view, std::size_t> waiting;   // a new name, the move that wants it
+    for (std::size_t i = 0; i < moves.size(); ++i) {
+        standing.emplace(moves[i].from, i);
+        if (!waiting.emplace(moves[i].to, i).second) {  // two want it, a sidecar's perhaps
+            result.problem = core::trf("{} already exists", moves[i].to);
+            result.sidecars = 0;
+            return result;
+        }
+    }
+    std::vector<Step> steps;
+    std::vector<std::size_t> ready;
+    for (std::size_t i = 0; i < moves.size(); ++i) {
+        if (!standing.contains(moves[i].to)) {
+            ready.push_back(i);
+        }
+    }
+    // The move leaves its name for the hidden or the new one; the one waiting for it may go.
+    const auto step = [&](std::size_t i, Move::At after) -> std::error_code {
+        Move& move = moves[i];
+        if (const std::error_code error =
+                rename_within(dir, move.name(move.at), move.name(after))) {
+            return error;
+        }
+        steps.push_back({.move = i, .before = move.at, .after = after});
+        if (move.at == Move::At::from) {
+            standing.erase(move.from);
+            if (const auto next = waiting.find(move.from); next != waiting.end()) {
+                ready.push_back(next->second);
+            }
+        }
+        move.at = after;
+        return {};
+    };
+    // A hidden name for a move, tried until one is free.
+    std::random_device random;
+    const auto hide = [&](std::size_t i) {
+        std::error_code error = std::make_error_code(std::errc::file_exists);
+        for (int attempt = 0; attempt < 16 && error == std::errc::file_exists; ++attempt) {
+            moves[i].temporary = std::format(".nordend-rename-{:08x}", random());
+            error = step(i, Move::At::temporary);
+        }
+        return error;
+    };
+    const auto give_up = [&](const Move& move, const std::string& name, std::error_code error) {
+        result.problem = error == std::errc::file_exists
+                             ? core::trf("{} already exists", name)
+                             : core::trf("Cannot rename {}: {}", move.from, error.message());
+        result.stranded = put_back(dir, moves, steps);
+        result.sidecars = 0;
+        return result;
+    };
+    std::size_t done = 0;
+    std::size_t cycle = 0;  // where to look for a cycle to break
+    while (done < moves.size()) {
+        while (!ready.empty()) {
+            const std::size_t i = ready.back();
+            ready.pop_back();
+            std::error_code error = step(i, Move::At::to);
+            // "a.JPG" to "a.jpg" where case does not count: the new name is the entry itself.
+            if (error == std::errc::file_exists && moves[i].at == Move::At::from &&
+                same_entry(dir, moves[i].from, moves[i].to)) {
+                error = hide(i);
+                if (!error) {
+                    error = step(i, Move::At::to);
+                }
+            }
+            if (error) {
+                return give_up(moves[i], moves[i].to, error);
+            }
+            ++done;
+        }
+        if (done == moves.size()) {
+            break;
+        }
+        // Only cycles are left, each move waiting for another: one of them steps aside.
+        while (cycle < moves.size() && moves[cycle].at != Move::At::from) {
+            ++cycle;
+        }
+        if (cycle == moves.size()) {
+            return give_up(moves.front(), moves.front().to,
+                           std::make_error_code(std::errc::invalid_argument));
+        }
+        if (const std::error_code error = hide(cycle)) {
+            return give_up(moves[cycle], moves[cycle].temporary, error);
+        }
+    }
+    for (const NameChange& change : changes) {
+        if (change.from != change.to) {
+            result.renamed.push_back(change);
+        }
+    }
+    return result;
 }
 
 }  // namespace nordend::fs

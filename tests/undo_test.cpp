@@ -135,6 +135,11 @@ TEST_CASE("undo: a rename, sidecars along; redo; then nothing left to undo") {
     f.run(key(XKB_KEY_z, kCtrl));
     CHECK(listing(f.photos) == Names{"P1.ORF", "P1.ORF.xmp", "P2.ORF"});
     CHECK(f.message() == "Undone: “Lake.ORF” is “P1.ORF” again");
+    // The cursor follows the file back.
+    const std::shared_ptr<Folder> shown = f.browser.details().folder();
+    CHECK(run_until(f.loop, [&] {
+        return shown->cursor_entry() != nullptr && shown->cursor_entry()->name == "P1.ORF";
+    }));
     f.run(key(XKB_KEY_z, kCtrl));
     CHECK(f.message() == "Nothing to undo");
 
@@ -145,6 +150,29 @@ TEST_CASE("undo: a rename, sidecars along; redo; then nothing left to undo") {
     CHECK(f.message() == "Nothing to redo");
     f.run(key(XKB_KEY_z, kCtrl));  // the redo is undone like any rename
     CHECK(listing(f.photos) == Names{"P1.ORF", "P1.ORF.xmp", "P2.ORF"});
+}
+
+TEST_CASE("undo: a batch rename goes back in one step, sidecars along; redo") {
+    Fixture f;
+    f.show(f.photos, "");
+    f.browser.rename_entries(
+        {{.from = "P1.ORF", .to = "Lake 1.ORF"}, {.from = "P2.ORF", .to = "Lake 2.ORF"}});
+    REQUIRE(f.settle());
+    CHECK(listing(f.photos) == Names{"Lake 1.ORF", "Lake 1.ORF.xmp", "Lake 2.ORF"});
+    CHECK(f.message() == "Renamed 2 items; 1 darktable sidecar followed");
+
+    f.run(key(XKB_KEY_z, kCtrl));
+    CHECK(listing(f.photos) == Names{"P1.ORF", "P1.ORF.xmp", "P2.ORF"});
+    CHECK(f.message() == "Undone: 2 items renamed");
+    f.run(key(XKB_KEY_Z, kCtrlShift));
+    CHECK(listing(f.photos) == Names{"Lake 1.ORF", "Lake 1.ORF.xmp", "Lake 2.ORF"});
+    CHECK(f.message() == "Redone: 2 items renamed");
+
+    // A name taken meanwhile: the undo changes nothing and says why.
+    std::ofstream{f.photos / "P2.ORF"} << "new";
+    f.run(key(XKB_KEY_z, kCtrl));
+    CHECK(listing(f.photos) == Names{"Lake 1.ORF", "Lake 1.ORF.xmp", "Lake 2.ORF", "P2.ORF"});
+    CHECK(f.message() == "P2.ORF already exists");
 }
 
 TEST_CASE("undo: a move goes back, and comes again on redo") {

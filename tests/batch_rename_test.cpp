@@ -1,17 +1,29 @@
 #include "nordend/fs/batch_rename.hpp"
 
+#include <algorithm>
 #include <chrono>
+#include <filesystem>
+#include <fstream>
 #include <string>
+#include <unistd.h>
 #include <utility>
 #include <vector>
 
 #include <doctest/doctest.h>
 
+#include "nordend/core/file.hpp"
+#include "temp_dir.hpp"
+
+using nordend::fs::BatchRenamed;
+using nordend::fs::NameChange;
 using nordend::fs::NamePattern;
 using nordend::fs::plan_renames;
+using nordend::fs::rename_batch;
 using nordend::fs::RenameItem;
 using nordend::fs::RenamePlan;
 using nordend::fs::RenameRules;
+using nordend::test::TempDir;
+namespace stdfs = std::filesystem;
 
 namespace {
 
@@ -51,6 +63,24 @@ Names problems(const RenamePlan& plan) {
     }
     return found;
 }
+
+Names listing(const stdfs::path& directory) {
+    Names names;
+    for (const stdfs::directory_entry& entry : stdfs::directory_iterator{directory}) {
+        names.push_back(entry.path().filename().string());
+    }
+    std::ranges::sort(names);
+    return names;
+}
+
+// Files in directory, each holding its own name.
+void make(const stdfs::path& directory, const Names& names) {
+    for (const std::string& name : names) {
+        std::ofstream{directory / name} << name;
+    }
+}
+
+std::string contents(const stdfs::path& file) { return nordend::core::read_text_file(file).text; }
 
 }  // namespace
 
@@ -269,4 +299,135 @@ TEST_CASE("plan_renames: darktable sidecars follow their photo, also when select
     CHECK(renames(plan_renames(files({"P1.ORF", "P1.ORF.xmp"}), rules, entries)) ==
           std::vector<std::pair<std::string, std::string>>{{"P1.ORF", "P1.ORF"},
                                                            {"P1.ORF.xmp", "P1.ORF.XMP"}});
+}
+
+TEST_CASE("rename_batch: swaps and chains, in any order") {
+    const TempDir dir;
+    make(dir.path, {"a", "b", "1", "2"});
+    const std::vector<NameChange> changes{{.from = "a", .to = "b"},
+                                          {.from = "b", .to = "a"},
+                                          {.from = "1", .to = "2"},
+                                          {.from = "2", .to = "3"}};
+    const BatchRenamed result = rename_batch(dir.path, changes);
+    CHECK(result.problem.empty());
+    CHECK(result.renamed == changes);
+    CHECK(listing(dir.path) == Names{"2", "3", "a", "b"});
+    CHECK(contents(dir.path / "a") == "b");
+    CHECK(contents(dir.path / "b") == "a");
+    CHECK(contents(dir.path / "3") == "2");
+    CHECK(contents(dir.path / "2") == "1");
+}
+
+TEST_CASE("rename_batch: darktable sidecars follow a file, not a folder") {
+    const TempDir dir;
+    make(dir.path, {"P1.ORF", "P1.ORF.xmp", "P1_01.ORF.xmp", "P2.ORF"});
+    stdfs::create_directory(dir.path / "Trip");
+    make(dir.path, {"Trip.xmp"});
+    const BatchRenamed result =
+        rename_batch(dir.path, std::vector<NameChange>{{.from = "P1.ORF", .to = "Lake.ORF"},
+                                                       {.from = "Trip", .to = "Lake"},
+                                                       {.from = "P2.ORF", .to = "P2.ORF"}});
+    CHECK(result.problem.empty());
+    CHECK(result.sidecars == 2);
+    CHECK(result.renamed.size() == 2);  // the one that stays is no change
+    CHECK(listing(dir.path) ==
+          Names{"Lake", "Lake.ORF", "Lake.ORF.xmp", "Lake_01.ORF.xmp", "P2.ORF", "Trip.xmp"});
+}
+
+TEST_CASE("rename_batch: a step that fails puts everything back") {
+    const TempDir dir;
+    make(dir.path, {"x", "a", "c", "P.ORF", "P.ORF.xmp"});
+    // x and P (with its sidecar) get their new names first; c is taken since the plan.
+    BatchRenamed result =
+        rename_batch(dir.path, std::vector<NameChange>{{.from = "x", .to = "y"},
+                                                       {.from = "P.ORF", .to = "Q.ORF"},
+                                                       {.from = "a", .to = "c"}});
+    CHECK(result.problem == "c already exists");
+    CHECK(result.renamed.empty());
+    CHECK(result.sidecars == 0);
+    CHECK(result.stranded.empty());
+    CHECK(listing(dir.path) == Names{"P.ORF", "P.ORF.xmp", "a", "c", "x"});
+    CHECK(contents(dir.path / "x") == "x");
+    CHECK(contents(dir.path / "c") == "c");
+
+    // Gone since the plan: nothing moves either.
+    result = rename_batch(
+        dir.path, std::vector<NameChange>{{.from = "x", .to = "y"}, {.from = "gone", .to = "z"}});
+    CHECK(result.problem.starts_with("Cannot rename gone: "));
+    CHECK(listing(dir.path) == Names{"P.ORF", "P.ORF.xmp", "a", "c", "x"});
+}
+
+TEST_CASE("rename_batch: only names of the folder's own entries") {
+    const TempDir dir;
+    stdfs::create_directory(dir.path / "inner");
+    make(dir.path / "inner", {"a"});
+    make(dir.path, {"b"});
+    for (const NameChange& change :
+         {NameChange{.from = "b", .to = "../b"}, NameChange{.from = "inner/a", .to = "a"},
+          NameChange{.from = "b", .to = ".."}, NameChange{.from = "b", .to = ""}}) {
+        const BatchRenamed result =
+            rename_batch(dir.path / "inner", std::vector<NameChange>{change});
+        CHECK_FALSE(result.problem.empty());
+        CHECK(result.renamed.empty());
+    }
+    CHECK(rename_batch(dir.path,
+                       std::vector<NameChange>{{.from = "b", .to = "c"}, {.from = "b", .to = "d"}})
+              .renamed.empty());
+    CHECK(listing(dir.path) == Names{"b", "inner"});
+    CHECK(listing(dir.path / "inner") == Names{"a"});
+}
+
+TEST_CASE("rename_batch: a long chain goes from its end") {
+    const TempDir dir;
+    std::vector<NameChange> changes;
+    for (int i = 1; i <= 200; ++i) {
+        make(dir.path, {std::to_string(i)});
+        changes.push_back({.from = std::to_string(i), .to = std::to_string(i + 1)});
+    }
+    const BatchRenamed result = rename_batch(dir.path, changes);
+    CHECK(result.problem.empty());
+    CHECK(result.renamed.size() == 200);
+    CHECK_FALSE(stdfs::exists(dir.path / "1"));
+    CHECK(contents(dir.path / "2") == "1");
+    CHECK(contents(dir.path / "201") == "200");
+    CHECK(listing(dir.path).size() == 200);
+}
+
+TEST_CASE("rename_batch: a folder whose names cannot be read moves nothing") {
+    if (geteuid() == 0) {
+        return;  // root reads it all the same
+    }
+    const TempDir dir;
+    const stdfs::path locked = dir.path / "locked";
+    stdfs::create_directory(locked);
+    make(locked, {"P.ORF", "P.ORF.xmp"});
+    stdfs::permissions(locked, stdfs::perms::owner_write | stdfs::perms::owner_exec);
+    const BatchRenamed result =
+        rename_batch(locked, std::vector<NameChange>{{.from = "P.ORF", .to = "Q.ORF"}});
+    stdfs::permissions(locked, stdfs::perms::owner_all);
+    CHECK(result.problem.starts_with("Cannot rename in locked: "));
+    CHECK(listing(locked) == Names{"P.ORF", "P.ORF.xmp"});
+}
+
+TEST_CASE("rename_batch: two changes wanting one name move nothing") {
+    const TempDir dir;
+    make(dir.path, {"a", "b"});
+    const BatchRenamed result = rename_batch(
+        dir.path, std::vector<NameChange>{{.from = "a", .to = "c"}, {.from = "b", .to = "c"}});
+    CHECK(result.problem == "c already exists");
+    CHECK(listing(dir.path) == Names{"a", "b"});
+}
+
+TEST_CASE("rename_batch: a new name that is the entry itself goes through a hidden one") {
+    // Where case does not count (FAT, exFAT), "a.JPG" and "a.jpg" are one entry. A hard link is
+    // the same here: the hidden name is taken, and as the other name stays the batch goes back.
+    const TempDir dir;
+    make(dir.path, {"a.JPG", "x"});
+    stdfs::create_hard_link(dir.path / "a.JPG", dir.path / "a.jpg");
+    const BatchRenamed result = rename_batch(
+        dir.path,
+        std::vector<NameChange>{{.from = "x", .to = "y"}, {.from = "a.JPG", .to = "a.jpg"}});
+    CHECK(result.problem == "a.jpg already exists");
+    CHECK(result.stranded.empty());
+    CHECK(listing(dir.path) == Names{"a.JPG", "a.jpg", "x"});
 }

@@ -24,7 +24,7 @@
 //
 //   [engine]
 //   name = "base"
-//   program = "nordend-preview"    # a file name, in libexec/nordend
+//   program = "nordend-preview"    # a file name, in <libexecdir>/nordend
 //   protocol = 4
 //
 //   [[family]]
@@ -114,8 +114,8 @@ private:
 [[nodiscard]] std::filesystem::path default_directory();
 
 // Where an engine's program is: next to the running program (the build tree), else in
-// ../libexec/nordend/ (installed). Empty when neither exists, or when program is not a plain
-// file name.
+// <prefix>/<libexecdir>/nordend/ (installed). Empty when neither exists, or when program is not a
+// plain file name.
 [[nodiscard]] std::filesystem::path locate_program(std::string_view program);
 
 // The engines this process uses: set once at start-up, before anything asks; an empty registry

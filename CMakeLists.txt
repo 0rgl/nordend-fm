@@ -106,6 +106,16 @@ pkg_check_modules(ZLIB REQUIRED IMPORTED_TARGET zlib)
 pkg_check_modules(SDBUSCPP REQUIRED IMPORTED_TARGET sdbus-c++)  # udisks2 (ROADMAP 7.3)
 pkg_check_modules(TURBOJPEG IMPORTED_TARGET libturbojpeg)  # optional for now: the benchmark
 
+# The helpers (nordend-preview, nordend-portal) go to <libexecdir>/nordend: libexec unless a
+# package asks for another (Arch: -DCMAKE_INSTALL_LIBEXECDIR=lib). The programs find each other
+# through these paths, relative to their own.
+include(GNUInstallDirs)
+set(NORDEND_HELPER_DIR "${CMAKE_INSTALL_LIBEXECDIR}/nordend")
+file(RELATIVE_PATH NORDEND_HELPERS_FROM_BIN "${CMAKE_INSTALL_PREFIX}/bin"
+     "${CMAKE_INSTALL_FULL_LIBEXECDIR}/nordend")
+file(RELATIVE_PATH NORDEND_BIN_FROM_HELPERS "${CMAKE_INSTALL_FULL_LIBEXECDIR}/nordend"
+     "${CMAKE_INSTALL_PREFIX}/bin")
+
 # ---------------------------------------------------------------------------
 # Modules
 # ---------------------------------------------------------------------------
@@ -241,25 +251,27 @@ if(NORDEND_SANITIZER)
 endif()
 
 install(TARGETS nordend RUNTIME DESTINATION bin)
-# The preview helper (ROADMAP 2b), found by nordend in ../libexec/nordend/.
-install(TARGETS nordend-preview RUNTIME DESTINATION libexec/nordend)
+# The preview helper (ROADMAP 2b), found by nordend in <libexecdir>/nordend.
+install(TARGETS nordend-preview RUNTIME DESTINATION "${NORDEND_HELPER_DIR}")
 # The desktop entry (app id "nordend"): menus, and the default for folders (inode/directory).
 install(FILES data/nordend.desktop DESTINATION share/applications)
 # Its icon, named after the app id (the desktop entry's Icon=nordend).
 install(FILES data/nordend.svg DESTINATION share/icons/hicolor/scalable/apps)
-# The file chooser (ROADMAP 4): the service in libexec, started by the session bus for
+# The file chooser (ROADMAP 4): the service beside the preview helper, started by the session bus for
 # xdg-desktop-portal, which finds it by nordend.portal. A desktop uses it once its portals.conf
 # names it: org.freedesktop.impl.portal.FileChooser=nordend.
-install(TARGETS nordend-portal RUNTIME DESTINATION libexec/nordend)
+install(TARGETS nordend-portal RUNTIME DESTINATION "${NORDEND_HELPER_DIR}")
 install(FILES data/nordend.portal DESTINATION share/xdg-desktop-portal/portals)
 # The bus's service file names the service by its full path: written when installing, so it
 # follows `cmake --install --prefix` (and lands under DESTDIR for packages).
+install(CODE "set(nordend_helper_dir \"${NORDEND_HELPER_DIR}\")")
 install(CODE [[
+    cmake_path(ABSOLUTE_PATH nordend_helper_dir BASE_DIRECTORY "${CMAKE_INSTALL_PREFIX}")
     set(service "org.freedesktop.impl.portal.desktop.nordend.service")
     set(target "$ENV{DESTDIR}${CMAKE_INSTALL_PREFIX}/share/dbus-1/services/${service}")
     message(STATUS "Installing: ${target}")
     file(WRITE "${target}" "[D-BUS Service]\nName=org.freedesktop.impl.portal.desktop.nordend\n"
-                           "Exec=${CMAKE_INSTALL_PREFIX}/libexec/nordend/nordend-portal\n")
+                           "Exec=${nordend_helper_dir}/nordend-portal\n")
     # In install_manifest.txt with the other files, as file(INSTALL) would list it.
     list(APPEND CMAKE_INSTALL_MANIFEST_FILES "${target}")
 ]])

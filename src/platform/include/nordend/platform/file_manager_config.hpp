@@ -27,7 +27,7 @@ inline constexpr std::string_view kFileManagerService = "org.freedesktop.FileMan
 // Where the user's service file goes: the first data dir (XDG_DATA_HOME)'s dbus-1/services.
 [[nodiscard]] std::filesystem::path file_manager_service_path(const Environment& environment);
 
-// nordend-portal beside this program: <prefix>/libexec/nordend/nordend-portal for an installed
+// nordend-portal beside this program: <prefix>/<libexecdir>/nordend/nordend-portal for an installed
 // <prefix>/bin/nordend, else in the same folder (the build tree). nullopt when it is not there.
 [[nodiscard]] std::optional<std::filesystem::path> portal_program();
 

@@ -445,7 +445,7 @@ std::filesystem::path default_picker() {
         return "nordend";
     }
     std::filesystem::path installed =
-        self.parent_path().parent_path().parent_path() / "bin" / "nordend";
+        (self.parent_path() / NORDEND_BIN_FROM_HELPERS / "nordend").lexically_normal();
     if (self.parent_path().filename() == "nordend" && std::filesystem::exists(installed, error)) {
         return installed;
     }

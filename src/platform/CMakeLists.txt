@@ -16,6 +16,8 @@ add_library(nordend_platform
 add_library(nordend::platform ALIAS nordend_platform)
 
 target_include_directories(nordend_platform PUBLIC include)
+target_compile_definitions(nordend_platform PRIVATE
+    NORDEND_HELPERS_FROM_BIN="${NORDEND_HELPERS_FROM_BIN}")
 # thumbs: file_uri(), the file:// URIs %u and %U take, escaped as GLib does.
 target_link_libraries(nordend_platform
     PUBLIC nordend::core nordend::fs

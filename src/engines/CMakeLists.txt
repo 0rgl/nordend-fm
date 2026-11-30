@@ -6,6 +6,8 @@ add_library(nordend_engines
 add_library(nordend::engines ALIAS nordend_engines)
 
 target_include_directories(nordend_engines PUBLIC include)
+target_compile_definitions(nordend_engines PRIVATE
+    NORDEND_HELPERS_FROM_BIN="${NORDEND_HELPERS_FROM_BIN}")
 target_link_libraries(nordend_engines
     PUBLIC nordend::fs
     PRIVATE nordend::core PkgConfig::TOMLPLUSPLUS nordend::warnings)

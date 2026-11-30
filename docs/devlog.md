@@ -4,6 +4,22 @@ Work log, newest first. Each entry: what was done, decisions, measurements, open
 
 ---
 
+## 2026-11-30 — Eight languages
+
+**Done**
+- Catalogs for Polish, German, French, Spanish, Portuguese (Portugal), Italian, Swedish and
+  Russian, 656 texts each, in `po/` and `po/LINGUAS`. Terms follow the file managers of each
+  language (Thunar's catalogs as the reference: `nordend-plans/i18n/thunar-terms.md`), the
+  language's own quotation marks, plural forms as gettext defines them (three in Polish and
+  Russian, where the first also covers 21, 31…). Every catalog passes `msgfmt --check` and a check
+  of its own (`nordend-plans/i18n/check-po.py`: the same placeholders as the English, the "…",
+  leading spaces, headings in capitals, every plural form). The shortcuts group "Moving" is
+  moving the cursor: "Navigation" and the like, not the word for moving files.
+- RPM: `%find_lang` lists the catalogs. The `.mo` files are 49 to 66 KB; only the active one is
+  opened.
+
+---
+
 ## 2026-11-30 — Toward 0.13: texts ready for translation
 
 **Done**

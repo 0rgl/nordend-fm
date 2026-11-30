@@ -689,6 +689,11 @@ waits for them), so a grid of 100 MP photos peaks at about 1.2 GB in the helpers
 
 ## Settings
 
+- **In your language:** English, Polish, German, French, Spanish, Portuguese, Italian, Swedish
+  and Russian, taken from the desktop's language (`LANG`, `LC_MESSAGES`; `LANGUAGE` picks another
+  one, `LANGUAGE=en` keeps English), menus, messages, dialogs and the shortcuts card alike. Only
+  the active language's catalog is read, mapped from disk (about 50 KB); in English nothing is
+  looked up at all. Numbers and dates are written as before.
 - `~/.config/nordend/config.toml`: font family, monospace font, text size, double-click time and distance,
   the icon in the accent, the sidebar's folder tree, a view for each folder ([example](config.example.toml)). `nordend --check-config` reports every problem with its
   line.

@@ -456,8 +456,8 @@ order:
 - Colour labels and star ratings of your own, not tied to any raw editor
 - A Quick Look for photographers: 100 % zoom, EXIF, histogram, comparison
 - A dual pane, a queue of operations and batch renaming
-- Translations; plugins in Luau (one system, each plugin caged, for things outside Nordend such
-  as local AI search)
+- More languages; plugins in Luau (one system, each plugin caged, for things outside Nordend
+  such as local AI search)
 
 ## Documentation
 

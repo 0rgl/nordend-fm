@@ -6,10 +6,12 @@
 #include <cmath>
 #include <cstdlib>
 #include <format>
+#include <memory>
 #include <string>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
 #include <system_error>
+#include <unistd.h>
 #include <unordered_set>
 #include <utility>
 #include <xkbcommon/xkbcommon-keysyms.h>
@@ -34,6 +36,24 @@
 
 namespace nordend::views {
 namespace {
+
+// Marks Nordend's drag out of an archive: its paths are not on disk, and the text it carries is
+// no content to save.
+constexpr std::string_view kArchiveDrag = "application/x-nordend-archive-drag";
+
+// A descriptor closed with its owner.
+struct OwnedFd {
+    int fd{-1};
+
+    explicit OwnedFd(int owned) : fd{owned} {}
+
+    OwnedFd(const OwnedFd&) = delete;
+    OwnedFd& operator=(const OwnedFd&) = delete;
+    OwnedFd(OwnedFd&&) = delete;
+    OwnedFd& operator=(OwnedFd&&) = delete;
+
+    ~OwnedFd() { close(fd); }
+};
 
 // paths grouped by the folder they are in, in the order met: one transfer for each folder.
 std::vector<std::pair<std::filesystem::path, std::vector<std::string>>> by_folder(
@@ -4199,6 +4219,9 @@ void Browser::start_drag(Press press) {
     // Out of an archive the files are not on disk: other programs get their paths as text only;
     // dropped into Nordend they are extracted.
     std::vector<DragAndDrop::Format> formats{{std::string{kText}, lines}, {"text/plain", lines}};
+    if (archive) {
+        formats.emplace_back(std::string{kArchiveDrag}, std::string{});
+    }
     if (!archive) {
         formats.insert(formats.begin(), {std::string{kUriList}, uri_list(paths)});
     }
@@ -4317,6 +4340,7 @@ void Browser::drop_event(const ui::DropEvent& event) {
     std::optional<DropTarget> target = drop_target_at(event.x, event.y);
     const std::vector<std::string> types = dnd_.types ? dnd_.types() : std::vector<std::string>{};
     const bool files = std::ranges::find(types, kUriList) != types.end();
+    const std::optional<DropContent> content = drag_ ? std::nullopt : drop_content(types);
     std::vector<std::filesystem::path> own;
     const bool from_archive = drag_ && drag_->from_archive;
     if (drag_) {
@@ -4327,15 +4351,16 @@ void Browser::drop_event(const ui::DropEvent& event) {
             (target->bookmark ? !drag_->folders_only : !refusal(target->folder, own).empty())) {
             target.reset();  // not there: nothing would happen, or it cannot be
         }
-    } else if (!files) {
-        target.reset();
+    } else if (!files &&
+               (!content || (target && (target->bookmark || fs::is_trash(target->folder))))) {
+        target.reset();  // a picture or text becomes a file: not in the trash nor the sidebar
     }
     if (event.kind == Kind::drop) {
         show_drop_target(std::nullopt);
         stop_auto_scroll();
         if (drag_) {
             if (dnd_.finish) {
-                dnd_.finish();
+                dnd_.finish(event.drop, true);
             }
             if (target && target->bookmark) {
                 add_to_sidebar(std::move(own));
@@ -4350,31 +4375,43 @@ void Browser::drop_event(const ui::DropEvent& event) {
             }
             return;
         }
-        if (!target || !dnd_.read) {
+        if (!target || !dnd_.read || !dnd_.finish) {
             return;
         }
-        const bool move = dnd_.action && dnd_.action() == ui::kDndMove;
+        const ForeignDrop drop{.number = event.drop,
+                               .folder = target->folder,
+                               .move = dnd_.action && dnd_.action() == ui::kDndMove};
+        if (!files) {
+            drop_without_files(drop, content, {}, 0);
+            return;
+        }
         ++operations_;
-        dnd_.read(std::string{kUriList}, [this, alive = alive_, folder = target->folder,
-                                          bookmark = target->bookmark,
-                                          move](const std::optional<std::string>& data) {
-            if (!*alive) {
-                return;
-            }
-            --operations_;
-            ClipboardFiles dropped = data ? parse_uri_list(*data) : ClipboardFiles{};
-            if (dropped.paths.empty()) {
-                show_message(dropped.refused > 0 ? core::tr("Only files can be dropped")
-                                                 : core::tr("Nothing could be read from the drop"),
-                             false);
-                return;
-            }
-            if (bookmark) {
-                add_to_sidebar(std::move(dropped.paths));
-            } else {
-                drop_paths(folder, std::move(dropped.paths), false, move);
-            }
-        });
+        dnd_.read(drop.number, std::string{kUriList},
+                  [this, alive = alive_, drop, bookmark = target->bookmark,
+                   content](const std::optional<std::string>& data) {
+                      if (!*alive) {
+                          return;
+                      }
+                      --operations_;
+                      if (!data) {
+                          end_drop(drop, false);
+                          show_message(core::tr("Nothing could be read from the drop"), false);
+                          return;
+                      }
+                      ClipboardFiles dropped = parse_uri_list(*data);
+                      if (dropped.paths.empty()) {
+                          drop_without_files(drop, bookmark ? std::nullopt : content,
+                                             bookmark ? std::vector<std::string>{} : dropped.web,
+                                             dropped.refused);
+                          return;
+                      }
+                      dnd_.finish(drop.number, true);
+                      if (bookmark) {
+                          add_to_sidebar(std::move(dropped.paths));
+                      } else {
+                          drop_paths(drop.folder, std::move(dropped.paths), false, drop.move);
+                      }
+                  });
         return;
     }
     show_drop_target(target);
@@ -4383,6 +4420,9 @@ void Browser::drop_event(const ui::DropEvent& event) {
             dnd_.accept(std::nullopt, 0, 0);
         } else if (drag_) {
             dnd_.accept(std::string{kUriList}, ui::kDndCopy, ui::kDndCopy);  // decided at the drop
+        } else if (!files && content) {
+            // Copied only: a program that saw it moved could take its text back.
+            dnd_.accept(content->type, ui::kDndCopy, ui::kDndCopy);
         } else {
             const std::uint32_t allowed = dnd_.source_actions ? dnd_.source_actions() : 0;
             dnd_.accept(std::string{kUriList}, ui::kDndCopy | (allowed & ui::kDndMove),
@@ -4406,6 +4446,139 @@ void Browser::drop_event(const ui::DropEvent& event) {
         auto_scroll_timer_ =
             loop_.add_timer(std::chrono::milliseconds{0}, std::chrono::milliseconds{40},
                             [this] { scroll_near_edge(); });
+    }
+}
+
+std::optional<Browser::DropContent> Browser::drop_content(const std::vector<std::string>& types) {
+    if (std::ranges::find(types, kArchiveDrag) != types.end()) {
+        return std::nullopt;
+    }
+    // Pictures as browsers offer them, the lossless first.
+    static constexpr std::array<std::string_view, 7> kImageTypes{
+        "image/png",  "image/webp", "image/jpeg", "image/gif",
+        "image/avif", "image/jxl",  "image/tiff"};
+    for (const std::string_view type : kImageTypes) {
+        if (std::ranges::find(types, type) != types.end()) {
+            return DropContent{.type = std::string{type}, .kind = fs::Saving::image};
+        }
+    }
+    for (const std::string_view type : kTextTypes) {
+        if (std::ranges::find(types, type) != types.end()) {
+            return DropContent{.type = std::string{type}, .kind = fs::Saving::text};
+        }
+    }
+    return std::nullopt;
+}
+
+void Browser::drop_without_files(const ForeignDrop& drop, const std::optional<DropContent>& content,
+                                 const std::vector<std::string>& web, std::size_t refused) {
+    const bool savable = !fs::is_trash(drop.folder);
+    if (savable && content && (content->kind == fs::Saving::image || web.empty())) {
+        save_drop(drop, *content);
+        return;
+    }
+    if (!savable || web.empty()) {
+        end_drop(drop, false);
+        show_message(refused > 0 ? core::tr("Only files can be dropped")
+                                 : core::tr("Nothing could be read from the drop"),
+                     false);
+        return;
+    }
+    std::string text;
+    for (const std::string& address : web) {
+        text += address;
+        text += '\n';
+    }
+    end_drop(drop, true);  // all of it is here already
+    ++operations_;
+    pool_.submit(
+        core::Priority::visible,
+        [folder = drop.folder, text = std::move(text)](const core::CancelToken& /*token*/) {
+            // TRANSLATORS: the name of a file made from text dropped from another program.
+            return fs::save_text(
+                folder, text,
+                fs::default_name(core::trc("file name", "Dropped text"), "Dropped text"));
+        },
+        [this, alive = alive_, folder = drop.folder](const fs::Saved& saved) {
+            if (*alive) {
+                --operations_;
+                drop_saved(folder, saved);
+            }
+        });
+}
+
+void Browser::save_drop(const ForeignDrop& drop, const DropContent& content) {
+    const int fd = dnd_.receive ? dnd_.receive(drop.number, content.type) : -1;
+    if (fd < 0) {
+        end_drop(drop, false);
+        show_message(core::tr("Nothing could be read from the drop"), false);
+        return;
+    }
+    // Closed with the job, even one dropped before it ran.
+    const auto source = std::make_shared<const OwnedFd>(fd);
+    std::string stem;
+    if (content.kind == fs::Saving::image) {
+        // TRANSLATORS: the name of a file made from a picture dropped from another program.
+        stem = fs::default_name(core::trc("file name", "Dropped image"), "Dropped image");
+    } else {
+        // TRANSLATORS: the name of a file made from text dropped from another program.
+        stem = fs::default_name(core::trc("file name", "Dropped text"), "Dropped text");
+    }
+    ++operations_;
+    pool_.submit(
+        core::Priority::visible,
+        [folder = drop.folder, source, stem = std::move(stem),
+         kind = content.kind](const core::CancelToken& token) {
+            return fs::save_stream(folder, source->fd, stem, kind, token);
+        },
+        [this, alive = alive_, drop](const fs::Saved& saved) {
+            if (!*alive) {
+                return;
+            }
+            --operations_;
+            end_drop(drop, saved.problem == fs::SaveProblem::none);
+            drop_saved(drop.folder, saved);
+        });
+}
+
+void Browser::end_drop(const ForeignDrop& drop, bool saved) const {
+    dnd_.finish(drop.number, saved && !drop.move);
+}
+
+void Browser::drop_saved(const std::filesystem::path& folder, const fs::Saved& saved) {
+    switch (saved.problem) {
+        case fs::SaveProblem::none:
+            if (const std::shared_ptr<Folder> shown = current_folder();
+                shown && shown->path() == folder) {
+                shown->expect_name(saved.name);
+            }
+            // As a copy, of what the program had: Ctrl+Z trashes it, changed since or not.
+            record({.kind = FileOperation::Kind::copy,
+                    .items = {{.from = {}, .to = folder / saved.name}},
+                    .modes = {}},
+                   Purpose::user, false);
+            return;
+        case fs::SaveProblem::empty:
+            show_message(core::tr("Nothing could be read from the drop"), false);
+            return;
+        case fs::SaveProblem::too_large:
+            show_message(
+                core::trf("The drop is larger than {} MiB", fs::SaveLimits{}.max_bytes >> 20U),
+                true);
+            return;
+        case fs::SaveProblem::too_slow:
+            show_message(core::tr("The program dropping it did not send it in time"), true);
+            return;
+        case fs::SaveProblem::not_a_picture:
+            show_message(core::tr("The dropped image is in a format Nordend does not know"), true);
+            return;
+        case fs::SaveProblem::failed:
+            show_message(
+                core::trf("Cannot save the drop in {}: {}",
+                          folder.has_filename() ? folder.filename().string() : folder.string(),
+                          saved.error.message()),
+                true);
+            return;
     }
 }
 

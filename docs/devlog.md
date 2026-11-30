@@ -4,6 +4,42 @@ Work log, newest first. Each entry: what was done, decisions, measurements, open
 
 ---
 
+## 2026-11-30 — Pictures and text dropped from other programs (#63)
+
+**Done**
+- A picture, a web address or selected text dragged from a browser or an editor into Nordend
+  becomes a new file where it is dropped, as in Dolphin; before, only files could be dropped
+  ("Only files can be dropped"). What the drag offers decides, in this order: local files in
+  `text/uri-list` are copied as before; else a picture (`image/png` first, then WebP, JPEG, GIF,
+  AVIF, JPEG XL, TIFF) is saved as `Dropped image.<ext>`; else the http and https addresses of the
+  `text/uri-list`, one per line, as `Dropped text.txt`; else text (`text/plain;charset=utf-8`
+  first) as `Dropped text.txt`. A taken name gets a number ("Dropped image 2.png"), nothing is
+  replaced, and Ctrl+Z trashes the new file. Nordend never fetches an address.
+- The data never passes through Nordend's memory whole: `ui::Clipboard::receive_drop()` hands a
+  non-blocking pipe to a worker, and `fs::save_stream()` writes what comes into a hidden
+  `.nordend-part-` file in the folder, which `renameat2(RENAME_NOREPLACE)` names when all of it
+  arrived. More than 64 MiB, or longer than 10 s, and it is given up with nothing left behind.
+- A picture's extension comes from its first bytes (`fs::image_extension()`, seven formats), not
+  from the type the program announced; bytes that are none of them are refused. Nothing is
+  decoded in the main process.
+- Pictures and text are taken as a copy only: a program that saw them moved could delete the
+  text it gave. When the drag also offers `text/uri-list` the action may still settle on a move
+  (it could carry files); if no file was moved, the drop is let go instead of finished, and the
+  source keeps everything. They go into no trash and no sidebar bookmark (the drag is refused
+  there), and, as before, into no archive. Nordend's own drag out of an archive carries
+  `application/x-nordend-archive-drag`, so another window does not save its paths as text.
+- `ui::DropEvent` carries the drop's number. `read_drop()` no longer ends the drop: the browser
+  calls `finish_drop(drop, taken)` when it has what it needs, so it can read `text/uri-list`
+  and then the picture. `ui::Clipboard` keeps every unfinished drop by its number (8 at most):
+  a second drop while a picture still streams leaves the first one open, so its source keeps
+  sending (an offer destroyed early cancels the source, which could close the pipe midway and
+  leave a cut picture), and a late `finish_drop()` never ends a newer drop.
+- The pipe is closed by its job's last owner, also when the pool drops a job before it runs. A
+  `text/uri-list` that cannot be read ends the drop at once, without asking for the picture.
+- Six new texts in the eight catalogs.
+
+---
+
 ## 2026-11-30 — 0.13.0
 
 **Measured** (Release, in a `void-glibc-full` container with Void's GCC 14.2.1, as the README's

@@ -258,10 +258,12 @@ struct DrawnFixture {
             .accept = [this](std::optional<std::string> type, std::uint32_t /*actions*/,
                              std::uint32_t /*preferred*/) { dnd.accepted = std::move(type); },
             .read =
-                [this](const std::string& /*type*/, nordend::views::DragAndDrop::Done done) {
+                [this](std::uint64_t /*drop*/, const std::string& /*type*/,
+                       nordend::views::DragAndDrop::Done done) {
                     loop.post([this, done = std::move(done)] { done(dnd.data); });
                 },
-            .finish = {},
+            .receive = {},
+            .finish = [](std::uint64_t /*drop*/, bool /*taken*/) {},
             .modifiers = [] { return Modifiers{}; },
         });
     }

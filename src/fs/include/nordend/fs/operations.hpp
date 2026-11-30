@@ -1,6 +1,8 @@
 #pragma once
 
+#include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <optional>
 #include <span>
@@ -10,8 +12,10 @@
 #include <utility>
 #include <vector>
 
-// Changes to the file system the user asks for: new folders and renames. Blocking: run them on a
-// worker. They never replace an existing entry.
+#include "nordend/core/worker_pool.hpp"
+
+// Changes to the file system the user asks for: new folders and files, and renames. Blocking: run
+// them on a worker. They never replace an existing entry.
 namespace nordend::fs {
 
 // Why name cannot name an entry ("A name cannot contain /"); nullopt when it can.
@@ -40,6 +44,45 @@ struct MadeFile {
 // the contents and permissions of from (a template); a copy that fails leaves nothing.
 [[nodiscard]] MadeFile make_file(const std::filesystem::path& directory, std::string_view name,
                                  const std::filesystem::path& from = {});
+
+enum class Saving : std::uint8_t { image, text };
+
+struct SaveLimits {
+    std::size_t max_bytes{64U << 20U};
+    std::chrono::milliseconds time{10'000};  // for all of it: a program still sending is given up
+};
+
+enum class SaveProblem : std::uint8_t {
+    none,
+    empty,          // nothing came
+    too_large,      // more than max_bytes
+    too_slow,       // not all of it in time
+    not_a_picture,  // an image whose first bytes are none of image_extension()'s
+    failed,         // error says why
+};
+
+struct Saved {
+    std::string name;  // the new file's; empty unless problem is none
+    SaveProblem problem{SaveProblem::none};
+    std::error_code error;
+};
+
+// A picture's extension from its first bytes (12 are enough): ".png", ".jpg", ".gif", ".webp",
+// ".avif", ".jxl" or ".tif"; empty for anything else.
+[[nodiscard]] std::string_view image_extension(std::span<const std::byte> head) noexcept;
+
+// Saves what another program hands over (a drop) as a new file in directory: source, a
+// non-blocking pipe (the caller's to close), is read to its end into a hidden file, which then
+// takes the name stem and the extension (an image's from its first bytes, ".txt" for text), else
+// "stem 2"..., never over anything. On any problem nothing stays behind. A cancelled token gives
+// up (failed, operation_canceled).
+[[nodiscard]] Saved save_stream(const std::filesystem::path& directory, int source,
+                                std::string_view stem, Saving kind, const core::CancelToken& token,
+                                const SaveLimits& limits = {});
+
+// The same for text already read: "stem.txt".
+[[nodiscard]] Saved save_text(const std::filesystem::path& directory, std::string_view text,
+                              std::string_view stem);
 
 // The templates "New File" offers: the regular files in directory (links to them too), not
 // hidden nor backups ("~"), sorted by name; empty when there is no such folder.

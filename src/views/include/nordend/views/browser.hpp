@@ -20,6 +20,7 @@
 #include "nordend/fs/directory_watcher.hpp"
 #include "nordend/fs/file_filter.hpp"
 #include "nordend/fs/mime.hpp"
+#include "nordend/fs/operations.hpp"
 #include "nordend/fs/places.hpp"
 #include "nordend/fs/scripts.hpp"
 #include "nordend/fs/transfer_queue.hpp"
@@ -105,10 +106,12 @@ struct DragAndDrop {
     std::function<void(std::optional<std::string> type, std::uint32_t actions,
                        std::uint32_t preferred)>
         accept;
-    // After a drop: reads one type of it, then it is done.
-    std::function<void(std::string type, Done done)> read;
-    // After a drop of Nordend's own drag: done with it unread.
-    std::function<void()> finish;
+    // After the drop numbered drop (ui::DropEvent::drop): reads one type of it, or gives a
+    // non-blocking pipe it comes through (-1: none), the caller's to close; then it is done,
+    // taken (as the agreed action says) or let go.
+    std::function<void(std::uint64_t drop, std::string type, Done done)> read;
+    std::function<int(std::uint64_t drop, std::string type)> receive;
+    std::function<void(std::uint64_t drop, bool taken)> finish;
     // The modifiers held now (Ctrl copies, Shift moves).
     std::function<ui::Modifiers()> modifiers;
 };
@@ -777,6 +780,35 @@ private:
     // moves), or another program's with the action agreed.
     void drop_paths(const std::filesystem::path& folder, std::vector<std::filesystem::path> paths,
                     bool own, bool move);
+
+    // What another program's drop carries besides files, as a type it offers.
+    struct DropContent {
+        std::string type;
+        fs::Saving kind{fs::Saving::text};
+    };
+
+    // Another program's drop into folder; move: the action agreed was a move.
+    struct ForeignDrop {
+        std::uint64_t number{0};
+        std::filesystem::path folder;
+        bool move{false};
+    };
+
+    // A picture first, else text; nullopt for neither, or for Nordend's own drag out of an
+    // archive (its paths as text) seen by another window.
+    [[nodiscard]] static std::optional<DropContent> drop_content(
+        const std::vector<std::string>& types);
+    // A drop of no files read on: a picture or text saved, else the web addresses among its URIs
+    // as text, else why nothing happens.
+    void drop_without_files(const ForeignDrop& drop, const std::optional<DropContent>& content,
+                            const std::vector<std::string>& web, std::size_t refused);
+    // Saves the drop's content as a new file, on a worker; then the drop is done.
+    void save_drop(const ForeignDrop& drop, const DropContent& content);
+    // Done with a drop that moved no files: what was saved from it was a copy, so a move is let
+    // go and its source keeps what it gave.
+    void end_drop(const ForeignDrop& drop, bool saved) const;
+    // A file saved from a drop: selected when its folder is shown, trashed by Ctrl+Z; or why not.
+    void drop_saved(const std::filesystem::path& folder, const fs::Saved& saved);
     // Alt held at a drop of Nordend's own drag: a menu at the drop point asks whether to move,
     // copy or link paths into folder.
     void drop_menu(const std::filesystem::path& folder, std::vector<std::filesystem::path> paths);

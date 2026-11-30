@@ -28,6 +28,7 @@ struct DropEvent {
     Kind kind{Kind::motion};
     float x{0.0F};  // surface-local logical pixels; the last position for leave and drop
     float y{0.0F};
+    std::uint64_t drop{0};  // a drop's number, for reading it
 };
 
 // The Wayland clipboard (wl_data_device's selection): offering data in several types, and reading
@@ -115,12 +116,18 @@ public:
     void accept_drop(const std::optional<std::string>& type, std::uint32_t actions,
                      std::uint32_t preferred);
 
-    // After a drop: reads type from it, then tells the source it is done (or gives up after
-    // kReadTimeout, done gets nullopt). Never at once.
-    void read_drop(const std::string& type, Done done);
+    // After the drop numbered drop: reads type from it (nullopt after kReadTimeout, or once a
+    // later drop came). Never at once. It stays open for other reads until finish_drop().
+    void read_drop(std::uint64_t drop, const std::string& type, Done done);
 
-    // After a drop whose data Nordend has already (its own drag): done with it unread.
-    void finish_drop();
+    // After the drop numbered drop: a non-blocking pipe the program writes type into, the
+    // caller's to read (on a worker) and close; -1 when there is none.
+    [[nodiscard]] int receive_drop(std::uint64_t drop, const std::string& type);
+
+    // Done with the drop numbered drop. taken: its data was used as the agreed action says, and
+    // the source is told (after a move it deletes what it gave); else it is let go as refused, and
+    // the source keeps everything.
+    void finish_drop(std::uint64_t drop, bool taken);
 
 private:
     struct Writer {
@@ -165,6 +172,8 @@ private:
     void read_offer(wl_data_offer* offer, const std::string& type, Done done);
     // The drag over the window, or the one just dropped.
     [[nodiscard]] const Offer* drop_offer() const;
+    [[nodiscard]] wl_data_offer* dropped(std::uint64_t drop) const;
+    [[nodiscard]] bool is_dropped(const wl_data_offer* offer) const;
     void end_drag(bool dropped);
     void forget_offer(wl_data_offer* offer);
     void write_some(std::list<Writer>::iterator writer);
@@ -179,9 +188,13 @@ private:
     std::map<wl_data_offer*, Offer> offers_;
     wl_data_offer* selection_{nullptr};  // the clipboard's, one of offers_
     wl_data_offer* dragged_{nullptr};    // a drag over the window
-    wl_data_offer* dropped_{nullptr};    // a drop being read
-    std::uint32_t enter_serial_{0};      // of the drag over the window
-    float drag_x_{0.0F};                 // where it is
+    // Drops not finished yet, by number: a later drop never ends one still being read. The
+    // oldest go past kMaxDrops.
+    static constexpr std::size_t kMaxDrops = 8;
+    std::map<std::uint64_t, wl_data_offer*> dropped_;
+    std::uint64_t drops_{0};         // the last drop's number
+    std::uint32_t enter_serial_{0};  // of the drag over the window
+    float drag_x_{0.0F};             // where it is
     float drag_y_{0.0F};
     WlPtr<wl_data_source> drag_source_;  // Nordend's drag
     std::vector<Format> drag_formats_;

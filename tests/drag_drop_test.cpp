@@ -1,6 +1,8 @@
 #include <GLES3/gl3.h>
 #include <algorithm>
+#include <array>
 #include <chrono>
+#include <fcntl.h>
 #include <filesystem>
 #include <format>
 #include <fstream>
@@ -9,6 +11,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <unistd.h>
 #include <utility>
 #include <vector>
 #include <xkbcommon/xkbcommon-keysyms.h>
@@ -107,7 +110,10 @@ struct FakeDnd {
     std::uint32_t action{0};
     std::optional<std::string> accepted;  // the type taken where the pointer is
     std::uint32_t accepted_actions{0};
-    std::string data;  // what a read of another program's drop gives
+    std::optional<std::string> data;    // what a read of another program's drop gives
+    std::string content;                // what comes through the pipe for its other types
+    std::vector<std::string> received;  // the types asked through a pipe
+    std::vector<bool> taken;            // each finished drop: taken as agreed, or let go
     Modifiers modifiers;
 };
 
@@ -185,10 +191,26 @@ struct Fixture {
                     dnd.accepted_actions = actions;
                 },
             .read =
-                [this](const std::string& /*type*/, nordend::views::DragAndDrop::Done done) {
+                [this](std::uint64_t /*drop*/, const std::string& /*type*/,
+                       nordend::views::DragAndDrop::Done done) {
                     loop.post([this, done = std::move(done)] { done(dnd.data); });
                 },
-            .finish = [this] { ++dnd.finished; },
+            .receive =
+                [this](std::uint64_t /*drop*/, const std::string& type) {
+                    dnd.received.push_back(type);
+                    std::array<int, 2> fds{-1, -1};
+                    REQUIRE(pipe2(fds.data(), O_CLOEXEC | O_NONBLOCK) == 0);
+                    const auto [reader, writer] = fds;
+                    CHECK(write(writer, dnd.content.data(), dnd.content.size()) ==
+                          static_cast<ssize_t>(dnd.content.size()));
+                    close(writer);
+                    return reader;
+                },
+            .finish =
+                [this](std::uint64_t /*drop*/, bool taken) {
+                    ++dnd.finished;
+                    dnd.taken.push_back(taken);
+                },
             .modifiers = [this] { return dnd.modifiers; },
         });
     }
@@ -639,7 +661,7 @@ TEST_CASE("drop: Alt asks nothing where they already are, and the trash still tr
     CHECK(listing(f.trash / "files") == Names{"P2.ORF"});
 }
 
-TEST_CASE("drop: from another program, its files are copied; web addresses are not files") {
+TEST_CASE("drop: from another program, its files are copied, not its web addresses") {
     Fixture f;
     if (!f.gl) {
         return;
@@ -661,15 +683,136 @@ TEST_CASE("drop: from another program, its files are copied; web addresses are n
     CHECK(listing(f.album) == Names{"naïve photo.jpg"});
     CHECK(listing(outside) == Names{"naïve photo.jpg"});
 
-    f.dnd.data = "https://example.com/a.jpg\r\n";
-    f.drop_at(f.point_of(f.root, "sub"));
-    CHECK(f.browser.status_bar().message() == "Only files can be dropped");
+    CHECK(f.dnd.received.empty());
 
-    // Without files in it, a drag finds nowhere to go.
-    f.dnd.types = {"text/plain"};
+    // Nordend's drag out of an archive, seen by another window: its paths are no text to save.
+    f.dnd.types = {"text/plain;charset=utf-8", "text/plain", "application/x-nordend-archive-drag"};
+    f.dnd.accepted = "something";
+    f.browser.drop_event({.kind = DropEvent::Kind::enter, .x = album.first, .y = album.second});
+    CHECK_FALSE(f.dnd.accepted);
+
+    // Neither files nor anything else it could save: a drag finds nowhere to go.
+    f.dnd.types = {"application/x-moz-custom-clipdata"};
     f.dnd.accepted.reset();
     f.browser.drop_event({.kind = DropEvent::Kind::enter, .x = album.first, .y = album.second});
     CHECK_FALSE(f.dnd.accepted);
+}
+
+TEST_CASE("drop: a picture from another program becomes a file; Ctrl+Z trashes it") {
+    Fixture f;
+    if (!f.gl) {
+        return;
+    }
+    f.show(f.root, Browser::Mode::grid);
+    // As a browser drags a picture: its address, the picture, the address as text.
+    f.dnd.types = {"text/uri-list", "text/plain", "image/jpeg", "image/png"};
+    f.dnd.source_actions = nordend::ui::kDndCopy | nordend::ui::kDndMove;
+    f.dnd.action = nordend::ui::kDndCopy;
+    f.dnd.data = "https://example.com/cat\r\n";
+    const std::string png = std::string{"\x89PNG\r\n\x1a\n\0\0\0\rIHDR", 16} + "pixels";
+    f.dnd.content = png;
+    const auto album = f.point_of(f.root, "album");
+    f.drop_at(album);
+    REQUIRE(run_until(f.loop, [&f] { return f.dnd.finished == 1; }));
+    CHECK(f.dnd.received == Names{"image/png"});  // the lossless one
+    CHECK(f.dnd.taken == std::vector<bool>{true});
+    CHECK(listing(f.album) == Names{"Dropped image.png"});
+    CHECK(nordend::core::read_text_file(f.album / "Dropped image.png").text == png);
+
+    f.drop_at(album);
+    REQUIRE(run_until(f.loop, [&f] { return f.dnd.finished == 2; }));
+    CHECK(listing(f.album) == Names{"Dropped image 2.png", "Dropped image.png"});
+    f.browser.key(key(XKB_KEY_z, {.ctrl = true}), Browser::Clock::now());
+    REQUIRE(run_until(f.loop, [&f] { return listing(f.album).size() == 1; }));
+    CHECK(listing(f.trash / "files") == Names{"Dropped image 2.png"});
+
+    // Bytes that are no picture are not kept.
+    f.dnd.content = "<svg xmlns=\"http://www.w3.org/2000/svg\"/>";
+    f.drop_at(album);
+    REQUIRE(run_until(f.loop, [&f] { return f.dnd.finished == 3; }));
+    CHECK(f.browser.status_bar().message() ==
+          "The dropped image is in a format Nordend does not know");
+    CHECK(listing(f.album) == Names{"Dropped image.png"});
+    CHECK_FALSE(f.dnd.taken.back());
+
+    // Agreed as a move, no file moved: the picture is a copy and the source is not told it went.
+    f.dnd.content = png;
+    f.dnd.action = nordend::ui::kDndMove;
+    f.drop_at(album);
+    REQUIRE(run_until(f.loop, [&f] { return f.dnd.finished == 4; }));
+    CHECK(listing(f.album) == Names{"Dropped image 2.png", "Dropped image.png"});
+    CHECK_FALSE(f.dnd.taken.back());
+
+    // A uri-list that cannot be read: nothing more is asked of the source.
+    f.dnd.action = nordend::ui::kDndCopy;
+    f.dnd.data.reset();
+    f.drop_at(album);
+    CHECK(f.dnd.finished == 5);
+    CHECK(f.dnd.received.size() == 4);  // none for this drop
+    CHECK(f.browser.status_bar().message() == "Nothing could be read from the drop");
+}
+
+TEST_CASE("drop: a web address or text from another program is saved as text") {
+    Fixture f;
+    if (!f.gl) {
+        return;
+    }
+    f.show(f.root, Browser::Mode::grid);
+    f.dnd.types = {"text/uri-list", "text/plain;charset=utf-8"};
+    f.dnd.source_actions = nordend::ui::kDndCopy | nordend::ui::kDndMove;
+    f.dnd.action = nordend::ui::kDndCopy;
+    f.dnd.data = "# a comment\r\nhttps://example.com/a.jpg\r\n";
+    const auto album = f.point_of(f.root, "album");
+    f.drop_at(album);
+    REQUIRE(run_until(f.loop, [&f] { return !listing(f.album).empty(); }));
+    CHECK(f.dnd.received.empty());
+    CHECK(f.dnd.finished == 1);
+    CHECK(nordend::core::read_text_file(f.album / "Dropped text.txt").text ==
+          "https://example.com/a.jpg\n");
+
+    // Selected text: taken as a copy only, so its program never deletes it.
+    f.dnd.types = {"text/html", "text/plain;charset=utf-8", "text/plain"};
+    f.dnd.content = "zażółć gęślą jaźń\n";
+    f.dnd.accepted.reset();
+    f.browser.drop_event({.kind = DropEvent::Kind::enter, .x = album.first, .y = album.second});
+    CHECK(f.dnd.accepted == std::optional<std::string>{"text/plain;charset=utf-8"});
+    CHECK(f.dnd.accepted_actions == nordend::ui::kDndCopy);
+    f.drop_at(album);
+    REQUIRE(run_until(f.loop, [&f] { return f.dnd.finished == 2; }));
+    CHECK(f.dnd.received == Names{"text/plain;charset=utf-8"});
+    CHECK(nordend::core::read_text_file(f.album / "Dropped text 2.txt").text == f.dnd.content);
+}
+
+TEST_CASE("drop: a picture or text goes into no trash and no bookmarks") {
+    Fixture f;
+    if (!f.gl) {
+        return;
+    }
+    f.show(f.root, Browser::Mode::details);
+    std::optional<std::pair<float, float>> trash;
+    for (float y = 0.0F; y < kHeight && !trash; y += 3.0F) {
+        if (const nordend::fs::Place* found = f.browser.sidebar().place_under(40.0F, y);
+            found != nullptr && found->path == nordend::fs::trash_path()) {
+            trash = std::pair{40.0F, y};
+        }
+    }
+    REQUIRE(trash);
+    const auto at = trash.value_or(std::pair{0.0F, 0.0F});
+    f.dnd.types = {"image/png", "text/plain"};
+    f.dnd.accepted = "something";
+    f.browser.drop_event({.kind = DropEvent::Kind::enter, .x = at.first, .y = at.second});
+    CHECK_FALSE(f.dnd.accepted);
+    f.drop_at(at);
+    CHECK(f.dnd.received.empty());
+
+    // A web address is no file either: the trash refuses it once read.
+    f.dnd.types = {"text/uri-list", "image/png"};
+    f.dnd.data = "https://example.com/cat\r\n";
+    f.drop_at(at);
+    CHECK(f.dnd.finished == 1);
+    CHECK(f.dnd.received.empty());
+    CHECK(f.browser.status_bar().message() == "Only files can be dropped");
+    CHECK(listing(f.trash).empty());
 }
 
 TEST_CASE("drop: onto a step of the breadcrumb and a place of the sidebar; the trash trashes") {

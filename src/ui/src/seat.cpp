@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cerrno>
 #include <cmath>
 #include <cstdlib>
@@ -114,6 +115,48 @@ itimerspec milliseconds_to_timer(std::int32_t first, std::int32_t interval) {
 }
 
 }  // namespace
+
+std::uint32_t latin_layouts(xkb_keymap* keymap) {
+    constexpr xkb_keycode_t key_a = KEY_A + kEvdevOffset;
+    const xkb_layout_index_t count =
+        std::min<xkb_layout_index_t>(xkb_keymap_num_layouts_for_key(keymap, key_a), 32);
+    std::uint32_t latin = 0;
+    for (xkb_layout_index_t layout = 0; layout < count; ++layout) {
+        const xkb_keysym_t* syms = nullptr;
+        if (xkb_keymap_key_get_syms_by_level(keymap, key_a, layout, 0, &syms) == 1 &&
+            syms[0] >= XKB_KEY_a && syms[0] <= XKB_KEY_z) {
+            latin |= 1U << layout;
+        }
+    }
+    return latin;
+}
+
+xkb_keysym_t shortcut_keysym(xkb_state* state, xkb_keycode_t keycode, xkb_keysym_t keysym,
+                             std::uint32_t latin) {
+    const xkb_layout_index_t active = xkb_state_key_get_layout(state, keycode);
+    if (latin == 0 || active >= 32 || ((latin >> active) & 1U) != 0) {
+        return keysym;
+    }
+    const auto first = static_cast<xkb_layout_index_t>(std::countr_zero(latin));
+    const xkb_level_index_t level = xkb_state_key_get_level(state, keycode, first);
+    const xkb_keysym_t* syms = nullptr;
+    if (xkb_keymap_key_get_syms_by_level(xkb_state_get_keymap(state), keycode, first, level,
+                                         &syms) != 1) {
+        return keysym;
+    }
+    const auto ascii = [](xkb_keysym_t sym) {
+        return sym >= XKB_KEY_space && sym <= XKB_KEY_asciitilde;
+    };
+    const auto letter = [](xkb_keysym_t sym) {
+        return (sym >= XKB_KEY_a && sym <= XKB_KEY_z) || (sym >= XKB_KEY_A && sym <= XKB_KEY_Z);
+    };
+    // ASCII the layout gives already (its digits, -, Greek's ; on Q) gives way to letters only:
+    // French or Czech digits on the Latin layout must not take Alt+1 or Ctrl+minus away.
+    if (!ascii(syms[0]) || (ascii(keysym) && !letter(syms[0]))) {
+        return keysym;
+    }
+    return syms[0];
+}
 
 Seat::Seat(Display& display)
     : repeat_fd_{timerfd_create(CLOCK_MONOTONIC, TFD_NONBLOCK | TFD_CLOEXEC)},
@@ -402,6 +445,7 @@ void Seat::on_keymap(void* data, wl_keyboard* /*keyboard*/, std::uint32_t format
         return;
     }
     self.state_.reset(xkb_state_new(keymap.get()));
+    self.latin_layouts_ = latin_layouts(keymap.get());
     self.keymap_ = std::move(keymap);
     log::debug("keymap: layout '{}'", xkb_keymap_layout_get_name(self.keymap_.get(), 0));
 }
@@ -487,6 +531,11 @@ void Seat::press(xkb_keycode_t keycode, bool repeat) {
     if (event.text.size() == 1 &&
         (static_cast<unsigned char>(event.text[0]) < 0x20U || event.text[0] == '\x7f')) {
         event.text.clear();
+    }
+    // A composed character is not read by its last key.
+    const Modifiers& held = event.modifiers;
+    if (status == XKB_COMPOSE_NOTHING && (held.ctrl || held.alt || held.super)) {
+        event.keysym = shortcut_keysym(state_.get(), keycode, event.keysym, latin_layouts_);
     }
     if (key_handler_) {
         key_handler_(event);

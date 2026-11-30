@@ -4,6 +4,28 @@ Work log, newest first. Each entry: what was done, decisions, measurements, open
 
 ---
 
+## 2026-11-30 — Shortcuts on non-Latin layouts
+
+**Done**
+- #130 (l7v2uj): shortcuts did nothing with a Cyrillic layout active. `Seat::press()` takes the
+  keysym of the active layout, so Ctrl+C on a Russian layout came as Ctrl+`Cyrillic_es`, and every
+  place that matches shortcuts compares Latin keysyms. When the keymap arrives, `Seat` notes which
+  of its layouts are Latin, one bit each (`latin_layouts()`: their A key gives a to z). A key
+  pressed with Ctrl, Alt or Super on a layout that is not Latin is read in the keymap's first
+  Latin layout, at the level the modifiers give (`shortcut_keysym()`), so Ctrl+Shift+С is
+  Ctrl+Shift+C. The layout decides, not the keysym: Greek and Hebrew have ASCII on some letters'
+  keys (; on Q, ' on W), and a second Latin layout (Czech, Turkish, German) keeps all its keys.
+  ASCII the active layout gives already gives way only to a letter, so with `fr,ru` Alt+1 and
+  Ctrl+minus stay themselves instead of French's & and ). The text is left as it was: the places
+  that read it check the modifiers. A composed character is never read by its last key, and a
+  keymap with no Latin layout leaves keys as they are. One place, so the shortcuts table, the text
+  fields, Ctrl+K and Quick Look need no change. The cost: four bytes per seat, and for a key with
+  a modifier one lookup of the key's layout; two more, without allocating, only on a layout that
+  is not Latin. Tests compile keymaps written out in full (us,ru; ru,us; ru alone; a Greek-like
+  layout; fr,ru; us,cz; us,de), reading no xkeyboard-config files.
+
+---
+
 ## 2026-11-30 — An Arch Linux package for the AUR
 
 **Done**

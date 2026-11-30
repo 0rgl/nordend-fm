@@ -4,6 +4,24 @@ Work log, newest first. Each entry: what was done, decisions, measurements, open
 
 ---
 
+## 2026-11-30 — The helpers' folder from CMake
+
+**Done**
+- `nordend-preview` and `nordend-portal` go to `<libexecdir>/nordend`, from GNUInstallDirs'
+  `CMAKE_INSTALL_LIBEXECDIR`: `libexec` as before unless a package asks for another folder. Arch
+  wants `/usr/lib/<package>` (namcap reports ELF files in `/usr/libexec` as errors), so its
+  package passes `lib`. CMake works out the two paths the programs need, relative to their own
+  (`NORDEND_HELPERS_FROM_BIN`, `../libexec/nordend` by default, and `NORDEND_BIN_FROM_HELPERS`),
+  and passes them as definitions: `locate_program()` and `portal_program()` find the helpers
+  from `nordend`, `default_picker()` finds `nordend` from the portal, and the bus's service file
+  names the portal by the same folder. Nothing changes for Fedora, Void, Nix or `nordend-setup`.
+
+**Open points**
+- `default_picker()` takes the portal for an installed one when its folder is named `nordend`,
+  so a build tree in a folder of that name runs the installed `nordend` (older than this change).
+
+---
+
 ## 2026-11-30 — Paste in the menu from another window
 
 **Done**

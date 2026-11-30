@@ -150,7 +150,7 @@ private:
     std::unique_ptr<Impl> impl_;
 };
 
-// The picker next to the service: <prefix>/libexec/nordend/nordend-portal runs
+// The picker next to the service: <prefix>/<libexecdir>/nordend/nordend-portal runs
 // <prefix>/bin/nordend; in the build tree, the nordend beside it.
 [[nodiscard]] std::filesystem::path default_picker();
 

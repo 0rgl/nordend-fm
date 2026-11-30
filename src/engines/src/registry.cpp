@@ -150,7 +150,7 @@ std::filesystem::path locate_program(std::string_view program) {
         return {};
     }
     for (const std::filesystem::path& candidate :
-         {here / program, here.parent_path() / "libexec" / "nordend" / program}) {
+         {here / program, (here / NORDEND_HELPERS_FROM_BIN / program).lexically_normal()}) {
         if (::access(candidate.c_str(), X_OK) == 0) {
             return candidate;
         }

@@ -3,6 +3,8 @@
 add_library(nordend_portal src/file_chooser.cpp src/file_manager.cpp)
 add_library(nordend::portal ALIAS nordend_portal)
 target_include_directories(nordend_portal PUBLIC include)
+target_compile_definitions(nordend_portal PRIVATE
+    NORDEND_BIN_FROM_HELPERS="${NORDEND_BIN_FROM_HELPERS}")
 target_link_libraries(nordend_portal
     PUBLIC nordend::core nordend::platform PkgConfig::SDBUSCPP
     PRIVATE nordend::warnings)

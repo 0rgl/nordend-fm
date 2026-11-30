@@ -524,9 +524,10 @@ README's [What's next](../README.md#whats-next).
 
 - **Nordend as the desktop's Open and Save dialog**, through xdg-desktop-portal's FileChooser:
   Flatpak applications always ask the portal; Firefox, GTK and Qt applications when told to. A
-  small service, `nordend-portal` (in `libexec`), is started by D-Bus when an application asks,
-  opens one `nordend --pick` window for each request and leaves after 30 s with nothing to do:
-  no memory used while nobody is choosing, and a crash costs only that one window.
+  small service, `nordend-portal` (in `libexec`, or the folder a package sets: `lib` in Arch's),
+  is started by D-Bus when an application asks, opens one `nordend --pick` window for each request
+  and leaves after 30 s with nothing to do: no memory used while nobody is choosing, and a crash
+  costs only that one window.
 - **Choosing:** the same views, sidebar, Quick Look and thumbnails as Nordend itself (the grid
   the first time; its own `picker.toml` remembers the folder, view, tabs and size apart from the
   main window). Enter or a double click chooses a file, the selection when the application takes

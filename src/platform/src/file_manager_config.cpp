@@ -56,8 +56,8 @@ std::optional<std::filesystem::path> portal_program() {
     }
     const std::filesystem::path folder = self.parent_path();
     const std::array<std::filesystem::path, 2> candidates{
-        folder.parent_path() / "libexec" / "nordend" / "nordend-portal",  // installed
-        folder / "nordend-portal",                                        // the build tree
+        (folder / NORDEND_HELPERS_FROM_BIN / "nordend-portal").lexically_normal(),  // installed
+        folder / "nordend-portal",  // the build tree
     };
     for (const std::filesystem::path& candidate : candidates) {
         if (std::filesystem::is_regular_file(candidate, error)) {

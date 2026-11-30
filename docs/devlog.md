@@ -12,7 +12,10 @@ Work log, newest first. Each entry: what was done, decisions, measurements, open
   dates keep the C locale, as before. Catalogs are looked for beside the program (the build
   tree's `locale/`) and then in `<prefix>/share/locale`, found from `bin` like the helpers, so
   `cmake --install --prefix` and `nordend-setup`'s `~/.local` work as well. `.mo` files are mapped
-  by glibc, the active language's only.
+  by glibc, the active language's only. Without a catalog for the user's language (English, or
+  one Nordend is not translated into) gettext would look for it at every call, about 450 ns a
+  text: `init_translations()` asks once (gettext answers "" with a found catalog's header), and
+  `tr()` then returns the English text at once, about 1 ns. A translated text takes about 75 ns.
 - `nordend/core/i18n.hpp`: `tr()`, `trc()` (a context), `trn()`, and `trf()`/`trnf()` for
   `std::format` texts. A translated format string goes through `std::vformat`; one that does not
   take the arguments (a broken catalog) gives the English text instead of throwing, and the build

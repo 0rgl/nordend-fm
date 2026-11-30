@@ -4,6 +4,16 @@ Work log, newest first. Each entry: what was done, decisions, measurements, open
 
 ---
 
+## 2026-11-30 — 0.13.0
+
+**Measured** (Release, in a `void-glibc-full` container with Void's GCC 14.2.1, as the README's
+numbers): nordend 5.71 MiB (4.73 stripped; 0.12.0: 5.66 / 4.69), nordend-preview 1.24 (1.11),
+nordend-portal 0.44 (0.35); the eight catalogs, installed beside them, 49 to 66 KB each. About
+73 200 lines of C++20 and 32 400 of tests, 810 test cases, green in the four builds. No fuzzing
+for this release: the parsers the fuzz targets cover only had their texts marked.
+
+---
+
 ## 2026-11-30 — Eight languages
 
 **Done**

@@ -28,6 +28,7 @@ using nordend::ui::KeyEvent;
 using nordend::ui::Modifiers;
 using nordend::views::Browser;
 using nordend::views::ClipboardFiles;
+using nordend::views::MenuItem;
 using nordend::views::SystemClipboard;
 using namespace std::chrono_literals;
 namespace fs = std::filesystem;
@@ -312,6 +313,45 @@ TEST_CASE("clipboard: Ctrl+V pastes another program's files: copied, or moved wh
     CHECK(f.press(key(XKB_KEY_v, {.ctrl = true})));
     REQUIRE(f.settle());
     CHECK(f.browser.status_bar().message() == "Only files on this computer can be pasted");
+}
+
+TEST_CASE("clipboard: the menu's Paste can be chosen when Ctrl+V would paste") {
+    Fixture f;
+    const auto paste_enabled = [&f] {
+        const std::vector<MenuItem>& items = f.browser.context_menu().items();
+        const auto it = std::ranges::find(items, std::string{"paste"}, &MenuItem::id);
+        REQUIRE(it != items.end());
+        const bool enabled = it->enabled;
+        f.browser.context_menu().close();
+        return enabled;
+    };
+    const fs::path p2 = f.root / "photos" / "P2.ORF";
+    f.show(f.root / "album", "");
+    f.browser.details().folder()->set_cursor(std::nullopt);
+
+    // Nothing taken anywhere.
+    f.browser.open_menu(10, 10, false);
+    CHECK_FALSE(paste_enabled());
+
+    // Another window or program copied files: on empty space and on an entry.
+    f.clipboard.copy_from_elsewhere(
+        {{std::string{views::kGnomeFiles}, views::gnome_copied_files(false, Paths{p2})},
+         {std::string{views::kUriList}, views::uri_list(Paths{p2})}});
+    f.browser.open_menu(10, 10, false);
+    CHECK(paste_enabled());
+    f.show(f.root / "photos", "P1.ORF");
+    f.browser.open_menu(10, 10, false);
+    CHECK(paste_enabled());
+
+    // Text, not files: Ctrl+V has nothing to paste.
+    f.clipboard.copy_from_elsewhere({{"text/plain", "words"}});
+    f.browser.open_menu(10, 10, false);
+    CHECK_FALSE(paste_enabled());
+
+    // Taken here: Nordend's own offer.
+    CHECK(f.press(key(XKB_KEY_c, {.ctrl = true})));
+    f.browser.open_menu(10, 10, false);
+    CHECK(paste_enabled());
 }
 
 TEST_CASE("clipboard: another program's cut is emptied only once something moved") {

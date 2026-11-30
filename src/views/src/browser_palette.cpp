@@ -16,7 +16,6 @@
 #include "nordend/ui/seat.hpp"
 #include "nordend/views/browser.hpp"
 #include "nordend/views/command_palette.hpp"
-#include "nordend/views/file_clipboard.hpp"
 #include "nordend/views/shortcuts.hpp"
 
 namespace nordend::views {
@@ -132,13 +131,7 @@ std::vector<PaletteItem> Browser::palette_items() {
     if (!names.empty() && editable) {
         add("command:create_link", "Create Link", "", [this] { create_links(); });
     }
-    bool can_paste = !clipboard_.names.empty();
-    if (!can_paste && system_.types) {
-        const std::vector<std::string> types = system_.types();
-        can_paste = std::ranges::find(types, kGnomeFiles) != types.end() ||
-                    std::ranges::find(types, kUriList) != types.end();
-    }
-    if (editable && can_paste) {
+    if (editable && can_paste()) {
         command(Command::paste, "paste", "Paste");
     }
     if (editable && names.size() == 1) {

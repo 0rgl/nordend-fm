@@ -12,7 +12,7 @@
 %bcond check 1
 
 Name:           nordend
-Version:        0.12.0
+Version:        0.13.0
 Release:        1%{?dist}
 Summary:        Native Wayland file manager
 
@@ -129,6 +129,11 @@ test -x %{_vpath_builddir}/tests/nordend-tests
 %{zsh_completions_dir}/_nordend
 
 %changelog
+* Mon Nov 30 2026 0rgl <30941756+0rgl@users.noreply.github.com> - 0.13.0-1
+- Nordend in Polish, German, French, Spanish, Portuguese, Italian, Swedish
+  and Russian; shortcuts on non-Latin layouts; the menu's Paste for files
+  copied in another window
+
 * Sun Nov 29 2026 0rgl <30941756+0rgl@users.noreply.github.com> - 0.12.0-1
 - Typing the start of a name moves the cursor to it; a view and a sort order remembered for
   each folder, off by default ([view] per_folder); places and disks moved and hidden from the

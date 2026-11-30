@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(nordend VERSION 0.12.0 LANGUAGES C CXX)
+project(nordend VERSION 0.13.0 LANGUAGES C CXX)
 
 # ---------------------------------------------------------------------------
 # Global settings

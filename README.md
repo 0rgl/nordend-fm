@@ -292,9 +292,9 @@ Everything it does, area by area: [docs/features.md](docs/features.md).
 
 | | |
 |---|---|
-| Binary | **5.66 MB** (4.69 MB stripped), x86-64; the decoders and the text and archive readers in `nordend-preview`, 1.24 MB (1.11 stripped), a separate caged helper; the file chooser's service `nordend-portal`, 0.44 MB (0.35 stripped), started only when an application asks |
+| Binary | **5.71 MB** (4.73 MB stripped), x86-64; the decoders and the text and archive readers in `nordend-preview`, 1.24 MB (1.11 stripped), a separate caged helper; the file chooser's service `nordend-portal`, 0.44 MB (0.35 stripped), started only when an application asks |
 | Libraries | 17 direct (the helper and the service: 8 each); no GTK, no Qt, no GLib |
-| Code | about 72 800 lines of C++20, 32 000 of tests (799 test cases, under ASan and TSan too) |
+| Code | about 73 200 lines of C++20, 32 400 of tests (810 test cases, under ASan and TSan too) |
 | Memory | **25 MB** of its own at start; pictures are decoded in the helpers, which give their memory back after a quiet second |
 | Idle | **0 CPU**: nothing is drawn while nothing moves |
 
@@ -440,9 +440,9 @@ The latest three; every release is in [CHANGELOG.md](CHANGELOG.md):
 
 | Version | What it brought |
 |---|---|
+| [0.13.0](https://github.com/0rgl/nordend-fm/releases/tag/v0.13.0), 2026-11-30 | Nordend in eight languages (#135, #136); shortcuts on non-Latin layouts, from l7v2uj's issue #130 (#134); the menu's Paste for files copied in another window (#131) |
 | [0.12.0](https://github.com/0rgl/nordend-fm/releases/tag/v0.12.0), 2026-11-29 | Type the start of a name to jump to it (#60); a view and an order for each folder, off by default (`[view] per_folder`, #64); places and disks moved and hidden from the sidebar's menu (#54) |
 | [0.11.0](https://github.com/0rgl/nordend-fm/releases/tag/v0.11.0), 2026-11-29 | 21 MiB less video memory per window (#67); the compositor told which part of the window changed (#75); copies of large files that leave the page cache as they found it, and end when the data is on the disk (#81); pictures prepared for the GPU on the workers, text layouts looked up without allocating (#77, #76) |
-| [0.10.3](https://github.com/0rgl/nordend-fm/releases/tag/v0.10.3), 2026-11-28 | Thumbnails of files of 20 MiB or more made at most two at a time, a grid of 100 MP photos taking about 1.2 GB in the preview helpers instead of 4.4 GB, while the picture shown in Quick Look never waits for them (#79); a thumbnail that scrolls out of view stops being made, even mid-picture (#78) |
 
 ## What's next
 

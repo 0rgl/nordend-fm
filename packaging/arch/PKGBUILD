@@ -1,0 +1,82 @@
+# Maintainer: 0rgl <30941756+0rgl at users dot noreply dot github dot com>
+
+pkgname=nordend
+pkgver=0.12.0
+pkgrel=1
+pkgdesc='Fast, native file manager for Wayland, made for photographers'
+arch=('x86_64')
+url='https://github.com/0rgl/nordend-fm'
+# MIT: Nordend, fzy, Tabler Icons, Noctalia palette; MIT OR Apache-2.0: wuffs (THIRD_PARTY.md)
+license=('MIT AND (MIT OR Apache-2.0)')
+depends=(
+  fontconfig
+  freetype2
+  glibc
+  harfbuzz
+  hicolor-icon-theme
+  libgcc
+  libglvnd
+  libjxl
+  libstdc++
+  libwebp
+  libxkbcommon
+  sdbus-cpp
+  shared-mime-info
+  tomlplusplus
+  wayland
+  zlib
+)
+makedepends=(
+  cmake
+  ninja
+  wayland-protocols
+)
+checkdepends=(
+  adwaita-cursors
+  dbus
+  doctest
+  mesa
+  ttf-dejavu
+)
+optdepends=(
+  'udisks2: disks in the sidebar, mounted and ejected'
+  'xdg-desktop-portal: the desktop colours, and Nordend as the file chooser'
+)
+source=("$pkgname-$pkgver.tar.gz::$url/archive/v$pkgver.tar.gz")
+b2sums=('c7c94b914b56058bb96efb63575af08e2b8554aafd0b971d924823814028d9d85899ac0379d24c8a85656b827860ec82398e4757ea37889054c4873b485ca9b9')
+
+build() {
+  local cmake_options=(
+    -B build
+    -S nordend-fm-$pkgver
+    -G Ninja
+    -W no-author
+    -D CMAKE_BUILD_TYPE=None
+    -D CMAKE_INSTALL_PREFIX=/usr
+    -D CMAKE_INSTALL_LIBEXECDIR=lib
+    -D NORDEND_WERROR=OFF
+  )
+  CFLAGS+=' -DNDEBUG'
+  CXXFLAGS+=' -DNDEBUG'
+  cmake "${cmake_options[@]}"
+  cmake --build build --target nordend nordend-preview nordend-portal
+}
+
+check() {
+  cmake --build build --target nordend-tests
+  ctest --test-dir build --output-on-failure --no-tests=error
+}
+
+package() {
+  DESTDIR="$pkgdir" cmake --install build
+
+  cd nordend-fm-$pkgver
+  local licenses="$pkgdir/usr/share/licenses/$pkgname"
+  install -Dm644 LICENSE -t "$licenses/"
+  install -Dm644 third_party/wuffs/LICENSE-MIT "$licenses/wuffs-LICENSE-MIT"
+  install -Dm644 third_party/wuffs/LICENSE-APACHE "$licenses/wuffs-LICENSE-APACHE"
+  install -Dm644 third_party/fzy/LICENSE "$licenses/fzy-LICENSE"
+  install -Dm644 third_party/tabler-icons/LICENSE "$licenses/tabler-icons-LICENSE"
+  install -Dm644 README.md CHANGELOG.md THIRD_PARTY.md docs/config.example.toml \
+    -t "$pkgdir/usr/share/doc/$pkgname/"
+}

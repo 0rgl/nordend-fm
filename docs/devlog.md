@@ -4,6 +4,35 @@ Work log, newest first. Each entry: what was done, decisions, measurements, open
 
 ---
 
+## 2026-11-30 — An Arch Linux package for the AUR
+
+**Done**
+- `packaging/arch/PKGBUILD`, to be published in the AUR as `nordend` with the next release
+  (the name is free there and in Arch's own repositories). Written to the CMake guidelines of the
+  Arch developer manual: `CMAKE_BUILD_TYPE=None`, so makepkg's flags (`-O2`, its fortify level,
+  LTO) are the ones used, with `-DNDEBUG` added to C and C++, since `None` leaves it out; Ninja,
+  `NORDEND_WERROR=OFF`. `build()` makes only what the package installs (`nordend`, the two
+  helpers), `check()` adds `nordend-tests` and runs it through `ctest --no-tests=error`, so a
+  build without doctest cannot pass with no tests run. Every dependency is in
+  `core` or `extra`; namcap's list, with `libgcc` and `libstdc++` instead of `gcc-libs`, plus
+  `shared-mime-info`, read at run time. The helpers go to `/usr/lib/nordend`
+  (`CMAKE_INSTALL_LIBEXECDIR=lib`), as Arch asks: in `/usr/libexec` namcap reports them as
+  errors. The licenses of Nordend, wuffs, fzy and Tabler Icons go to
+  `/usr/share/licenses/nordend/`.
+- CI's `aur` job (`arch.yml`) builds the PKGBUILD from the commit under test in
+  `archlinux:latest`, checks that `.SRCINFO` matches it, runs namcap (failing on its errors, as
+  namcap itself exits 0), installs the package, checks with `--about` that nordend finds its
+  preview helper in `/usr/lib/nordend`, then removes it.
+
+**Open points**
+- `pkgver` is still 0.12.0, whose tag installs the helpers to `/usr/libexec`: the AUR gets the
+  package from 0.12.1, with `pkgver`, `b2sums` and `.SRCINFO` updated and the PKGBUILD built
+  once from its real source, checksums checked, before the push.
+- The palette taken from Noctalia (MIT) has no license file of its own in the packages (RPM and
+  Arch alike); THIRD_PARTY.md names it.
+
+---
+
 ## 2026-11-30 — The helpers' folder from CMake
 
 **Done**

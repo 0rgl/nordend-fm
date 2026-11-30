@@ -1,0 +1,81 @@
+# The Arch Linux package (packaging/arch/PKGBUILD, published in the AUR) built from the commit
+# under test: its dependencies, makepkg with the test suite in check() (run as a plain user, as in
+# ci.yml), namcap, then the package installed, asked for its version and removed. The tarball is
+# this commit's, so the release's checksum is not checked here. Weekly too, since Arch moves on
+# under the PKGBUILD.
+name: arch
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "53 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: arch-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  aur:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        # bash -eo pipefail: a failing namcap is not hidden behind tee.
+        shell: bash
+    container:
+      image: archlinux:latest
+      # check() sets up the preview helper's cage (seccomp and landlock), as in ci.yml.
+      options: --security-opt seccomp=unconfined
+    steps:
+      - name: Tools
+        run: pacman -Syu --noconfirm --needed base-devel git namcap
+      - uses: actions/checkout@v4
+      - name: Dependencies and the source tarball of this commit
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          useradd -m builder
+          install -o builder -d /home/builder/nordend
+          install -o builder -m 644 packaging/arch/PKGBUILD /home/builder/nordend/
+          cd /home/builder/nordend
+          # shellcheck disable=SC1091
+          source PKGBUILD
+          project=$(sed -n 's/^project(nordend VERSION \([0-9.]*\).*/\1/p' "$GITHUB_WORKSPACE/CMakeLists.txt")
+          if [ "$pkgver" != "$project" ]; then
+            echo "::warning file=packaging/arch/PKGBUILD::pkgver is $pkgver, CMakeLists.txt says $project"
+          fi
+          pacman -S --noconfirm --needed "${depends[@]}" "${makedepends[@]}" "${checkdepends[@]}"
+          # Named and laid out as GitHub's archive of a tag, which source points to.
+          git -C "$GITHUB_WORKSPACE" archive --format=tar.gz --prefix="nordend-fm-$pkgver/" \
+            -o "/home/builder/nordend/nordend-$pkgver.tar.gz" HEAD
+          chown builder: "nordend-$pkgver.tar.gz"
+      - name: .SRCINFO matches the PKGBUILD
+        working-directory: /home/builder/nordend
+        run: su builder -c 'makepkg --printsrcinfo' | diff -u "$GITHUB_WORKSPACE/packaging/arch/.SRCINFO" -
+      - name: makepkg (build, check, package)
+        working-directory: /home/builder/nordend
+        run: su builder -c 'makepkg --skipchecksums'
+      - name: namcap
+        working-directory: /home/builder/nordend
+        run: |
+          namcap PKGBUILD nordend-[0-9]*.pkg.tar.zst | tee namcap.txt
+          # namcap exits 0 whatever it finds: its errors fail the job here.
+          ! grep ' E: ' namcap.txt
+      - name: Install, start, remove
+        working-directory: /home/builder/nordend
+        run: |
+          # The image leaves documentation out (NoExtract); a real system keeps it, and -Qkk
+          # below checks every file the package installs.
+          sed -i '/^NoExtract.*usr\/share\/doc/d' /etc/pacman.conf
+          pacman -U --noconfirm nordend-[0-9]*.pkg.tar.zst
+          nordend --version
+          # The helpers in /usr/lib/nordend, where nordend looks for them.
+          nordend --about | grep -F '/usr/lib/nordend/nordend-preview'
+          pacman -Qkk nordend
+          pacman -Rns --noconfirm nordend
+          test ! -e /usr/bin/nordend

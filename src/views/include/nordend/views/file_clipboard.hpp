@@ -43,7 +43,8 @@ inline constexpr std::array<std::string_view, 4> kTextTypes{kText, "UTF8_STRING"
 struct ClipboardFiles {
     bool cut{false};  // moved, not copied
     std::vector<std::filesystem::path> paths;
-    std::size_t refused{0};  // URIs that are not local files ("https://...", another host)
+    std::size_t refused{0};        // URIs that are not local files ("https://...", another host)
+    std::vector<std::string> web;  // the http and https ones among them
 };
 
 // A text/uri-list (comments and blank lines skipped, CRLF or LF).

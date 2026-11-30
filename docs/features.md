@@ -294,8 +294,12 @@ README's [What's next](../README.md#whats-next).
   A folder never goes into itself, and dropping where the files already are does nothing. Other
   programs receive the files as file URIs and paths (Firefox, terminals), only to copy: Nordend
   never deletes its files because another program says it took them. Files dragged from another
-  program (Firefox's downloads) are copied; a web address is not a file. Near the top or bottom of
-  a list the drag scrolls it. Opening a folder by hovering over it comes later.
+  program (Firefox's downloads) are copied. A picture dragged from a browser is saved as
+  "Dropped image" with its format's extension (read from its bytes: PNG, JPEG, GIF, WebP, AVIF,
+  JPEG XL, TIFF), a web address or selected text as "Dropped text.txt"; files win when a drag
+  offers both, a taken name gets a number, Ctrl+Z trashes the new file, and Nordend never fetches
+  an address. Up to 64 MiB, not into the trash. Near the top or bottom of a list the drag scrolls
+  it. Opening a folder by hovering over it comes later.
 - **The system clipboard**, with other programs:
   - files copied or cut in Nordend paste in other programs: a file manager, Firefox (an upload, a
     message), a terminal or an editor (their paths); Nordend offers them as

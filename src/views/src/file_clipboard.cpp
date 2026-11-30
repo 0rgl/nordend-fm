@@ -28,6 +28,9 @@ void add_uri(ClipboardFiles& files, std::string_view uri) {
         files.paths.push_back(std::move(*path));
     } else {
         ++files.refused;
+        if (uri.starts_with("http://") || uri.starts_with("https://")) {
+            files.web.emplace_back(uri);
+        }
     }
 }
 
@@ -82,7 +85,7 @@ std::optional<ClipboardFiles> parse_gnome_copied_files(std::string_view text) {
     each_line(text, [&](std::string_view line) {
         if (std::exchange(first, false)) {
             if (line == "copy" || line == "cut") {
-                files = ClipboardFiles{.cut = line == "cut", .paths = {}, .refused = 0};
+                files = ClipboardFiles{.cut = line == "cut", .paths = {}, .refused = 0, .web = {}};
             }
             return;
         }

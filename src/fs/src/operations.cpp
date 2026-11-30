@@ -3,10 +3,13 @@
 #include <algorithm>
 #include <array>
 #include <cerrno>
+#include <chrono>
 #include <climits>
 #include <cstdio>
 #include <fcntl.h>
 #include <format>
+#include <poll.h>
+#include <random>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -46,6 +49,87 @@ std::pair<std::string_view, std::string_view> split_extension(std::string_view n
         return {name, {}};
     }
     return {name.substr(0, dot), name.substr(dot)};
+}
+
+// A hidden file written in a directory, until it takes its name: gone unless published.
+class Draft {
+public:
+    Draft() = default;
+    Draft(const Draft&) = delete;
+    Draft& operator=(const Draft&) = delete;
+    Draft(Draft&&) = delete;
+    Draft& operator=(Draft&&) = delete;
+
+    ~Draft() {
+        if (fd_ >= 0) {
+            close(fd_);
+        }
+        if (!path_.empty()) {
+            unlink(path_.c_str());
+        }
+    }
+
+    [[nodiscard]] bool is_open() const noexcept { return fd_ >= 0; }
+
+    [[nodiscard]] std::error_code open(const std::filesystem::path& directory) {
+        std::random_device random;
+        for (int attempt = 0; attempt < 16; ++attempt) {
+            std::filesystem::path path =
+                directory / std::format(".nordend-part-{:08x}", random());  // as a copy's
+            fd_ = ::open(path.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0666);
+            if (fd_ >= 0) {
+                path_ = std::move(path);
+                return {};
+            }
+            if (errno != EEXIST) {
+                break;
+            }
+        }
+        return last_error();
+    }
+
+    [[nodiscard]] std::error_code write(std::string_view bytes) const {
+        while (!bytes.empty()) {
+            const ssize_t wrote = ::write(fd_, bytes.data(), bytes.size());
+            if (wrote < 0) {
+                if (errno == EINTR) {
+                    continue;
+                }
+                return last_error();
+            }
+            bytes.remove_prefix(static_cast<std::size_t>(wrote));
+        }
+        return {};
+    }
+
+    // Closes it and gives it "stem extension", else "stem 2extension"...: the first free name.
+    [[nodiscard]] Saved publish(const std::filesystem::path& directory, std::string_view stem,
+                                std::string_view extension) {
+        const int fd = std::exchange(fd_, -1);
+        if (close(fd) != 0) {
+            return {.name = {}, .problem = SaveProblem::failed, .error = last_error()};
+        }
+        std::error_code error = std::make_error_code(std::errc::file_exists);
+        constexpr int tries = 10'000;
+        for (int i = 1; i <= tries && error == std::errc::file_exists; ++i) {
+            std::string name = i == 1 ? std::format("{}{}", stem, extension)
+                                      : std::format("{} {}{}", stem, i, extension);
+            error = rename_noreplace(path_, directory / name);
+            if (!error) {
+                path_.clear();
+                return {.name = std::move(name), .problem = SaveProblem::none, .error = {}};
+            }
+        }
+        return {.name = {}, .problem = SaveProblem::failed, .error = error};
+    }
+
+private:
+    std::filesystem::path path_;
+    int fd_{-1};
+};
+
+Saved problem(SaveProblem problem, std::error_code error = {}) {
+    return {.name = {}, .problem = problem, .error = error};
 }
 
 }  // namespace
@@ -156,6 +240,137 @@ MadeFile make_file(const std::filesystem::path& directory, std::string_view name
         close(source);
     }
     return made;
+}
+
+std::string_view image_extension(std::span<const std::byte> head) noexcept {
+    const auto starts = [head](std::size_t at, std::string_view magic) {
+        return head.size() >= at + magic.size() &&
+               std::ranges::equal(
+                   head.subspan(at, magic.size()), magic,
+                   [](std::byte byte, char want) { return byte == static_cast<std::byte>(want); });
+    };
+    using namespace std::string_view_literals;
+    if (starts(0, "\x89PNG\r\n\x1a\n"sv)) {
+        return ".png";
+    }
+    if (starts(0, "\xff\xd8\xff"sv)) {
+        return ".jpg";
+    }
+    if (starts(0, "GIF87a"sv) || starts(0, "GIF89a"sv)) {
+        return ".gif";
+    }
+    if (starts(0, "RIFF"sv) && starts(8, "WEBP"sv)) {
+        return ".webp";
+    }
+    if (starts(4, "ftypavif"sv) || starts(4, "ftypavis"sv)) {
+        return ".avif";
+    }
+    if (starts(0, "\xff\x0a"sv) || starts(0, "\0\0\0\x0cJXL \r\n\x87\n"sv)) {
+        return ".jxl";
+    }
+    if (starts(0, "II*\0"sv) || starts(0, "II+\0"sv) || starts(0, "MM\0*"sv) ||
+        starts(0, "MM\0+"sv)) {
+        return ".tif";
+    }
+    return {};
+}
+
+Saved save_stream(const std::filesystem::path& directory, int source, std::string_view stem,
+                  Saving kind, const core::CancelToken& token, const SaveLimits& limits) {
+    using Clock = std::chrono::steady_clock;
+    const Clock::time_point deadline = Clock::now() + limits.time;
+    constexpr std::size_t head_size = 12;
+    Draft draft;
+    std::string head;  // the first bytes, until the file is open
+    std::string_view extension = kind == Saving::text ? ".txt" : "";
+    // The type is known from the head: the file opens and takes it.
+    const auto start = [&]() -> std::optional<Saved> {
+        if (kind == Saving::image) {
+            extension = image_extension(std::as_bytes(std::span{head}));
+            if (extension.empty()) {
+                return problem(SaveProblem::not_a_picture);
+            }
+        }
+        std::error_code error = draft.open(directory);
+        if (!error) {
+            error = draft.write(head);
+        }
+        if (error) {
+            return problem(SaveProblem::failed, error);
+        }
+        return std::nullopt;
+    };
+    std::array<char, 65536> buffer{};
+    std::size_t total = 0;
+    for (;;) {
+        if (token.cancelled()) {
+            return problem(SaveProblem::failed,
+                           std::make_error_code(std::errc::operation_canceled));
+        }
+        const auto left = std::chrono::ceil<std::chrono::milliseconds>(deadline - Clock::now());
+        if (left.count() <= 0) {
+            return problem(SaveProblem::too_slow);
+        }
+        // A while at most, to look at the token again.
+        pollfd ready{.fd = source, .events = POLLIN, .revents = 0};
+        const int polled =
+            poll(&ready, 1, static_cast<int>(std::min<std::int64_t>(left.count(), 200)));
+        if (polled == 0 || (polled < 0 && errno == EINTR)) {
+            continue;
+        }
+        const ssize_t got = polled < 0 ? -1 : read(source, buffer.data(), buffer.size());
+        if (got < 0) {
+            if (errno == EAGAIN || errno == EINTR) {
+                continue;
+            }
+            return problem(SaveProblem::failed, last_error());
+        }
+        if (got == 0) {
+            break;
+        }
+        total += static_cast<std::size_t>(got);
+        if (total > limits.max_bytes) {
+            return problem(SaveProblem::too_large);
+        }
+        const std::string_view bytes{buffer.data(), static_cast<std::size_t>(got)};
+        if (draft.is_open()) {
+            if (const std::error_code error = draft.write(bytes)) {
+                return problem(SaveProblem::failed, error);
+            }
+            continue;
+        }
+        head.append(bytes);
+        if (head.size() >= head_size) {
+            if (std::optional<Saved> failed = start()) {
+                return std::move(*failed);
+            }
+        }
+    }
+    if (total == 0) {
+        return problem(SaveProblem::empty);
+    }
+    if (!draft.is_open()) {
+        if (std::optional<Saved> failed = start()) {
+            return std::move(*failed);
+        }
+    }
+    return draft.publish(directory, stem, extension);
+}
+
+Saved save_text(const std::filesystem::path& directory, std::string_view text,
+                std::string_view stem) {
+    if (text.empty()) {
+        return problem(SaveProblem::empty);
+    }
+    Draft draft;
+    std::error_code error = draft.open(directory);
+    if (!error) {
+        error = draft.write(text);
+    }
+    if (error) {
+        return problem(SaveProblem::failed, error);
+    }
+    return draft.publish(directory, stem, ".txt");
 }
 
 std::vector<std::string> templates_in(const std::filesystem::path& directory) {

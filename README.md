@@ -259,7 +259,8 @@ method behind it ([Speed](#speed)), and each safety guarantee with how it is kep
   (nearly twice as fast as `cp`), merging folders asking about each taken file; rename, new
   folder or file from templates, undo and redo (<kbd>Ctrl</kbd>+<kbd>Z</kbd>), a real
   freedesktop trash with restore, delete permanently
-- Drag and drop within Nordend and with other apps; rubber-band selection; the system clipboard
+- Drag and drop within Nordend and with other apps (pictures and text dropped from a browser
+  become files); rubber-band selection; the system clipboard
 - Symbolic links from the menu ("Create Link"), never made over anything; undo sends them to the
   trash, never what they lead to
 - Actions of your own in the context menu (`[[action]]` in `config.toml`, like Thunar's custom

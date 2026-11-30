@@ -83,7 +83,10 @@ void Clipboard::end_drag(bool dropped) {
 }
 
 const Clipboard::Offer* Clipboard::drop_offer() const {
-    wl_data_offer* const offer = dragged_ != nullptr ? dragged_ : dropped_;
+    wl_data_offer* offer = dragged_;
+    if (offer == nullptr && !dropped_.empty()) {
+        offer = dropped_.rbegin()->second;
+    }
     const auto it = offers_.find(offer);
     return it == offers_.end() ? nullptr : &it->second;
 }
@@ -116,31 +119,47 @@ void Clipboard::accept_drop(const std::optional<std::string>& type, std::uint32_
     wl_data_offer_set_actions(dragged_, actions, preferred);
 }
 
-void Clipboard::read_drop(const std::string& type, Done done) {
-    wl_data_offer* const offer = dropped_;
-    if (offer == nullptr) {
-        loop_.post([done = std::move(done)] { done(std::nullopt); });
-        return;
-    }
-    read_offer(offer, type, [this, offer, done = std::move(done)](std::optional<std::string> data) {
-        if (dropped_ == offer) {
-            finish_drop();
-        }
-        done(std::move(data));
-    });
+wl_data_offer* Clipboard::dropped(std::uint64_t drop) const {
+    const auto it = dropped_.find(drop);
+    return it != dropped_.end() ? it->second : nullptr;
 }
 
-void Clipboard::finish_drop() {
-    if (dropped_ == nullptr) {
+bool Clipboard::is_dropped(const wl_data_offer* offer) const {
+    return std::ranges::any_of(dropped_,
+                               [offer](const auto& entry) { return entry.second == offer; });
+}
+
+void Clipboard::read_drop(std::uint64_t drop, const std::string& type, Done done) {
+    read_offer(dropped(drop), type, std::move(done));
+}
+
+int Clipboard::receive_drop(std::uint64_t drop, const std::string& type) {
+    wl_data_offer* const offer = dropped(drop);
+    std::array<int, 2> fds{-1, -1};
+    if (offer == nullptr || pipe2(fds.data(), O_CLOEXEC | O_NONBLOCK) != 0) {
+        return -1;
+    }
+    const auto [reader, writer] = fds;
+    wl_data_offer_receive(offer, type.c_str(), writer);
+    wl_display_flush(display_.native());
+    close(writer);
+    return reader;
+}
+
+void Clipboard::finish_drop(std::uint64_t drop, bool taken) {
+    const auto it = dropped_.find(drop);
+    if (it == dropped_.end()) {
         return;
     }
-    if (const auto it = offers_.find(dropped_); it != offers_.end() && it->second.action != 0) {
-        wl_data_offer_finish(dropped_);
+    wl_data_offer* const offer = it->second;
+    dropped_.erase(it);
+    if (const auto state = offers_.find(offer);
+        taken && state != offers_.end() && state->second.action != 0) {
+        wl_data_offer_finish(offer);
     }
-    if (dropped_ != selection_) {
-        forget_offer(dropped_);
+    if (offer != selection_) {
+        forget_offer(offer);  // unfinished: the source takes it as refused
     }
-    dropped_ = nullptr;
 }
 
 void Clipboard::offer(std::vector<Format> formats, std::uint32_t serial) {
@@ -350,20 +369,27 @@ void Clipboard::on_drop(void* data, wl_data_device* /*device*/) {
     if (self.dragged_ == nullptr) {
         return;
     }
-    if (self.dropped_ != nullptr && self.dropped_ != self.selection_) {
-        self.forget_offer(self.dropped_);  // an earlier drop never read
+    if (self.dropped_.size() >= kMaxDrops) {
+        const auto oldest = self.dropped_.begin();
+        if (oldest->second != self.selection_) {
+            self.forget_offer(oldest->second);
+        }
+        self.dropped_.erase(oldest);
     }
-    self.dropped_ = self.dragged_;
+    self.dropped_.emplace(++self.drops_, self.dragged_);
     self.dragged_ = nullptr;
     if (self.drop_handler_) {
-        self.drop_handler_({.kind = DropEvent::Kind::drop, .x = self.drag_x_, .y = self.drag_y_});
+        self.drop_handler_({.kind = DropEvent::Kind::drop,
+                            .x = self.drag_x_,
+                            .y = self.drag_y_,
+                            .drop = self.drops_});
     }
 }
 
 void Clipboard::on_selection(void* data, wl_data_device* /*device*/, wl_data_offer* offer) {
     auto& self = *static_cast<Clipboard*>(data);
     if (self.selection_ != offer && self.selection_ != self.dragged_ &&
-        self.selection_ != self.dropped_) {
+        !self.is_dropped(self.selection_)) {
         self.forget_offer(self.selection_);
     }
     if (self.selection_ != offer || offer == nullptr) {

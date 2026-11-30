@@ -1031,10 +1031,16 @@ int main(int argc, char** argv) {
                             clipboard.accept_drop(type, actions, preferred);
                         },
                     .read =
-                        [&](const std::string& type, views::DragAndDrop::Done done) {
-                            clipboard.read_drop(type, std::move(done));
+                        [&](std::uint64_t drop, const std::string& type,
+                            views::DragAndDrop::Done done) {
+                            clipboard.read_drop(drop, type, std::move(done));
                         },
-                    .finish = [&] { clipboard.finish_drop(); },
+                    .receive =
+                        [&](std::uint64_t drop, const std::string& type) {
+                            return clipboard.receive_drop(drop, type);
+                        },
+                    .finish = [&](std::uint64_t drop,
+                                  bool taken) { clipboard.finish_drop(drop, taken); },
                     .modifiers = [&] { return seat.modifiers(); },
                 });
                 clipboard.set_drop_handler([&](const ui::DropEvent& surface_event) {

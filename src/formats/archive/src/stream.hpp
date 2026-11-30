@@ -33,8 +33,8 @@ public:
     // Up to to.size() bytes from offset (fewer at the end); throws unreadable on an error.
     [[nodiscard]] std::size_t read_at(std::uint64_t offset, std::span<std::uint8_t> to) const;
 
-    // Exactly to.size() bytes from offset, or throws damaged (what: what was being read).
-    void read_exactly(std::uint64_t offset, std::span<std::uint8_t> to, const char* what) const;
+    // Exactly to.size() bytes from offset, or throws damaged(problem) ("cut short in its end").
+    void read_exactly(std::uint64_t offset, std::span<std::uint8_t> to, const char* problem) const;
 
 private:
     int fd_;

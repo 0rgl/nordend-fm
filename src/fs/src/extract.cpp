@@ -28,6 +28,7 @@
 #include <vector>
 
 #include "nordend/archive/archive.hpp"
+#include "nordend/core/i18n.hpp"
 #include "nordend/fs/archive_folder.hpp"
 #include "nordend/fs/origin.hpp"
 
@@ -232,21 +233,23 @@ public:
     TransferResult run() {
         const std::optional<ArchiveLocation> where = find_archive(request_.source);
         if (!where) {
-            result_.refused = "Not inside an archive";
+            result_.refused = core::tr("Not inside an archive");
             return std::move(result_);
         }
         tree_ = archive_tree(where->archive, nullptr);
         if (tree_->failure() != archive::Failure::none && tree_->folder("") != nullptr &&
             tree_->folder("")->empty()) {
-            result_.refused = "The archive cannot be read: " + tree_->detail();
+            result_.refused =
+                core::trf("The archive cannot be read: {}", core::tr(tree_->detail().c_str()));
             return std::move(result_);
         }
         if (find_archive(request_.destination)) {
-            result_.refused = "Nothing inside an archive can be changed";
+            result_.refused = core::tr("Nothing inside an archive can be changed");
             return std::move(result_);
         }
         if (tree_->failure() != archive::Failure::none) {
-            result_.errors.push_back(std::format("the archive is damaged: {}", tree_->detail()));
+            result_.errors.push_back(
+                core::trf("the archive is damaged: {}", core::tr(tree_->detail().c_str())));
         }
         gather(*where);
         // A program comes out carrying where its archive came from, so Enter asks before it
@@ -286,7 +289,7 @@ private:
         for (const std::string& name : request_.names) {
             const std::optional<std::string> clean = clean_inner_path(prefix + name);
             if (!clean || clean->empty()) {
-                result_.errors.push_back(name + ": not in the archive");
+                result_.errors.push_back(core::trf("{}: not in the archive", name));
                 continue;
             }
             bool found = false;
@@ -299,7 +302,7 @@ private:
                 items_.push_back({.out = std::move(out), .inner = path, .entry = entry});
             });
             if (!found) {
-                result_.errors.push_back(name + ": not in the archive");
+                result_.errors.push_back(core::trf("{}: not in the archive", name));
             }
         }
         tops_ = request_.extract_into.empty() ? request_.names
@@ -346,8 +349,8 @@ private:
         if (::statvfs(request_.destination.c_str(), &space) == 0) {
             const std::uint64_t free = static_cast<std::uint64_t>(space.f_bavail) * space.f_frsize;
             if (progress_.bytes_total > free) {
-                result_.refused = std::format("Not enough space: {} needed, {} free",
-                                              human_size(progress_.bytes_total), human_size(free));
+                result_.refused = core::trf("Not enough space: {} needed, {} free",
+                                            human_size(progress_.bytes_total), human_size(free));
                 return false;
             }
         }
@@ -358,7 +361,7 @@ private:
             Conflict question;
             question.name = archive.filename().string();
             question.destination = request_.destination;
-            question.question = std::format(
+            question.question = core::trf(
                 "It unpacks to {} from {}: {} times its size.", human_size(progress_.bytes_total),
                 human_size(packed), progress_.bytes_total / std::max<std::uint64_t>(packed, 1));
             if (!callbacks_.resolve || callbacks_.resolve(question) != Resolution::replace) {
@@ -390,7 +393,7 @@ private:
                 return false;
             }
         }
-        result_.refused = "No free name for the extraction's folder";
+        result_.refused = core::tr("No free name for the extraction's folder");
         return false;
     }
 
@@ -440,7 +443,7 @@ private:
                     break;
                 case archive::Type::symlink:
                     if (!link_stays_inside(item.out, entry->link)) {
-                        fail(item, "a link leading outside, left out");
+                        fail(item, core::tr("a link leading outside, left out"));
                     } else if (::symlinkat(entry->link.c_str(), dir, name.c_str()) != 0) {
                         fail(item, errno_text(errno));
                     } else {
@@ -451,7 +454,7 @@ private:
                     const std::optional<std::string> target = clean_inner_path(entry->link);
                     const auto it = target ? made.find(*target) : made.end();
                     if (it == made.end()) {
-                        fail(item, "a link to a file not extracted, left out");
+                        fail(item, core::tr("a link to a file not extracted, left out"));
                         break;
                     }
                     const auto [target_parent, target_name] = split(it->second);
@@ -465,7 +468,7 @@ private:
                 }
                 case archive::Type::other:
                 case archive::Type::directory:
-                    fail(item, "not a file, left out");
+                    fail(item, core::tr("not a file, left out"));
                     break;
             }
         }
@@ -518,8 +521,8 @@ private:
             if (dir < 0 || ::unlinkat(dir, name.c_str(), 0) != 0) {
                 fail(*item, errno_text(errno));
             } else {
-                fail(*item, error == EXDEV ? "a link leading outside, left out"
-                                           : "a link to nothing extracted, left out");
+                fail(*item, error == EXDEV ? core::tr("a link leading outside, left out")
+                                           : core::tr("a link to nothing extracted, left out"));
             }
         }
     }
@@ -545,7 +548,7 @@ private:
             --result_.files_done;
             progress_.bytes_done -= item->entry->size;
             --progress_.files_done;
-            fail(*item, "not the size the archive says, left out");
+            fail(*item, core::tr("not the size the archive says, left out"));
         }
         if (callbacks_.progress) {
             callbacks_.progress(progress_);
@@ -556,11 +559,11 @@ private:
                     archive::EntrySequence& sequence) {
         const archive::Entry& entry = *item.entry;
         if (entry.unreadable == archive::Unreadable::encrypted) {
-            fail(item, "encrypted, left out");
+            fail(item, core::tr("encrypted, left out"));
             return false;
         }
         if (entry.unreadable != archive::Unreadable::none) {
-            fail(item, "compressed in a way not read yet, left out");
+            fail(item, core::tr("compressed in a way not read yet, left out"));
             return false;
         }
         progress_.current = item.out;
@@ -576,14 +579,14 @@ private:
         const archive::Read read = sequence.read(entry, file.get(), entry.size);
         if (read.failure != archive::Failure::none || read.bytes != entry.size) {
             ::unlinkat(dir, name.c_str(), 0);
-            fail(item, read.detail.empty() ? std::string_view{"it could not be read"}
-                                           : std::string_view{read.detail});
+            fail(item, read.detail.empty() ? std::string_view{core::tr("it could not be read")}
+                                           : std::string_view{core::tr(read.detail.c_str())});
             return false;
         }
         // The file as it is, not only the count the engine gave: it may write more, or grow it.
         if (!has_size(file.get(), entry.size)) {
             ::unlinkat(dir, name.c_str(), 0);
-            fail(item, "not the size the archive says, left out");
+            fail(item, core::tr("not the size the archive says, left out"));
             return false;
         }
         mode_t mode = file_mode(entry.mode);
@@ -683,8 +686,9 @@ ExtractedToOpen extract_to_open(const std::filesystem::path& source,
     const std::filesystem::path base = opened_files_folder();
     std::error_code error;
     if (base.empty() || (std::filesystem::create_directories(base, error), error)) {
-        out.result.refused = "No folder to extract into: " +
-                             (base.empty() ? std::string{"HOME is not set"} : error.message());
+        out.result.refused =
+            core::trf("No folder to extract into: {}",
+                      base.empty() ? std::string{core::tr("HOME is not set")} : error.message());
         return out;
     }
     ::chmod(base.c_str(), 0700);
@@ -699,7 +703,7 @@ ExtractedToOpen extract_to_open(const std::filesystem::path& source,
     }
     std::string pattern = (base / "XXXXXX").string();
     if (::mkdtemp(pattern.data()) == nullptr) {
-        out.result.refused = "No folder to extract into: " + errno_text(errno);
+        out.result.refused = core::trf("No folder to extract into: {}", errno_text(errno));
         return out;
     }
     out.folder = pattern;
@@ -712,7 +716,7 @@ ExtractedToOpen extract_to_open(const std::filesystem::path& source,
                               .force_copy = false},
                              token, callbacks);
     if (out.result.cancelled && out.result.placed.empty() && !token.cancelled()) {
-        out.result.refused = "It unpacks to far more than the archive weighs: not opened";
+        out.result.refused = core::tr("It unpacks to far more than the archive weighs: not opened");
     }
     return out;
 }

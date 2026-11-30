@@ -13,6 +13,7 @@
 #include <vector>
 #include <zlib.h>
 
+#include "nordend/core/i18n.hpp"
 #include "readers.hpp"
 
 namespace nordend::formats::archive::detail {
@@ -141,12 +142,12 @@ struct Directory {
 
 Directory find_directory(const File& file) {
     if (file.size() < kEndSize) {
-        damaged("too short to be a zip");
+        damaged(core::translatable("too short to be a zip"));
     }
     const std::uint64_t tail_size = std::min<std::uint64_t>(file.size(), kEndSize + kMaxComment);
     const std::uint64_t tail_at = file.size() - tail_size;
     std::vector<std::uint8_t> tail(tail_size);
-    file.read_exactly(tail_at, tail, "its end");
+    file.read_exactly(tail_at, tail, core::translatable("cut short in its end"));
     // The last end record whose comment fits in the file.
     std::size_t end = tail.size();
     for (std::size_t at = tail.size() - kEndSize + 1; at-- > 0;) {
@@ -156,7 +157,7 @@ Directory find_directory(const File& file) {
         }
     }
     if (end == tail.size()) {
-        damaged("its directory is missing");
+        damaged(core::translatable("its directory is missing"));
     }
     const std::span<const std::uint8_t> record = std::span{tail}.subspan(end, kEndSize);
     Directory directory{.offset = le32(record, 16),
@@ -172,26 +173,27 @@ Directory find_directory(const File& file) {
         // The record sits right before the locator; its stated offset may be shifted.
         const std::uint64_t locator_at = tail_at + end - kLocator64Size;
         if (locator_at < kEnd64Size) {
-            damaged("its ZIP64 directory is missing");
+            damaged(core::translatable("its ZIP64 directory is missing"));
         }
         const std::uint64_t actual_at = locator_at - kEnd64Size;
-        file.read_exactly(actual_at, wide_record, "its ZIP64 directory");
+        file.read_exactly(actual_at, wide_record,
+                          core::translatable("cut short in its ZIP64 directory"));
         if (le32(wide_record, 0) != kEnd64Magic || record_at > actual_at) {
-            damaged("its ZIP64 directory is missing");
+            damaged(core::translatable("its ZIP64 directory is missing"));
         }
         directory.count = le64(wide_record, 32);
         directory.size = le64(wide_record, 40);
         directory.offset = le64(wide_record, 48);
         directory_end = actual_at;
     } else if (le16(record, 4) != 0 || le16(record, 6) != 0) {
-        damaged("it is split over several files");
+        damaged(core::translatable("it is split over several files"));
     }
     if (directory.size > directory_end) {
-        damaged("its directory is larger than the file");
+        damaged(core::translatable("its directory is larger than the file"));
     }
     const std::uint64_t actual = directory_end - directory.size;
     if (directory.offset > actual) {
-        damaged("its directory is not where it says");
+        damaged(core::translatable("its directory is not where it says"));
     }
     directory.shift = actual - directory.offset;
     directory.offset = actual;
@@ -218,7 +220,7 @@ struct Central {
 
 Central parse_central(std::span<const std::uint8_t> bytes, std::uint64_t shift) {
     if (bytes.size() < kCentralSize || le32(bytes, 0) != kCentralMagic) {
-        damaged("its directory is broken");
+        damaged(core::translatable("its directory is broken"));
     }
     Central central;
     central.made_by = le16(bytes, 4);
@@ -237,7 +239,7 @@ Central parse_central(std::span<const std::uint8_t> bytes, std::uint64_t shift) 
     std::uint64_t local = le32(bytes, 42);
     central.length = kCentralSize + name_length + extra_length + comment_length;
     if (central.length > bytes.size()) {
-        damaged("its directory is broken");
+        damaged(core::translatable("its directory is broken"));
     }
     const std::span<const std::uint8_t> name = bytes.subspan(kCentralSize, name_length);
     central.raw_name = {reinterpret_cast<const char*>(name.data()),  // NOLINT: bytes as text
@@ -257,7 +259,7 @@ Central parse_central(std::span<const std::uint8_t> bytes, std::uint64_t shift) 
             std::size_t next = 0;
             const auto take = [&](std::uint64_t& value) {
                 if (next + 8 > field.size()) {
-                    damaged("its ZIP64 sizes are missing");
+                    damaged(core::translatable("its ZIP64 sizes are missing"));
                 }
                 value = le64(field, next);
                 next += 8;
@@ -294,10 +296,10 @@ Central parse_central(std::span<const std::uint8_t> bytes, std::uint64_t shift) 
         at += 4 + length;
     }
     if ((disk != 0 && disk != 0xFFFF) || (disk == 0xFFFF && wide_disk)) {
-        damaged("it is split over several files");
+        damaged(core::translatable("it is split over several files"));
     }
     if (local > UINT64_MAX - shift) {
-        damaged("its directory is broken");
+        damaged(core::translatable("its directory is broken"));
     }
     central.local = local + shift;
     return central;
@@ -306,20 +308,21 @@ Central parse_central(std::span<const std::uint8_t> bytes, std::uint64_t shift) 
 // The offset of an entry's data, after checking its local header against its record.
 std::uint64_t data_start(const File& file, const Central& central) {
     std::array<std::uint8_t, kLocalSize> local{};
-    file.read_exactly(central.local, local, "an entry's header");
+    file.read_exactly(central.local, local, core::translatable("cut short in an entry's header"));
     if (le32(local, 0) != kLocalMagic) {
-        damaged("an entry's header is missing");
+        damaged(core::translatable("an entry's header is missing"));
     }
     const std::size_t name_length = le16(local, 26);
     const std::size_t extra_length = le16(local, 28);
     if (name_length != central.raw_name.size()) {
-        damaged("an entry's names do not match");
+        damaged(core::translatable("an entry's names do not match"));
     }
     std::vector<std::uint8_t> name(name_length);
-    file.read_exactly(central.local + kLocalSize, name, "an entry's header");
+    file.read_exactly(central.local + kLocalSize, name,
+                      core::translatable("cut short in an entry's header"));
     if (!std::ranges::equal(name, central.raw_name, {}, {},
                             [](char c) { return static_cast<std::uint8_t>(c); })) {
-        damaged("an entry's names do not match");
+        damaged(core::translatable("an entry's names do not match"));
     }
     return central.local + kLocalSize + name_length + extra_length;
 }
@@ -331,16 +334,16 @@ bool is_encrypted(const Central& central) {
 // Writes the entry's bytes into sink, checked against its size and CRC-32.
 void read_central(const File& file, const Central& central, Sink& sink) {
     if (is_encrypted(central)) {
-        throw Problem{Failure::unreadable, "it is encrypted"};
+        throw Problem{Failure::unreadable, core::translatable("it is encrypted")};
     }
     const std::uint64_t start = data_start(file, central);
     if (start > file.size() || central.packed > file.size() - start) {
-        damaged("an entry is cut short");
+        damaged(core::translatable("an entry is cut short"));
     }
     std::uint32_t crc = 0;
     if (central.method == kStored) {
         if (central.packed != central.size) {
-            damaged("a stored entry's sizes do not match");
+            damaged(core::translatable("a stored entry's sizes do not match"));
         }
         FileStream stream{file, start, start + central.packed};
         copy(stream, central.size, sink, &crc);
@@ -349,13 +352,13 @@ void read_central(const File& file, const Central& central, Sink& sink) {
         copy(stream, central.size, sink, &crc);
         std::array<std::uint8_t, 1> more{};
         if (stream.read(more) != 0) {
-            damaged("an entry is larger than it says");
+            damaged(core::translatable("an entry is larger than it says"));
         }
     } else {
-        throw Problem{Failure::unreadable, "its compression is not read yet"};
+        throw Problem{Failure::unreadable, core::translatable("its compression is not read yet")};
     }
     if (crc != central.crc) {
-        damaged("an entry's bytes do not match its checksum");
+        damaged(core::translatable("an entry's bytes do not match its checksum"));
     }
 }
 
@@ -408,7 +411,7 @@ Entry entry_of(const File& file, const Central& central, std::uint64_t locator) 
     }
     if (entry.type == Type::symlink && entry.unreadable == Unreadable::none) {
         if (central.size > kMaxLinkBytes) {
-            damaged("a link's target is too long");
+            damaged(core::translatable("a link's target is too long"));
         }
         MemorySink target{kMaxLinkBytes};
         read_central(file, central, target);
@@ -423,13 +426,15 @@ void list_zip(const File& file, const Limits& limits, Listing& listing) {
     listing.format = nordend::archive::Format::zip;
     const Directory directory = find_directory(file);
     if (directory.count > limits.max_entries) {
-        throw Problem{Failure::too_large, "it has more entries than Nordend lists"};
+        throw Problem{Failure::too_large,
+                      core::translatable("it has more entries than Nordend lists")};
     }
     if (directory.size > kMaxDirectoryBytes) {
-        throw Problem{Failure::too_large, "its directory is larger than Nordend reads"};
+        throw Problem{Failure::too_large,
+                      core::translatable("its directory is larger than Nordend reads")};
     }
     std::vector<std::uint8_t> records(directory.size);
-    file.read_exactly(directory.offset, records, "its directory");
+    file.read_exactly(directory.offset, records, core::translatable("cut short in its directory"));
 
     struct Span {
         std::uint64_t begin;
@@ -441,27 +446,28 @@ void list_zip(const File& file, const Limits& limits, Listing& listing) {
     std::size_t at = 0;
     while (at < records.size()) {
         if (listing.entries.size() >= limits.max_entries) {
-            throw Problem{Failure::too_large, "it has more entries than Nordend lists"};
+            throw Problem{Failure::too_large,
+                          core::translatable("it has more entries than Nordend lists")};
         }
         const Central central = parse_central(std::span{records}.subspan(at), directory.shift);
         if (central.raw_name.size() > limits.max_path_bytes) {
-            throw Problem{Failure::too_large, "an entry's name is too long"};
+            throw Problem{Failure::too_large, core::translatable("an entry's name is too long")};
         }
         const std::uint64_t start = data_start(file, central);
         if (start > directory.offset || central.packed > directory.offset - start) {
-            damaged("an entry reaches into the directory");
+            damaged(core::translatable("an entry reaches into the directory"));
         }
         spans.push_back({central.local, start + central.packed});
         listing.entries.push_back(entry_of(file, central, directory.offset + at));
         at += central.length;
     }
     if (listing.entries.size() != directory.count) {
-        damaged("its directory does not hold the entries it says");
+        damaged(core::translatable("its directory does not hold the entries it says"));
     }
     std::ranges::sort(spans, {}, &Span::begin);
     for (std::size_t i = 1; i < spans.size(); ++i) {
         if (spans[i].begin < spans[i - 1].end) {
-            damaged("two entries share their bytes");
+            damaged(core::translatable("two entries share their bytes"));
         }
     }
 }
@@ -469,12 +475,12 @@ void list_zip(const File& file, const Limits& limits, Listing& listing) {
 void read_zip(const File& file, const Entry& entry, Sink& sink) {
     const Directory directory = find_directory(file);
     if (entry.locator < directory.offset || entry.locator - directory.offset >= directory.size) {
-        damaged("no such entry");
+        damaged(core::translatable("no such entry"));
     }
     const std::uint64_t at = entry.locator - directory.offset;
     std::vector<std::uint8_t> record(static_cast<std::size_t>(
         std::min<std::uint64_t>(directory.size - at, kCentralSize + (std::size_t{3} * 0xFFFFU))));
-    file.read_exactly(entry.locator, record, "its directory");
+    file.read_exactly(entry.locator, record, core::translatable("cut short in its directory"));
     const Central central = parse_central(record, directory.shift);
     read_central(file, central, sink);
 }

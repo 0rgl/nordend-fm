@@ -32,6 +32,7 @@ BuildRequires:  cmake
 BuildRequires:  ninja-build
 BuildRequires:  pkgconfig
 BuildRequires:  desktop-file-utils
+BuildRequires:  gettext
 BuildRequires:  pkgconfig(wayland-client)
 BuildRequires:  pkgconfig(wayland-egl)
 BuildRequires:  pkgconfig(wayland-cursor)

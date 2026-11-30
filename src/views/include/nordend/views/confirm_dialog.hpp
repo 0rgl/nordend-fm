@@ -7,6 +7,7 @@
 #include <optional>
 #include <string>
 
+#include "nordend/core/i18n.hpp"
 #include "nordend/theme/palette.hpp"
 #include "nordend/ui/geometry.hpp"
 #include "nordend/ui/renderer.hpp"
@@ -30,7 +31,7 @@ public:
     // changed later by set_detail); action: the button that does it ("Delete"); note: the dimmed
     // line under the detail.
     void open(std::string title, std::string detail, std::string action, Answer answer,
-              std::string note = "Nothing goes to the trash: this cannot be undone.");
+              std::string note = core::tr("Nothing goes to the trash: this cannot be undone."));
 
     void set_detail(std::string detail);
 

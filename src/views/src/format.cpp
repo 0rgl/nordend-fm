@@ -6,15 +6,14 @@
 #include <ctime>
 #include <format>
 
+#include "nordend/core/i18n.hpp"
+
 namespace nordend::views {
 
 std::string format_size(std::uint64_t bytes) {
-    if (bytes == 1) {
-        return "1 byte";
-    }
     constexpr std::uint64_t step = 1000;
     if (bytes < step) {
-        return std::format("{} bytes", bytes);
+        return core::trnf("{} byte", "{} bytes", bytes, bytes);
     }
     constexpr std::array<const char*, 6> units{"kB", "MB", "GB", "TB", "PB", "EB"};
     auto value = static_cast<double>(bytes) / static_cast<double>(step);

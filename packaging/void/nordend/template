@@ -7,7 +7,7 @@ revision=1
 build_style=cmake
 # NORDEND_WERROR: a newer compiler's new warning must not break the package
 configure_args="-DNORDEND_BUILD_TESTS=OFF -DNORDEND_WERROR=OFF"
-hostmakedepends="pkgconf wayland-devel"
+hostmakedepends="pkgconf wayland-devel gettext"
 makedepends="wayland-devel wayland-protocols libglvnd-devel libxkbcommon-devel
  harfbuzz-devel freetype-devel fontconfig-devel tomlplusplus-devel
  libwebp-devel libjxl-devel zlib-devel sdbus-c++-devel"

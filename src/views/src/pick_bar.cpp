@@ -5,6 +5,7 @@
 #include <utility>
 
 #include "draw_helpers.hpp"
+#include "nordend/core/i18n.hpp"
 
 namespace nordend::views {
 namespace {
@@ -45,7 +46,7 @@ PickBar::PickBar(std::function<void()> redraw, Actions actions)
 void PickBar::set_accept_label(const std::string& accept) {
     accept_ = without_mnemonic(accept);
     if (accept_.empty()) {
-        accept_ = "Open";
+        accept_ = core::tr("Open");
     }
     redraw_();
 }
@@ -127,13 +128,13 @@ void PickBar::draw(ui::Renderer& renderer, const ui::Rect& bounds, const theme::
     // The right side, from the right.
     const float accept_width = width_of(accept_);
     accept_button_ = {bounds.right() - kPadding - accept_width, top, accept_width, kButtonHeight};
-    const float cancel_width = width_of("Cancel");
+    const float cancel_width = width_of(core::tr("Cancel"));
     cancel_button_ = {accept_button_.x - kButtonGap - cancel_width, top, cancel_width,
                       kButtonHeight};
     new_folder_button_ = {};
     float right = cancel_button_.x - kButtonGap;
     if (saving_) {
-        const float width = width_of("New Folder");
+        const float width = width_of(core::tr("New Folder"));
         new_folder_button_ = {right - width, top, width, kButtonHeight};
         right = new_folder_button_.x - (2 * kButtonGap);
     }
@@ -214,9 +215,9 @@ void PickBar::draw(ui::Renderer& renderer, const ui::Rect& bounds, const theme::
                       main ? palette.on_primary : palette.on_surface);
     };
     if (saving_) {
-        button(new_folder_button_, Button::new_folder, "New Folder", false);
+        button(new_folder_button_, Button::new_folder, core::tr("New Folder"), false);
     }
-    button(cancel_button_, Button::cancel, "Cancel", false);
+    button(cancel_button_, Button::cancel, core::tr("Cancel"), false);
     button(accept_button_, Button::accept, accept_, true);
 }
 

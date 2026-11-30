@@ -1,13 +1,13 @@
 #include "nordend/views/path_entry.hpp"
 
 #include <algorithm>
-#include <format>
 #include <ranges>
 #include <utility>
 #include <xkbcommon/xkbcommon-keysyms.h>
 
 #include "draw_helpers.hpp"
 #include "nordend/core/file.hpp"
+#include "nordend/core/i18n.hpp"
 #include "nordend/core/memory.hpp"
 #include "nordend/fs/trash.hpp"
 
@@ -496,10 +496,12 @@ void PathEntry::tab(bool backwards) {
 
 void PathEntry::show_matches() {
     if (cycle_common_.empty()) {
-        message_(std::format("Tab goes through {} folders", cycle_.size()));
+        message_(core::trnf("Tab goes through {} folder", "Tab goes through {} folders",
+                            cycle_.size(), cycle_.size()));
         return;
     }
-    message_(std::format("{} folders start with “{}”", cycle_.size(), cycle_common_));
+    message_(core::trnf("{} folder starts with “{}”", "{} folders start with “{}”", cycle_.size(),
+                        cycle_.size(), cycle_common_));
 }
 
 void PathEntry::enter() {

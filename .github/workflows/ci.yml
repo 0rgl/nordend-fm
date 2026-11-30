@@ -26,7 +26,7 @@ env:
   # theme for the cursor tests, dbus-daemon for the bus loop's private bus, and glibc's locales
   # for the sort tests.
   PACKAGES: >-
-    bash git cmake ninja pkgconf gcc clang21
+    bash git cmake ninja pkgconf gcc clang21 gettext
     wayland-devel wayland-protocols libglvnd-devel libxkbcommon-devel harfbuzz-devel
     freetype-devel fontconfig-devel tomlplusplus-devel libwebp-devel libjxl-devel zlib-devel
     sdbus-c++-devel
@@ -42,7 +42,7 @@ jobs:
       - name: Install clang-format
         run: |
           xbps-install -Syu xbps
-          xbps-install -Syu git clang21
+          xbps-install -Syu git clang21 gettext
       - uses: actions/checkout@v4
       - name: clang-format
         run: |
@@ -50,6 +50,11 @@ jobs:
           /usr/lib/llvm/21/bin/clang-format --version
           /usr/lib/llvm/21/bin/clang-format --dry-run --Werror \
             $(git ls-files 'src/*.cpp' 'src/*.hpp' 'tests/*.cpp' 'tests/*.hpp')
+      # po/nordend.pot holds every text marked in the sources (scripts/update-po.sh).
+      - name: Translation template up to date
+        run: |
+          sh scripts/update-po.sh
+          git diff --exit-code -I '^"POT-Creation-Date:' -- po/
 
   test:
     name: ${{ matrix.name }}

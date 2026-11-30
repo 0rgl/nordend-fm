@@ -8,6 +8,7 @@
 #include <unordered_set>
 #include <utility>
 
+#include "nordend/core/i18n.hpp"
 #include "nordend/core/log.hpp"
 #include "nordend/fs/sort.hpp"
 
@@ -194,16 +195,17 @@ void DirectoryModel::load_archive() {
             const bool failed = tree.failure() != archive::Failure::none;
             if (entries == nullptr || (failed && entries->empty())) {
                 fail_with(std::make_error_code(std::errc::io_error),
-                          failed ? tree.detail() : std::string{"no such folder in the archive"});
+                          failed ? std::string{core::tr(tree.detail().c_str())}
+                                 : std::string{core::tr("no such folder in the archive")});
                 return;
             }
             archive_tree_ = std::move(found.tree);
             archive_at_ = std::move(*found.where);
             if (failed) {
-                problem_ = "damaged: " + archive_tree_->detail();
+                problem_ = core::trf("damaged: {}", core::tr(archive_tree_->detail().c_str()));
             } else if (const std::size_t out = archive_tree_->left_out(); out > 0) {
-                problem_ = std::format("{} {} with unsafe names left out", out,
-                                       out == 1 ? "entry" : "entries");
+                problem_ = core::trnf("{} entry with unsafe names left out",
+                                      "{} entries with unsafe names left out", out, out);
             }
             ModelChange change;
             change.added.reserve(entries->size());

@@ -3,6 +3,8 @@
 #include <array>
 #include <string_view>
 
+#include "nordend/core/i18n.hpp"
+
 namespace nordend::formats::text {
 namespace {
 
@@ -567,11 +569,11 @@ constexpr std::array kLanguages{
              .file_names = kIniNames,
              .fence_names = kIniFences,
              .syntax = &kIni},
-    Language{.name = "Ignore patterns",
+    Language{.name = core::translatable("Ignore patterns"),
              .file_names = kIgnoreNames,
              .fence_names = kIgnoreFences,
              .syntax = &kIgnore},
-    Language{.name = "Git attributes",
+    Language{.name = core::translatable("Git attributes"),
              .file_names = kAttributesNames,
              .fence_names = kAttributesFences,
              .syntax = &kAttributes},

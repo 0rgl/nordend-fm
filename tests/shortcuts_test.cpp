@@ -175,6 +175,14 @@ std::vector<KeyEvent> chords_of(const Shortcut& shortcut) {
 
 }  // namespace
 
+TEST_CASE("shortcuts: headings in capitals in any language") {
+    CHECK(nordend::views::upper_case("Navigation") == "NAVIGATION");
+    CHECK(nordend::views::upper_case("Skróty i zaznaczanie") == "SKRÓTY I ZAZNACZANIE");
+    CHECK(nordend::views::upper_case("Сортировка") == "СОРТИРОВКА");
+    // ß has no capital of its own in towupper: it stays.
+    CHECK(nordend::views::upper_case("Ansicht · Größe") == "ANSICHT · GRÖßE");
+}
+
 TEST_CASE("shortcuts: the groups are the overlay's") {
     const std::vector<std::string_view> groups = nordend::views::overlay_groups();
     const std::set<std::string_view> expected{groups.begin(), groups.end()};

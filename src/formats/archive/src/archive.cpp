@@ -11,6 +11,7 @@
 #include <unistd.h>
 #include <vector>
 
+#include "nordend/core/i18n.hpp"
 #include "readers.hpp"
 #include "stream.hpp"
 
@@ -43,15 +44,15 @@ bool is_gzip(std::span<const std::uint8_t> head) {
 // A single .gz file's one entry: its name and time from the header, its size from the trailer.
 Entry gzip_entry(const File& file) {
     std::array<std::uint8_t, 10> header{};
-    file.read_exactly(0, header, "its header");
+    file.read_exactly(0, header, core::translatable("cut short in its header"));
     const std::uint8_t flags = header[3];
     if ((flags & 0xE0U) != 0) {
-        damaged("its header is broken");
+        damaged(core::translatable("its header is broken"));
     }
     std::uint64_t at = header.size();
     if ((flags & 0x04U) != 0) {  // FEXTRA
         std::array<std::uint8_t, 2> length{};
-        file.read_exactly(at, length, "its header");
+        file.read_exactly(at, length, core::translatable("cut short in its header"));
         at += 2U + le16(length, 0);
     }
     std::string name;
@@ -61,7 +62,7 @@ Entry gzip_entry(const File& file) {
         const auto end = std::find(bytes.begin(), bytes.begin() + static_cast<std::ptrdiff_t>(got),
                                    std::uint8_t{0});
         if (end == bytes.begin() + static_cast<std::ptrdiff_t>(got)) {
-            damaged("its header is broken");
+            damaged(core::translatable("its header is broken"));
         }
         for (auto it = bytes.begin(); it != end; ++it) {
             if (*it < 0x80) {
@@ -85,7 +86,7 @@ Entry gzip_entry(const File& file) {
     entry.packed = file.size();
     if (file.size() >= 18) {
         std::array<std::uint8_t, 4> trailer{};
-        file.read_exactly(file.size() - 4, trailer, "its end");
+        file.read_exactly(file.size() - 4, trailer, core::translatable("cut short in its end"));
         entry.size = le32(trailer, 0);
     }
     return entry;
@@ -94,11 +95,11 @@ Entry gzip_entry(const File& file) {
 const char* why_unreadable(Unreadable unreadable) {
     switch (unreadable) {
         case Unreadable::encrypted:
-            return "it is encrypted";
+            return core::translatable("it is encrypted");
         case Unreadable::method:
-            return "its compression is not read yet";
+            return core::translatable("its compression is not read yet");
         case Unreadable::kind:
-            return "it is not a file";
+            return core::translatable("it is not a file");
         case Unreadable::none:
             break;
     }
@@ -141,14 +142,14 @@ Listing list(int fd, const Limits& limits) {
             list_tar(stream, limits, listing);
         } else {
             listing.failure = Failure::not_archive;
-            listing.detail = "not an archive Nordend reads";
+            listing.detail = core::translatable("not an archive Nordend reads");
         }
     } catch (const Problem& problem) {
         listing.failure = problem.failure;
         listing.detail = problem.detail;
     } catch (const std::bad_alloc&) {
         listing.failure = Failure::too_large;
-        listing.detail = "too large to list";
+        listing.detail = core::translatable("too large to list");
     }
     return listing;
 }
@@ -163,7 +164,7 @@ nordend::archive::Read read_entry(int fd, Format format, const Entry& entry, int
     }
     if (entry.type != Type::file && entry.type != Type::symlink) {
         result.failure = Failure::unreadable;
-        result.detail = "it is not a file";
+        result.detail = core::translatable("it is not a file");
         return result;
     }
     FdSink sink{out, max_bytes};
@@ -175,7 +176,7 @@ nordend::archive::Read read_entry(int fd, Format format, const Entry& entry, int
                 break;
             case Format::tar: {
                 if (entry.locator > file.size() || entry.size > file.size() - entry.locator) {
-                    damaged("an entry is cut short");
+                    damaged(core::translatable("an entry is cut short"));
                 }
                 FileStream stream{file, entry.locator, entry.locator + entry.size};
                 copy(stream, entry.size, sink);
@@ -184,7 +185,7 @@ nordend::archive::Read read_entry(int fd, Format format, const Entry& entry, int
             case Format::tar_gzip: {
                 Inflater stream{file, 0, file.size(), Inflater::Wrapping::gzip};
                 if (!stream.skip(entry.locator)) {
-                    damaged("an entry is cut short");
+                    damaged(core::translatable("an entry is cut short"));
                 }
                 copy(stream, entry.size, sink);
                 break;
@@ -196,7 +197,7 @@ nordend::archive::Read read_entry(int fd, Format format, const Entry& entry, int
             }
             case Format::unknown:
                 result.failure = Failure::not_archive;
-                result.detail = "not an archive Nordend reads";
+                result.detail = core::translatable("not an archive Nordend reads");
                 break;
         }
     } catch (const Problem& problem) {
@@ -204,7 +205,7 @@ nordend::archive::Read read_entry(int fd, Format format, const Entry& entry, int
         result.detail = problem.detail;
     } catch (const std::bad_alloc&) {
         result.failure = Failure::too_large;
-        result.detail = "too large to read";
+        result.detail = core::translatable("too large to read");
     }
     result.bytes = sink.written();
     return result;
@@ -273,7 +274,7 @@ nordend::archive::Read Sequence::read(int fd, Format format, const Entry& entry,
         }
         Inflater& stream = *state_->stream;
         if (!stream.skip(entry.locator - stream.offset())) {
-            damaged("an entry is cut short");
+            damaged(core::translatable("an entry is cut short"));
         }
         copy(stream, entry.size, sink);
     } catch (const Problem& problem) {
@@ -283,7 +284,7 @@ nordend::archive::Read Sequence::read(int fd, Format format, const Entry& entry,
     } catch (const std::bad_alloc&) {
         state_.reset();
         result.failure = Failure::too_large;
-        result.detail = "too large to read";
+        result.detail = core::translatable("too large to read");
     }
     result.bytes = sink.written();
     return result;

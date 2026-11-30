@@ -22,6 +22,9 @@
 #include <vector>
 #include <zlib.h>
 
+#include "nordend/core/i18n.hpp"
+#include "nordend/fs/operations.hpp"
+
 namespace nordend::fs {
 namespace {
 
@@ -126,8 +129,8 @@ public:
                 continue;
             }
             if (wrote <= 0) {
-                throw Stop{std::format("the archive could not be written: {}",
-                                       errno_text(wrote < 0 ? errno : ENOSPC))};
+                throw Stop{core::trf("the archive could not be written: {}",
+                                     errno_text(wrote < 0 ? errno : ENOSPC))};
             }
             done += static_cast<std::size_t>(wrote);
         }
@@ -148,7 +151,7 @@ public:
     Deflater(Out& out, bool gzip) : out_{out}, chunk_(kPiece) {
         if (deflateInit2(&z_, kLevel, Z_DEFLATED, gzip ? MAX_WBITS + 16 : -MAX_WBITS, 8,
                          Z_DEFAULT_STRATEGY) != Z_OK) {
-            throw Stop{"out of memory"};
+            throw Stop{core::tr("out of memory")};
         }
     }
 
@@ -186,7 +189,7 @@ private:
             z_.avail_out = static_cast<uInt>(chunk_.size());
             const int result = deflate(&z_, flush);
             if (result == Z_STREAM_ERROR) {
-                throw Stop{"compressing failed"};
+                throw Stop{core::tr("compressing failed")};
             }
             const std::size_t made = chunk_.size() - z_.avail_out;
             out_.put(std::span{chunk_}.first(made));
@@ -216,7 +219,7 @@ public:
             if (fd_ < 0 && errno != ELOOP) {
                 throw Stop{std::format("{}: {}", item.name, errno_text(errno))};
             }
-            throw Stop{std::format("{}: changed while being compressed", item.name)};
+            throw Stop{core::trf("{}: changed while being compressed", item.name)};
         }
     }
 
@@ -257,7 +260,7 @@ public:
             use(std::span<const std::uint8_t>{piece.data(), static_cast<std::size_t>(got)});
         }
         if (done != size) {
-            throw Stop{std::format("{}: changed while being compressed", item_.name)};
+            throw Stop{core::trf("{}: changed while being compressed", item_.name)};
         }
     }
 
@@ -289,7 +292,7 @@ public:
 
     TransferResult run() {
         if (request_.archive_name.empty() || request_.archive_name.find('/') != std::string::npos) {
-            result_.refused = "No name for the archive";
+            result_.refused = core::tr("No name for the archive");
             return std::move(result_);
         }
         progress_.preparing = true;
@@ -302,7 +305,7 @@ public:
             }
         }
         if (items_.empty()) {
-            result_.refused = "Nothing to put in the archive";
+            result_.refused = core::tr("Nothing to put in the archive");
             return std::move(result_);
         }
         progress_.preparing = false;
@@ -372,7 +375,7 @@ private:
                 continue;
             }
             if (!S_ISDIR(item.info.st_mode)) {
-                error(name, "not a file, left out");
+                error(name, core::tr("not a file, left out"));
                 continue;
             }
             items_.push_back(std::move(item));
@@ -498,7 +501,7 @@ private:
             central.size = static_cast<std::uint64_t>(item.info.st_size);
             central.packed = deflater.written();
             if (!central.zip64 && central.packed >= kMax32) {
-                throw Stop{std::format("{}: grew too large while being compressed", item.name)};
+                throw Stop{core::trf("{}: grew too large while being compressed", item.name)};
             }
             out.le32(0x08074b50);  // the data descriptor
             out.le32(central.crc);
@@ -762,7 +765,8 @@ TransferResult run_compress(const TransferRequest& request, const core::CancelTo
 
 std::string archive_name_for(const std::vector<std::string>& names, bool first_is_folder,
                              bool tar_gz) {
-    std::string stem = "Archive";
+    // TRANSLATORS: The start of the name of a new archive: "Archive.zip".
+    std::string stem = default_name(core::tr("Archive"), "Archive");
     if (names.size() == 1) {
         stem = names.front();
         if (!first_is_folder) {

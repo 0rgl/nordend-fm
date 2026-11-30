@@ -23,6 +23,7 @@
 #include <unistd.h>
 #include <utility>
 
+#include "nordend/core/i18n.hpp"
 #include "nordend/fs/operations.hpp"
 #include "nordend/fs/origin.hpp"
 
@@ -563,7 +564,7 @@ bool Engine::copy_file(const std::filesystem::path& source, const struct stat& i
     const Fd from{open(source.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK)};
     if (from.get() < 0) {
         if (errno == ELOOP) {
-            error(where, "changed while being copied");  // a link now
+            error(where, core::tr("changed while being copied"));  // a link now
         } else {
             error(where, last_error());
         }
@@ -572,7 +573,7 @@ bool Engine::copy_file(const std::filesystem::path& source, const struct stat& i
     struct stat opened{};
     if (fstat(from.get(), &opened) != 0 || !S_ISREG(opened.st_mode) ||
         opened.st_dev != info.st_dev || opened.st_ino != info.st_ino) {
-        error(where, "changed while being copied");
+        error(where, core::tr("changed while being copied"));
         return false;
     }
     const std::filesystem::path part = fresh ? target : temporary(target);
@@ -665,7 +666,7 @@ bool Engine::copy_folder(const std::filesystem::path& source, const struct stat&
                          bool fresh) {
     if (fresh) {
         // fill() makes folders inside one being built itself; nothing else asks for one.
-        error(where, "a folder inside a copy: not expected here");
+        error(where, core::tr("a folder inside a copy: not expected here"));
         return false;
     }
     // Built under a hidden name and renamed when complete: a cancelled copy leaves no half folder.
@@ -745,7 +746,7 @@ void Engine::fill(Building& folder, std::deque<Building>& folders) {
                 fail(&folder);
             }
         } else {
-            error(where, "a special file (device, socket, pipe): not copied");
+            error(where, core::tr("a special file (device, socket, pipe): not copied"));
             fail(&folder);
         }
     }
@@ -993,8 +994,8 @@ bool Engine::place(const std::filesystem::path& source, const std::filesystem::p
     const std::optional<struct stat> existing = replace ? status_of(target) : std::nullopt;
     const bool folder = S_ISDIR(info->st_mode);
     if (existing && folder != S_ISDIR(existing->st_mode)) {
-        error(where, folder ? "a file has its name; a folder does not replace a file"
-                            : "a folder has its name; a file does not replace a folder");
+        error(where, folder ? core::tr("a file has its name; a folder does not replace a file")
+                            : core::tr("a folder has its name; a file does not replace a folder"));
         return false;
     }
     if (existing && folder) {
@@ -1024,7 +1025,7 @@ bool Engine::place(const std::filesystem::path& source, const std::filesystem::p
     if (S_ISLNK(info->st_mode)) {
         return copy_link(source, *info, target, where, replace, fresh);
     }
-    error(where, "a special file (device, socket, pipe): not copied");
+    error(where, core::tr("a special file (device, socket, pipe): not copied"));
     return false;
 }
 
@@ -1039,7 +1040,7 @@ TransferResult Engine::run() {
         to = folder_status_of(r.destination);
     }
     if (!to || !S_ISDIR(to->st_mode)) {
-        result_.refused = std::format("{} is not a folder", r.destination.string());
+        result_.refused = core::trf("{} is not a folder", r.destination.string());
         return finished();
     }
     std::error_code ignored;
@@ -1062,8 +1063,8 @@ TransferResult Engine::run() {
         const std::filesystem::path folder = source_dir / group.name;
         const auto [end, rest] = std::ranges::mismatch(folder, target_dir);
         if (end == folder.end()) {
-            result_.refused =
-                std::format("Cannot {} {} into itself", moving_ ? "move" : "copy", group.name);
+            result_.refused = moving_ ? core::trf("Cannot move {} into itself", group.name)
+                                      : core::trf("Cannot copy {} into itself", group.name);
             return finished();
         }
     }
@@ -1090,8 +1091,8 @@ TransferResult Engine::run() {
             const std::uint64_t free = static_cast<std::uint64_t>(space.f_bavail) *
                                        static_cast<std::uint64_t>(space.f_frsize);
             if (progress_.bytes_total > free) {
-                result_.refused = std::format("Not enough space: {} needed, {} free",
-                                              human_size(progress_.bytes_total), human_size(free));
+                result_.refused = core::trf("Not enough space: {} needed, {} free",
+                                            human_size(progress_.bytes_total), human_size(free));
                 return finished();
             }
         }
@@ -1130,7 +1131,7 @@ std::string human_size(std::uint64_t bytes) {
         value /= 1000.0;
         ++unit;
     }
-    return unit == 0 ? std::format("{} bytes", bytes)
+    return unit == 0 ? core::trnf("{} byte", "{} bytes", bytes, bytes)
                      : std::format("{:.1f} {}", value, units.at(unit));
 }
 

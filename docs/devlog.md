@@ -4,6 +4,43 @@ Work log, newest first. Each entry: what was done, decisions, measurements, open
 
 ---
 
+## 2026-11-30 — Toward 0.13: texts ready for translation
+
+**Done**
+- gettext from glibc, domain `nordend`, nothing new to link. `core::init_translations()` at start
+  takes only LC_MESSAGES from the environment (`setlocale(LC_MESSAGES, "")`): numbers, sorting and
+  dates keep the C locale, as before. Catalogs are looked for beside the program (the build
+  tree's `locale/`) and then in `<prefix>/share/locale`, found from `bin` like the helpers, so
+  `cmake --install --prefix` and `nordend-setup`'s `~/.local` work as well. `.mo` files are mapped
+  by glibc, the active language's only.
+- `nordend/core/i18n.hpp`: `tr()`, `trc()` (a context), `trn()`, and `trf()`/`trnf()` for
+  `std::format` texts. A translated format string goes through `std::vformat`; one that does not
+  take the arguments (a broken catalog) gives the English text instead of throwing, and the build
+  rejects such a catalog first (`msgfmt --check`, which reads `c++-format`). An empty text stays
+  empty: gettext would answer it with the catalog's header. `translatable()` only marks a text:
+  the preview helper uses it, as it never reads the catalogs, and Nordend translates the text
+  where it shows it.
+- About 650 texts marked in the views, the file operations, the opener, the sidebar's places, the
+  file chooser, Quick Look and the info pane (EXIF labels, archive problems). Sentences built from
+  pieces became whole sentences per verb ("Getting ready to copy…"), counts use plural forms.
+  English stays as it was, but for a few counts of 1 that said "1 items" or "1 bytes". Logs,
+  `--help`, `--about` and config problems stay English.
+- Default names a catalog gives ("New Folder", "Archive", "Link to …") go through
+  `fs::default_name()`: one that could not name an entry (a /, "..", nothing) falls back to
+  English, so no catalog makes a file elsewhere.
+- The shortcuts card's headings are uppercased with `towupper_l` in C.UTF-8, as type-ahead
+  lowercases: "Skróty" is "SKRÓTY", not "SKRóTY".
+- `po/`: `nordend.pot`, `LINGUAS`; `scripts/update-po.sh` refreshes them (xgettext with the
+  keywords above, `--add-comments=TRANSLATORS:`), CI's format job checks the template is current.
+  CMake compiles each language with `msgfmt --check` and the desktop entry's Name, GenericName,
+  Comment and Keywords with `msgfmt --desktop`. gettext joins the build dependencies (CI, RPM,
+  PKGBUILD, Void, Nix, `nordend-setup`); `NORDEND_TRANSLATIONS=OFF` builds without it.
+- Tests: a catalog of their own (`tests/data/i18n/xx.po`) with Polish plural forms, a reordered
+  and a broken translation. gettext ignores LANGUAGE under C and C.UTF-8, so the catalog test
+  needs a real locale and skips with a warning without one.
+
+---
+
 ## 2026-11-30 — Shortcuts on non-Latin layouts
 
 **Done**

@@ -6,6 +6,8 @@
 #include <utility>
 #include <xkbcommon/xkbcommon-keysyms.h>
 
+#include "nordend/core/i18n.hpp"
+
 namespace nordend::views {
 namespace {
 
@@ -139,8 +141,9 @@ void ConfirmDialog::draw(ui::Renderer& renderer, const ui::Rect& bounds,
             text = action ? palette.on_error_container : palette.on_surface;
         }
         renderer.draw_box(button, {.fill = fill, .radius = ui::Corners::all(8.0F)});
+        // TRANSLATORS: a button; the key after the spaces presses it, keep it
         const std::string label =
-            action ? std::format("{}   ↵", action_) : std::string{"Cancel   Esc"};
+            action ? std::format("{}   ↵", action_) : std::string{core::tr("Cancel   Esc")};
         renderer.draw_text(label, button.x + 14.0F,
                            button.y + ((kButtonHeight - kTextSize) / 2.0F) - 2.0F, kTextSize, text,
                            button.width - 20.0F);

@@ -51,6 +51,19 @@ your time.
 - Docs that ship with Nordend (`README.md`, `docs/`) and the packaging are kept by the
   maintainer: leave them out of your pull request unless it is about them.
 
+## Texts and translations
+
+- Every text Nordend's windows show goes through gettext (`nordend/core/i18n.hpp`):
+  `core::tr("Paste")`, `core::trf("Copied {} files", n)` in place of `std::format`, and
+  `core::trnf("{} file", "{} files", n, n)` for a count. A whole sentence is one text, so a
+  translation can change its order. Logs, `--help` and other programs' output stay English.
+- Code that runs in the preview helper only marks a text with `core::translatable(...)`: the
+  helper never reads the catalogs, and Nordend translates the text where it shows it.
+- After adding or changing a text, run `scripts/update-po.sh`: it refreshes `po/nordend.pot` and
+  every language's `.po`. The CI checks that the template is up to date.
+- A new language: `msginit --locale=xx_XX.UTF-8 --input=po/nordend.pot --output-file=po/xx.po`,
+  then its code in `po/LINGUAS`. The build checks every catalog with `msgfmt --check`.
+
 ## License
 
 By contributing you agree that your contribution is licensed under the MIT license, as Nordend

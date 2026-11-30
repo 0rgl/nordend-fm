@@ -3,9 +3,11 @@
 // Small text and chrome helpers shared by the views.
 
 #include <span>
+#include <string>
 #include <string_view>
 #include <vector>
 
+#include "nordend/core/i18n.hpp"
 #include "nordend/text/text.hpp"
 #include "nordend/theme/palette.hpp"
 #include "nordend/theme/syntax.hpp"
@@ -16,6 +18,16 @@ namespace nordend::views {
 
 // Height of the bar above the views (the breadcrumb).
 inline constexpr float kTitleHeight = 40.0F;
+
+// A text that arrives as a runtime string (marked core::translatable() where it is made) in the
+// user's language; empty stays empty (gettext answers "" with its catalog's header).
+inline std::string translated(std::string_view text) {
+    if (text.empty()) {
+        return {};
+    }
+    const std::string own{text};
+    return core::tr(own.c_str());
+}
 
 // Width of text in logical pixels.
 float text_width(ui::Renderer& renderer, std::string_view text, float size);

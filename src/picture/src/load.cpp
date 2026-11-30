@@ -3,6 +3,8 @@
 #include <mutex>
 #include <utility>
 
+#include "nordend/core/i18n.hpp"
+
 namespace nordend::picture {
 
 std::string_view failure_message(Failure failure) noexcept {
@@ -10,17 +12,17 @@ std::string_view failure_message(Failure failure) noexcept {
         case Failure::none:
             return {};
         case Failure::unknown_format:
-            return "Nordend can't show this kind of file";
+            return core::translatable("Nordend can't show this kind of file");
         case Failure::no_readable_preview:
-            return "No preview Nordend can show in this file";
+            return core::translatable("No preview Nordend can show in this file");
         case Failure::too_large:
-            return "This image is too large to show";
+            return core::translatable("This image is too large to show");
         case Failure::damaged:
-            return "This image looks damaged";
+            return core::translatable("This image looks damaged");
         case Failure::unreadable:
-            return "This file can't be read";
+            return core::translatable("This file can't be read");
         case Failure::unavailable:
-            return "Preview unavailable";
+            return core::translatable("Preview unavailable");
     }
     return {};
 }

@@ -13,6 +13,8 @@
 #include <xkbcommon/xkbcommon-keysyms.h>
 #include <xkbcommon/xkbcommon.h>
 
+#include "nordend/core/i18n.hpp"
+#include "nordend/fs/operations.hpp"
 #include "nordend/ui/seat.hpp"
 #include "nordend/views/browser.hpp"
 #include "nordend/views/command_palette.hpp"
@@ -36,7 +38,7 @@ void Browser::open_palette() {
     menu_.close();
     shortcuts_.close();
     palette_use_ = PaletteUse::commands;
-    palette_.open(palette_items(), palette_recent_, "Type a command, a place or a tab");
+    palette_.open(palette_items(), palette_recent_, core::tr("Type a command, a place or a tab"));
 }
 
 std::vector<PaletteItem> Browser::palette_items() {
@@ -77,14 +79,14 @@ std::vector<PaletteItem> Browser::palette_items() {
 
     // Opening and moving.
     if (cursor != nullptr) {
-        add("command:open", "Open", "Enter", [this] {
+        add("command:open", core::tr("Open"), "Enter", [this] {
             ui::KeyEvent enter;
             enter.keysym = XKB_KEY_Return;
             view_key(enter, Clock::now());
         });
     }
     if (cursor != nullptr && !in_trash && choices_ && open_with_) {
-        add("command:open_with", "Open With…", "", [this] { open_with_palette(); });
+        add("command:open_with", core::tr("Open With…"), "", [this] { open_with_palette(); });
     }
     if (folder && !in_trash && !names.empty()) {
         std::vector<std::filesystem::path> folders;
@@ -94,111 +96,115 @@ std::vector<PaletteItem> Browser::palette_items() {
             }
         }
         if (!folders.empty() && folders.size() == names.size()) {
-            add("command:open_tab", folders.size() == 1 ? "Open in New Tab" : "Open in New Tabs",
-                "", [this, folders] { open_tabs(folders); });
+            add("command:open_tab",
+                core::trn("Open in New Tab", "Open in New Tabs", folders.size()), "",
+                [this, folders] { open_tabs(folders); });
         }
     }
     if (editable && terminal_) {
-        command(Command::open_terminal, "open_terminal", "Open in Terminal");
+        command(Command::open_terminal, "open_terminal", core::tr("Open in Terminal"));
     }
     if (folder) {
-        command(Command::copy_path, "copy_path", "Copy Path");
+        command(Command::copy_path, "copy_path", core::tr("Copy Path"));
     }
     if (folder) {
-        command(Command::path_entry, "path_entry", "Go to Path…");
+        command(Command::path_entry, "path_entry", core::tr("Go to Path…"));
     }
     if (folder && folder->path().has_parent_path() &&
         folder->path() != folder->path().root_path()) {
-        view_command("parent", "Go to Parent Folder", "Alt+↑", XKB_KEY_Up, {.alt = true});
+        view_command("parent", core::tr("Go to Parent Folder"), "Alt+↑", XKB_KEY_Up, {.alt = true});
     }
     if (pane().here > 0) {
-        command(Command::back, "back", "Go Back");
+        command(Command::back, "back", core::tr("Go Back"));
     }
     if (pane().here + 1 < pane().history.size()) {
-        add("command:forward", "Go Forward", "Alt+→",
+        add("command:forward", core::tr("Go Forward"), "Alt+→",
             [this] { run(Command::forward, Clock::now()); });
     }
 
     // Files.
     if (editable) {
-        command(Command::new_folder, "new_folder", "New Folder");
-        add("command:new_file", "New Empty File", "", [this] { new_file("New File", {}); });
+        command(Command::new_folder, "new_folder", core::tr("New Folder"));
+        add("command:new_file", core::tr("New Empty File"), "", [this] {
+            new_file(fs::default_name(core::trc("file name", "New File"), "New File"), {});
+        });
     }
     if (!names.empty() && !in_trash) {
-        command(Command::copy, "copy", "Copy");
-        command(Command::cut, "cut", "Cut");
+        command(Command::copy, "copy", core::tr("Copy"));
+        command(Command::cut, "cut", core::tr("Cut"));
     }
     if (!names.empty() && editable) {
-        add("command:create_link", "Create Link", "", [this] { create_links(); });
+        add("command:create_link", core::tr("Create Link"), "", [this] { create_links(); });
     }
     if (editable && can_paste()) {
-        command(Command::paste, "paste", "Paste");
+        command(Command::paste, "paste", core::tr("Paste"));
     }
     if (editable && names.size() == 1) {
-        command(Command::rename, "rename", "Rename…");
+        command(Command::rename, "rename", core::tr("Rename…"));
     }
     if (folder) {
         if (const RunningTargets running = running_targets(*folder); !running.files.empty()) {
             const bool stop = running.all_run;
-            add("command:running", stop ? "Stop Running as Program" : "Allow Running as Program",
+            add("command:running",
+                stop ? core::tr("Stop Running as Program") : core::tr("Allow Running as Program"),
                 "", [this, stop] { set_running(!stop); });
         }
     }
     if (!names.empty() && !in_trash) {
-        command(Command::trash, "trash", "Move to Trash");
+        command(Command::trash, "trash", core::tr("Move to Trash"));
     }
     if (!names.empty()) {
-        command(Command::erase, "erase", "Delete Permanently…");
+        command(Command::erase, "erase", core::tr("Delete Permanently…"));
     }
     if (!names.empty() && in_trash) {
-        add("command:restore", "Restore", "", [this] { restore(); });
+        add("command:restore", core::tr("Restore"), "", [this] { restore(); });
     }
-    add("command:empty_trash", "Empty Trash…", "", [this] { empty_trash(); });
+    add("command:empty_trash", core::tr("Empty Trash…"), "", [this] { empty_trash(); });
     if (undo_) {
-        command(Command::undo, "undo", "Undo");
+        command(Command::undo, "undo", core::tr("Undo"));
     }
     if (redo_) {
-        command(Command::redo, "redo", "Redo");
+        command(Command::redo, "redo", core::tr("Redo"));
     }
     if (transfers_.pending() > 0) {
-        command(Command::stop_transfer, "stop_transfer", "Stop the Transfer");
+        command(Command::stop_transfer, "stop_transfer", core::tr("Stop the Transfer"));
     }
     if (folder) {
-        view_command("select_all", "Select All", "Ctrl+A", XKB_KEY_a, {.ctrl = true});
-        view_command("invert_selection", "Invert Selection", "Ctrl+Shift+I", XKB_KEY_I,
+        view_command("select_all", core::tr("Select All"), "Ctrl+A", XKB_KEY_a, {.ctrl = true});
+        view_command("invert_selection", core::tr("Invert Selection"), "Ctrl+Shift+I", XKB_KEY_I,
                      {.ctrl = true, .shift = true});
     }
     if (folder && !(pick_ && pick_->save)) {
-        command(Command::select_pattern, "select_pattern", "Select by Pattern…");
+        command(Command::select_pattern, "select_pattern", core::tr("Select by Pattern…"));
     }
     if (editable) {
-        command(Command::add_bookmark, "add_bookmark", "Add to Sidebar");
+        command(Command::add_bookmark, "add_bookmark", core::tr("Add to Sidebar"));
     }
 
     // Views.
     if (pane().mode != Mode::columns) {
-        command(Command::columns_view, "columns_view", "Show Columns");
+        command(Command::columns_view, "columns_view", core::tr("Show Columns"));
     }
     if (pane().mode != Mode::grid) {
-        command(Command::grid_view, "grid_view", "Show Grid");
+        command(Command::grid_view, "grid_view", core::tr("Show Grid"));
     }
     if (pane().mode != Mode::details) {
-        command(Command::details_view, "details_view", "Show Details");
+        command(Command::details_view, "details_view", core::tr("Show Details"));
     }
     if (cursor != nullptr || quick_look_.is_open()) {
         command(Command::quick_look, "quick_look",
-                quick_look_.is_open() ? "Close Quick Look" : "Quick Look");
+                quick_look_.is_open() ? core::tr("Close Quick Look") : core::tr("Quick Look"));
     }
     if (pane().mode != Mode::columns) {  // the columns always show it
         command(Command::toggle_info, "toggle_info",
-                info_visible_ ? "Hide Info Pane" : "Show Info Pane");
+                info_visible_ ? core::tr("Hide Info Pane") : core::tr("Show Info Pane"));
     }
     command(Command::toggle_sidebar, "toggle_sidebar",
-            sidebar_visible_ ? "Hide Sidebar" : "Show Sidebar");
+            sidebar_visible_ ? core::tr("Hide Sidebar") : core::tr("Show Sidebar"));
     command(Command::focus_sidebar, "focus_sidebar",
-            sidebar_.focused() ? "Back to the View" : "Move to the Sidebar");
+            sidebar_.focused() ? core::tr("Back to the View") : core::tr("Move to the Sidebar"));
     command(Command::toggle_hidden, "toggle_hidden",
-            show_hidden_ ? "Hide Hidden Files" : "Show Hidden Files");
+            show_hidden_ ? core::tr("Hide Hidden Files") : core::tr("Show Hidden Files"));
     const fs::SortOrder& order = sort_order();
 
     struct SortChoice {
@@ -208,50 +214,52 @@ std::vector<PaletteItem> Browser::palette_items() {
     };
 
     constexpr std::array<SortChoice, 4> sort_keys{{
-        {.key = fs::SortKey::name, .id = "sort:name", .label = "Sort by Name"},
-        {.key = fs::SortKey::size, .id = "sort:size", .label = "Sort by Size"},
-        {.key = fs::SortKey::modified, .id = "sort:modified", .label = "Sort by Modified"},
-        {.key = fs::SortKey::type, .id = "sort:type", .label = "Sort by Type"},
+        {.key = fs::SortKey::name, .id = "sort:name", .label = core::translatable("Sort by Name")},
+        {.key = fs::SortKey::size, .id = "sort:size", .label = core::translatable("Sort by Size")},
+        {.key = fs::SortKey::modified,
+         .id = "sort:modified",
+         .label = core::translatable("Sort by Modified")},
+        {.key = fs::SortKey::type, .id = "sort:type", .label = core::translatable("Sort by Type")},
     }};
     for (const SortChoice& choice : sort_keys) {
         if (order.key != choice.key) {
-            add(choice.id, choice.label, "",
+            add(choice.id, core::tr(choice.label), "",
                 [this, key = choice.key] { choose_sort(key, sort_order().descending); });
         }
     }
     if (order.descending) {
-        add("sort:ascending", "Sort Ascending", "",
+        add("sort:ascending", core::tr("Sort Ascending"), "",
             [this] { choose_sort(sort_order().key, false); });
     } else {
-        add("sort:descending", "Sort Descending", "",
+        add("sort:descending", core::tr("Sort Descending"), "",
             [this] { choose_sort(sort_order().key, true); });
     }
     if (has_folder_view()) {
-        add("forget_folder_view", "Forget This Folder's View", "",
+        add("forget_folder_view", core::tr("Forget This Folder's View"), "",
             [this] { forget_folder_view(); });
     }
     if (folder) {
-        view_command("zoom_in", "Zoom In", "Ctrl++", XKB_KEY_plus, {.ctrl = true});
-        view_command("zoom_out", "Zoom Out", "Ctrl+−", XKB_KEY_minus, {.ctrl = true});
-        view_command("zoom_reset", "Usual Size", "Ctrl+0", XKB_KEY_0, {.ctrl = true});
+        view_command("zoom_in", core::tr("Zoom In"), "Ctrl++", XKB_KEY_plus, {.ctrl = true});
+        view_command("zoom_out", core::tr("Zoom Out"), "Ctrl+−", XKB_KEY_minus, {.ctrl = true});
+        view_command("zoom_reset", core::tr("Usual Size"), "Ctrl+0", XKB_KEY_0, {.ctrl = true});
     }
 
     // Tabs.
-    command(Command::new_tab, "new_tab", "New Tab");
+    command(Command::new_tab, "new_tab", core::tr("New Tab"));
     if (!closed_tabs_.empty()) {
-        command(Command::reopen_tab, "reopen_tab", "Reopen Closed Tab");
+        command(Command::reopen_tab, "reopen_tab", core::tr("Reopen Closed Tab"));
     }
     if (panes_.size() > 1) {
-        command(Command::close_tab, "close_tab", "Close Tab");
-        command(Command::next_tab, "next_tab", "Next Tab");
-        command(Command::previous_tab, "previous_tab", "Previous Tab");
+        command(Command::close_tab, "close_tab", core::tr("Close Tab"));
+        command(Command::next_tab, "next_tab", core::tr("Next Tab"));
+        command(Command::previous_tab, "previous_tab", core::tr("Previous Tab"));
         const std::vector<std::string> titles = tab_titles();
         for (std::size_t i = 0; i < panes_.size(); ++i) {
             if (i == active_) {
                 continue;
             }
             add(
-                std::format("tab:{}", i), std::format("Tab {}: {}", i + 1, titles[i]),
+                std::format("tab:{}", i), core::trf("Tab {}: {}", i + 1, titles[i]),
                 i < 9 ? std::format("Alt+{}", i + 1) : std::string{}, [this, i] { select_tab(i); },
                 false);
         }
@@ -260,11 +268,14 @@ std::vector<PaletteItem> Browser::palette_items() {
     // Places, as the sidebar lists them.
     for (const fs::Place& place : places_) {
         const std::string where = place.path.empty() ? place.disk.volume : place.path.string();
-        add("go:" + where, "Go to " + place.label, "", [this, place] { open_place(place); });
+        add("go:" + where, core::trf("Go to {}", place_label(place)), "",
+            [this, place] { open_place(place); });
         if (place.section == fs::Place::Section::devices && place.disk.mounted &&
             !place.disk.volume.empty()) {
             add("eject:" + place.disk.volume,
-                (place.disk.ejectable ? "Eject " : "Unmount ") + place.label, "", [this, place] {
+                place.disk.ejectable ? core::trf("Eject {}", place_label(place))
+                                     : core::trf("Unmount {}", place_label(place)),
+                "", [this, place] {
                     if (place.disk.ejectable) {
                         eject_place(place);
                     } else {
@@ -278,29 +289,30 @@ std::vector<PaletteItem> Browser::palette_items() {
     const auto hidden_label = [this](const std::string& name) {
         const auto found = std::ranges::find_if(
             places_, [&name](const fs::Place& place) { return sidebar_name(place) == name; });
-        return found != places_.end() ? found->label : name;
+        return found != places_.end() ? place_label(*found) : name;
     };
     for (const std::string& name :
          pick_ ? std::vector<std::string>{} : sidebar_menu_.places_hidden) {
-        add("show_in_sidebar:" + name, "Show in Sidebar: " + hidden_label(name), "",
+        add("show_in_sidebar:" + name, core::trf("Show in Sidebar: {}", hidden_label(name)), "",
             [this, name] { show_in_sidebar(name); });
     }
     for (const std::string& name :
          pick_ ? std::vector<std::string>{} : sidebar_menu_.devices_hidden) {
-        add("show_in_sidebar:" + name, "Show in Sidebar: " + hidden_label(name), "",
+        add("show_in_sidebar:" + name, core::trf("Show in Sidebar: {}", hidden_label(name)), "",
             [this, name] { show_in_sidebar(name); });
     }
     if (!pick_ && (!sidebar_menu_.places_order.empty() || !sidebar_menu_.devices_order.empty())) {
-        add("reset_sidebar_order", "Reset Sidebar Order", "", [this] { reset_sidebar_order(); });
+        add("reset_sidebar_order", core::tr("Reset Sidebar Order"), "",
+            [this] { reset_sidebar_order(); });
     }
 
     // Nordend.
     if (folder && !in_trash) {
-        command(Command::find_files, "find_files", "Find Files…");
+        command(Command::find_files, "find_files", core::tr("Find Files…"));
     }
-    command(Command::show_shortcuts, "show_shortcuts", "Keyboard Shortcuts");
+    command(Command::show_shortcuts, "show_shortcuts", core::tr("Keyboard Shortcuts"));
     if (quit_) {
-        add("command:quit", "Quit", "Ctrl+Q", [this] { quit_(); });
+        add("command:quit", core::tr("Quit"), "Ctrl+Q", [this] { quit_(); });
     }
     return items;
 }
@@ -339,21 +351,22 @@ void Browser::open_with_palette() {
                  std::vector<PaletteItem> items;
                  items.reserve(apps.size());
                  for (const AppChoice& app : apps) {
-                     items.push_back({.id = "open_with:" + app.id,
-                                      .label = app.is_default ? app.name + " (default)" : app.name,
-                                      .keys = {},
-                                      .remember = false,
-                                      .action = [this, directory, files,
-                                                 id = app.id] { open_with_(directory, files, id); },
-                                      .path = false,
-                                      .quick_look = {},
-                                      .open = {}});
+                     items.push_back(
+                         {.id = "open_with:" + app.id,
+                          .label = app.is_default ? core::trf("{} (default)", app.name) : app.name,
+                          .keys = {},
+                          .remember = false,
+                          .action = [this, directory, files,
+                                     id = app.id] { open_with_(directory, files, id); },
+                          .path = false,
+                          .quick_look = {},
+                          .open = {}});
                  }
                  if (items.empty()) {
-                     show_message("No applications open it", false);
+                     show_message(core::tr("No applications open it"), false);
                      return;
                  }
-                 palette_.open(std::move(items), {}, "Open with…");
+                 palette_.open(std::move(items), {}, core::tr("Open with…"));
              });
 }
 
@@ -363,11 +376,11 @@ void Browser::open_finder() {
         return;
     }
     if (folder->is_trash()) {
-        show_message("Files are not looked for in the trash", false);
+        show_message(core::tr("Files are not looked for in the trash"), false);
         return;
     }
     if (folder->is_archive()) {
-        show_message("Files are not looked for inside an archive", false);
+        show_message(core::tr("Files are not looked for inside an archive"), false);
         return;
     }
     menu_.close();
@@ -380,7 +393,7 @@ void Browser::open_finder() {
     if (name.empty()) {
         name = root.string();  // "/"
     }
-    palette_.open_external(std::format("Find in {}", name), [this](const std::string& query) {
+    palette_.open_external(core::trf("Find in {}", name), [this](const std::string& query) {
         if (finder_) {
             finder_->set_query(query);
         }
@@ -395,7 +408,7 @@ void Browser::open_pattern() {
         return;
     }
     if (pick_ && pick_->save) {
-        show_message("Nothing is selected by name while saving", false);
+        show_message(core::tr("Nothing is selected by name while saving"), false);
         return;
     }
     quick_look_.close();  // the cursor may move: Quick Look would no longer show it
@@ -403,7 +416,7 @@ void Browser::open_pattern() {
     shortcuts_.close();
     palette_.close();
     palette_use_ = PaletteUse::pattern;
-    palette_.open_external("Select by name: *.ORF, IMG_00??.*",
+    palette_.open_external(core::tr("Select by name: *.ORF, IMG_00??.*"),
                            [this](const std::string& typed) { refresh_pattern(typed); });
     refresh_pattern({});
 }
@@ -415,13 +428,13 @@ void Browser::refresh_pattern(const std::string& typed) {
     }
     const std::string glob = name_glob(typed);
     if (glob.empty()) {
-        palette_.set_results({}, "* any text, ? one character, [abc] one of them");
+        palette_.set_results({}, core::tr("* any text, ? one character, [abc] one of them"));
         return;
     }
     const std::vector<std::size_t> rows = folder->matching(glob);
     const std::size_t shown = folder->entries().size();
     if (rows.empty()) {
-        palette_.set_results({}, std::format("None of {} match", shown));
+        palette_.set_results({}, core::trf("None of {} match", shown));
         return;
     }
     std::vector<PaletteItem> items;
@@ -436,14 +449,14 @@ void Browser::refresh_pattern(const std::string& typed) {
                          .open = {}});
     };
     const std::size_t count = rows.size();
-    row("pattern:select", std::format("Select {} {}", count, count == 1 ? "Item" : "Items"), false);
+    row("pattern:select", core::trnf("Select {} Item", "Select {} Items", count, count), false);
     // Adding differs from selecting only when something else is selected.
     const auto selected_in = std::ranges::count_if(
         rows, [&](std::size_t i) { return folder->is_selected(folder->entries()[i].name); });
     if (folder->selected_count() > static_cast<std::size_t>(selected_in)) {
-        row("pattern:add", std::format("Add {} to the Selection", count), true);
+        row("pattern:add", core::trf("Add {} to the Selection", count), true);
     }
-    palette_.set_results(std::move(items), std::format("{} of {} match", count, shown));
+    palette_.set_results(std::move(items), core::trf("{} of {} match", count, shown));
 }
 
 void Browser::select_pattern(const std::string& glob, bool add) {
@@ -451,7 +464,7 @@ void Browser::select_pattern(const std::string& glob, bool add) {
         // Matched again: the folder may have changed since the last key.
         const std::vector<std::size_t> rows = folder->matching(glob);
         if (rows.empty()) {
-            show_message("Nothing matches any more", false);
+            show_message(core::tr("Nothing matches any more"), false);
             return;
         }
         folder->select_rows(rows, add);
@@ -471,7 +484,7 @@ void Browser::refresh_found() {
         };
         items.push_back({.id = "file:" + found.path,
                          .label = found.path,
-                         .keys = found.directory ? "Folder" : "",
+                         .keys = found.directory ? core::tr("Folder") : "",
                          .remember = false,
                          .action = then(FoundAction::show),
                          .path = true,

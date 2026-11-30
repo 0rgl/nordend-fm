@@ -1,10 +1,11 @@
 #include "nordend/views/conflict_dialog.hpp"
 
 #include <algorithm>
-#include <format>
 #include <string_view>
 #include <utility>
 #include <xkbcommon/xkbcommon-keysyms.h>
+
+#include "nordend/core/i18n.hpp"
 
 namespace nordend::views {
 namespace {
@@ -18,7 +19,10 @@ constexpr float kButtonHeight = 34.0F;
 constexpr float kButtonGap = 8.0F;
 constexpr float kBox = 16.0F;  // the checkbox
 
-constexpr std::array<std::string_view, 3> kLabels{"Skip   S", "Replace   R", "Keep both   ↵"};
+// TRANSLATORS: a button; the letter after the spaces is the key that presses it, keep it
+constexpr std::array<const char*, 3> kLabels{core::translatable("Skip   S"),
+                                             core::translatable("Replace   R"),
+                                             core::translatable("Keep both   ↵")};
 constexpr std::array<float, 3> kWidths{96.0F, 124.0F, 140.0F};
 
 bool contains(const ui::Rect& rect, float x, float y) {
@@ -146,16 +150,16 @@ void ConflictDialog::draw(ui::Renderer& renderer, const ui::Rect& bounds,
     const float left = card.x + kPadding;
     const float room = width - (2.0F * kPadding);
     float y = card.y + kPadding;
-    renderer.draw_text(std::format("“{}” is already in {}", conflict_.name, destination_), left, y,
+    renderer.draw_text(core::trf("“{}” is already in {}", conflict_.name, destination_), left, y,
                        kTitleSize, palette.on_surface, room, ui::Ellipsis::middle);
     y += 30.0F;
-    std::string_view note = "Replace keeps the new one; the old one goes once it is complete.";
+    const char* note = core::tr("Replace keeps the new one; the old one goes once it is complete.");
     if (!can_replace()) {
         note = conflict_.directory == conflict_.target_directory
-                   ? "A folder is not replaced: keep both or skip."
-                   : "A file and a folder cannot replace each other.";
+                   ? core::tr("A folder is not replaced: keep both or skip.")
+                   : core::tr("A file and a folder cannot replace each other.");
     } else if (conflict_.directory) {
-        note = "Merge joins the folders; a file with the same name is asked about.";
+        note = core::tr("Merge joins the folders; a file with the same name is asked about.");
     }
     renderer.draw_text(note, left, y, kTextSize, palette.on_surface_variant, room);
     y += 30.0F;
@@ -170,11 +174,12 @@ void ConflictDialog::draw(ui::Renderer& renderer, const ui::Rect& bounds,
     if (for_the_rest_) {
         renderer.fill_rect({left + 4.0F, y + 5.0F, kBox - 8.0F, kBox - 8.0F}, palette.on_primary);
     }
-    const float label = renderer.draw_text("Do the same for the rest", left + kBox + 10.0F, y,
-                                           kTextSize, palette.on_surface, room - kBox - 10.0F);
+    const float label =
+        renderer.draw_text(core::tr("Do the same for the rest"), left + kBox + 10.0F, y, kTextSize,
+                           palette.on_surface, room - kBox - 10.0F);
     renderer.draw_text("A", left + kBox + 10.0F + label + 10.0F, y, kTextSize, palette.primary);
     checkbox_.width = kBox + 10.0F + label;  // the label is clickable too
-    constexpr std::string_view stop = "Escape stops";
+    const std::string_view stop = core::tr("Escape stops");
     const float stop_width =
         renderer.fonts().layout(stop, kTextSize, renderer.scale()).width / renderer.scale();
     renderer.draw_text(stop, card.right() - kPadding - stop_width, y, kTextSize,
@@ -201,9 +206,9 @@ void ConflictDialog::draw(ui::Renderer& renderer, const ui::Rect& bounds,
             text = palette.outline;
         }
         const bool merges = i == kReplace && conflict_.directory && can_replace();
-        renderer.draw_text(merges ? "Merge   R" : kLabels.at(i), button.x + 14.0F,
-                           button.y + ((kButtonHeight - kTextSize) / 2.0F) - 2.0F, kTextSize, text,
-                           button.width - 20.0F);
+        renderer.draw_text(core::tr(merges ? core::translatable("Merge   R") : kLabels.at(i)),
+                           button.x + 14.0F, button.y + ((kButtonHeight - kTextSize) / 2.0F) - 2.0F,
+                           kTextSize, text, button.width - 20.0F);
     }
     renderer.pop_clip();
 }

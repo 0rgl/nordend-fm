@@ -4,6 +4,7 @@
 #include <cmath>
 #include <xkbcommon/xkbcommon-keysyms.h>
 
+#include "nordend/core/i18n.hpp"
 #include "nordend/views/fuzzy.hpp"
 
 namespace nordend::views {
@@ -582,7 +583,7 @@ void CommandPalette::draw(ui::Renderer& renderer, const ui::Rect& bounds,
     if (shown_.empty()) {
         // Finding files: nothing yet while the folder is being listed.
         if (!external() || !field_.text().empty()) {
-            renderer.draw_text("No matches", list_.x + kTextInset,
+            renderer.draw_text(core::tr("No matches"), list_.x + kTextInset,
                                list_.y + ((kRowHeight - kTextSize) / 2.0F) - 2.0F, kTextSize,
                                palette.outline);
         }

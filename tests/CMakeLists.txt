@@ -28,6 +28,7 @@ add_executable(nordend-tests
     folder_tree_test.cpp
     gtk_colors_test.cpp
     header_test.cpp
+    i18n_test.cpp
     keyboard_layout_test.cpp
     format_test.cpp
     icon_test.cpp
@@ -132,6 +133,22 @@ target_include_directories(nordend-sandbox-probe PRIVATE ${PROJECT_SOURCE_DIR}/s
 target_link_libraries(nordend-sandbox-probe PRIVATE nordend::warnings)
 add_dependencies(nordend-tests nordend nordend-preview nordend-fake-preview nordend-sandbox-probe
                  nordend-snapshot nordend-decode)
+# i18n_test's catalog, compiled without --check: one of its translations is broken on purpose.
+# Without msgfmt (NORDEND_TRANSLATIONS=OFF on a system without gettext) its test skips.
+find_program(NORDEND_MSGFMT msgfmt)
+set(NORDEND_TEST_LOCALE "${CMAKE_CURRENT_BINARY_DIR}/locale")
+if(NORDEND_MSGFMT)
+    add_custom_command(OUTPUT "${NORDEND_TEST_LOCALE}/xx/LC_MESSAGES/nordend.mo"
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "${NORDEND_TEST_LOCALE}/xx/LC_MESSAGES"
+        COMMAND "${NORDEND_MSGFMT}" -o "${NORDEND_TEST_LOCALE}/xx/LC_MESSAGES/nordend.mo"
+                "${CMAKE_CURRENT_SOURCE_DIR}/data/i18n/xx.po"
+        DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/data/i18n/xx.po" VERBATIM)
+    add_custom_target(nordend-test-catalog
+        DEPENDS "${NORDEND_TEST_LOCALE}/xx/LC_MESSAGES/nordend.mo")
+    add_dependencies(nordend-tests nordend-test-catalog)
+else()
+    message(STATUS "msgfmt not found: the translation catalog test is skipped")
+endif()
 # The MIME database the tests read: shared-mime-info as pkg-config finds it at build time, not
 # whatever $XDG_DATA_DIRS says when they run (NixOS keeps it outside /usr/share, Flatpak adds
 # its own). tests/main.cpp points $XDG_DATA_DIRS at it.
@@ -154,7 +171,8 @@ target_compile_definitions(nordend-tests
             NORDEND_FAKE_HELPER="$<TARGET_FILE:nordend-fake-preview>"
             NORDEND_SANDBOX_PROBE="$<TARGET_FILE:nordend-sandbox-probe>"
             NORDEND_SNAPSHOT_TOOL="$<TARGET_FILE:nordend-snapshot>"
-            NORDEND_DECODE_TOOL="$<TARGET_FILE:nordend-decode>")
+            NORDEND_DECODE_TOOL="$<TARGET_FILE:nordend-decode>"
+            NORDEND_TEST_LOCALE="${NORDEND_TEST_LOCALE}")
 if(NORDEND_SANITIZER)
     target_sources(nordend-tests PRIVATE ${PROJECT_SOURCE_DIR}/src/core/src/lsan_suppressions.cpp)
 endif()

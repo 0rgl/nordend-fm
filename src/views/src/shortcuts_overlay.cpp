@@ -2,13 +2,16 @@
 
 #include <algorithm>
 #include <array>
-#include <cctype>
+#include <clocale>
+#include <cstddef>
+#include <cwctype>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 #include <xkbcommon/xkbcommon-keysyms.h>
 
+#include "nordend/core/i18n.hpp"
 #include "nordend/views/shortcuts.hpp"
 
 namespace nordend::views {
@@ -44,12 +47,51 @@ constexpr Layout kThreeColumns{{
     {"Files", "Tabs", "", "", ""},
 }};
 
-std::string upper(std::string_view text) {
-    std::string out{text};
-    std::ranges::transform(out, out.begin(),
-                           [](char c) { return static_cast<char>(std::toupper(c)); });
+}  // namespace
+
+std::string upper_case(std::string_view text) {
+    static const locale_t kUtf8 = newlocale(LC_CTYPE_MASK, "C.UTF-8", nullptr);
+    std::string out;
+    out.reserve(text.size());
+    for (std::size_t at = 0; at < text.size();) {
+        const auto lead = static_cast<unsigned char>(text.at(at));
+        std::size_t length = 1;
+        if (lead >= 0xF0U) {
+            length = 4;
+        } else if (lead >= 0xE0U) {
+            length = 3;
+        } else if (lead >= 0xC0U) {
+            length = 2;
+        }
+        length = std::min(length, text.size() - at);
+        char32_t code = length == 1 ? lead : lead & (0x7FU >> length);
+        for (std::size_t i = 1; i < length; ++i) {
+            code = (code << 6U) | (static_cast<unsigned char>(text.at(at + i)) & 0x3FU);
+        }
+        at += length;
+        const auto wide = static_cast<wint_t>(code);
+        const auto capital =
+            static_cast<char32_t>(kUtf8 != nullptr ? towupper_l(wide, kUtf8) : towupper(wide));
+        if (capital < 0x80U) {
+            out += static_cast<char>(capital);
+        } else if (capital < 0x800U) {
+            out += static_cast<char>(0xC0U | (capital >> 6U));
+            out += static_cast<char>(0x80U | (capital & 0x3FU));
+        } else if (capital < 0x10000U) {
+            out += static_cast<char>(0xE0U | (capital >> 12U));
+            out += static_cast<char>(0x80U | ((capital >> 6U) & 0x3FU));
+            out += static_cast<char>(0x80U | (capital & 0x3FU));
+        } else {
+            out += static_cast<char>(0xF0U | (capital >> 18U));
+            out += static_cast<char>(0x80U | ((capital >> 12U) & 0x3FU));
+            out += static_cast<char>(0x80U | ((capital >> 6U) & 0x3FU));
+            out += static_cast<char>(0x80U | (capital & 0x3FU));
+        }
+    }
     return out;
 }
+
+namespace {
 
 // The height of a column of groups.
 float column_height(const Column& groups) {
@@ -211,8 +253,8 @@ void ShortcutsOverlay::draw(ui::Renderer& renderer, const ui::Rect& bounds,
                              .border_width = 1.0F,
                              .border = palette.outline_variant});
     renderer.push_clip(card);
-    renderer.draw_text("Keyboard shortcuts", card.x + kPadding, card.y + kPadding, kTitleSize,
-                       palette.on_surface);
+    renderer.draw_text(core::tr("Keyboard shortcuts"), card.x + kPadding, card.y + kPadding,
+                       kTitleSize, palette.on_surface);
     // The groups scroll under the title when the card cannot hold them all.
     const float list_top = card.y + kPadding + kHeadHeight;
     list_ = {card.x, list_top, width, std::max(0.0F, card.bottom() - kPadding - list_top)};
@@ -238,7 +280,7 @@ void ShortcutsOverlay::draw(ui::Renderer& renderer, const ui::Rect& bounds,
             first = false;
             renderer.fill_rect({left, y, column_width, 1.0F / renderer.scale()},
                                palette.outline_variant);
-            renderer.draw_text(upper(group), left, y + 10.0F, kGroupSize,
+            renderer.draw_text(upper_case(core::tr(group.data())), left, y + 10.0F, kGroupSize,
                                palette.on_surface_variant);
             y += kGroupHeight;
             for (const Shortcut& shortcut : shortcuts()) {
@@ -247,8 +289,8 @@ void ShortcutsOverlay::draw(ui::Renderer& renderer, const ui::Rect& bounds,
                 }
                 renderer.draw_text(shortcut.keys, left, y, kTextSize, palette.primary,
                                    keys_width - 8.0F);
-                renderer.draw_text(shortcut.action, left + keys_width, y, kTextSize,
-                                   palette.on_surface, column_width - keys_width);
+                renderer.draw_text(core::tr(shortcut.action.data()), left + keys_width, y,
+                                   kTextSize, palette.on_surface, column_width - keys_width);
                 y += kRowHeight;
             }
         }

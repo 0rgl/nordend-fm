@@ -29,6 +29,7 @@
 #include <vector>
 
 #include "nordend/archive/archive.hpp"
+#include "nordend/core/i18n.hpp"
 #include "nordend/formats/archive/archive.hpp"
 #include "nordend/formats/formats.hpp"
 #include "nordend/formats/text/read.hpp"
@@ -181,7 +182,7 @@ void answer_archive_list(int socket, int file, const nordend::archive::Limits& l
     std::vector<std::byte> payload = protocol::encode_archive_payload(listing.entries);
     if (payload.size() > protocol::kMaxArchivePayload) {
         listing.failure = nordend::archive::Failure::too_large;
-        listing.detail = "its list is too large";
+        listing.detail = nordend::core::translatable("its list is too large");
         listing.entries.clear();
         payload.clear();
     }
@@ -193,7 +194,7 @@ void answer_archive_list(int socket, int file, const nordend::archive::Limits& l
         entries = sealed_memfd("nordend-archive", payload);
         if (entries < 0) {
             response.failure = static_cast<std::uint8_t>(nordend::archive::Failure::unreadable);
-            listing.detail = "out of memory";
+            listing.detail = nordend::core::translatable("out of memory");
         } else {
             response.entries = static_cast<std::uint32_t>(listing.entries.size());
             response.payload_bytes = static_cast<std::uint32_t>(payload.size());
@@ -228,7 +229,7 @@ void answer_archive_read(int socket, int file, int out, const protocol::ArchiveR
         read = sequence().read(file, format, *entry, out, ask.max_bytes);
     } else {
         read.failure = nordend::archive::Failure::unreadable;
-        read.detail = "not an entry";
+        read.detail = nordend::core::translatable("not an entry");
     }
     protocol::ArchiveReadResponse response;
     response.failure = static_cast<std::uint8_t>(read.failure);

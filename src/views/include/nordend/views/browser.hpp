@@ -14,6 +14,7 @@
 
 #include "nordend/core/config.hpp"
 #include "nordend/core/event_loop.hpp"
+#include "nordend/core/i18n.hpp"
 #include "nordend/core/worker_pool.hpp"
 #include "nordend/fs/directory_model.hpp"
 #include "nordend/fs/directory_watcher.hpp"
@@ -552,7 +553,8 @@ public:
     [[nodiscard]] bool opens_as_folder(const fs::Entry& file) const;
 
     // Said when something would change an archive's insides.
-    static constexpr std::string_view kArchiveReadOnly = "Nothing inside an archive can be changed";
+    static constexpr const char* kArchiveReadOnly =
+        core::translatable("Nothing inside an archive can be changed");
 
     // "Extract Here" on an archive: its entries into the archive's folder, inside a new folder
     // named after it unless the archive holds one item only.

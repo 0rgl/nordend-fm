@@ -33,7 +33,7 @@ file(CONFIGURE OUTPUT "${warm_up_source}" CONTENT "${warm_up_text}")
 
 add_executable(nordend-preview src/helper_main.cpp src/protocol.cpp src/sandbox.cpp
                                "${warm_up_source}")
-target_include_directories(nordend-preview PRIVATE src)
+target_include_directories(nordend-preview PRIVATE src ${PROJECT_SOURCE_DIR}/src/core/include)
 # Generated, not ours to lint.
 set_source_files_properties("${warm_up_source}" PROPERTIES SKIP_LINTING ON)
 target_link_libraries(nordend-preview

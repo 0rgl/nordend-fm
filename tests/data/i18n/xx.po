@@ -1,0 +1,28 @@
+# The catalog of i18n_test.cpp: Polish plural forms, a reordered and a broken translation.
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Plural-Forms: nplurals=3; plural=(n==1 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\n"
+
+msgid "Paste"
+msgstr "Wklej"
+
+msgctxt "verb"
+msgid "Open"
+msgstr "Otwórz"
+
+msgid "Copied {} lines"
+msgstr "Skopiowano wiersze: {}"
+
+msgid "{} item"
+msgid_plural "{} items"
+msgstr[0] "{} element"
+msgstr[1] "{} elementy"
+msgstr[2] "{} elementów"
+
+msgid "Moved {} to {}"
+msgstr "Przeniesiono do {1}: {0}"
+
+# Broken on purpose: two placeholders where the English text has one.
+msgid "Copied {}"
+msgstr "Skopiowano {} {}"

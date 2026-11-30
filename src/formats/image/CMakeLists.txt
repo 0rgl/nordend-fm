@@ -30,3 +30,4 @@ target_include_directories(nordend_formats_image PUBLIC include)
 target_link_libraries(nordend_formats_image
     PUBLIC nordend::picture
     PRIVATE PkgConfig::WEBP PkgConfig::JXL PkgConfig::ZLIB nordend::warnings)
+target_include_directories(nordend_formats_image PRIVATE ${PROJECT_SOURCE_DIR}/src/core/include)

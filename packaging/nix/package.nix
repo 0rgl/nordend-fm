@@ -4,6 +4,7 @@
   lib,
   stdenv,
   cmake,
+  gettext,
   ninja,
   pkg-config,
   makeWrapper,
@@ -36,6 +37,7 @@ stdenv.mkDerivation {
 
   nativeBuildInputs = [
     cmake
+    gettext
     ninja
     pkg-config
     wayland-scanner

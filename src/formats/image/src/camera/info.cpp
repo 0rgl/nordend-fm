@@ -16,6 +16,7 @@
 
 #include "../jpeg_segments.hpp"
 #include "../tiff/container.hpp"
+#include "nordend/core/i18n.hpp"
 #include "previews.hpp"
 
 namespace nordend::formats::image::camera {
@@ -221,52 +222,53 @@ struct Label {
     std::string_view text;
 };
 
-constexpr std::array<Label, 9> kProgramLabels{{{0, "Not defined"},
-                                               {1, "Manual"},
-                                               {2, "Auto"},
-                                               {3, "Aperture priority"},
-                                               {4, "Shutter priority"},
-                                               {5, "Creative program"},
-                                               {6, "Action program"},
-                                               {7, "Portrait mode"},
-                                               {8, "Landscape mode"}}};
-constexpr std::array<Label, 8> kMeteringLabels{{{0, "Unknown"},
-                                                {1, "Average"},
-                                                {2, "Center weighted average"},
-                                                {3, "Spot"},
-                                                {4, "Multi-spot"},
-                                                {5, "Multi-segment"},
-                                                {6, "Partial"},
-                                                {255, "Other"}}};
+constexpr std::array<Label, 9> kProgramLabels{{{0, core::translatable("Not defined")},
+                                               {1, core::translatable("Manual")},
+                                               {2, core::translatable("Auto")},
+                                               {3, core::translatable("Aperture priority")},
+                                               {4, core::translatable("Shutter priority")},
+                                               {5, core::translatable("Creative program")},
+                                               {6, core::translatable("Action program")},
+                                               {7, core::translatable("Portrait mode")},
+                                               {8, core::translatable("Landscape mode")}}};
+constexpr std::array<Label, 8> kMeteringLabels{{{0, core::translatable("Unknown")},
+                                                {1, core::translatable("Average")},
+                                                {2, core::translatable("Center weighted average")},
+                                                {3, core::translatable("Spot")},
+                                                {4, core::translatable("Multi-spot")},
+                                                {5, core::translatable("Multi-segment")},
+                                                {6, core::translatable("Partial")},
+                                                {255, core::translatable("Other")}}};
 constexpr std::array<Label, 26> kFlashLabels{{
-    {0x00, "No flash"},
-    {0x01, "Fired"},
-    {0x05, "Fired, return light not detected"},
-    {0x07, "Fired, return light detected"},
-    {0x08, "Yes, did not fire"},
-    {0x09, "Yes, compulsory"},
-    {0x0d, "Yes, compulsory, return light not detected"},
-    {0x0f, "Yes, compulsory, return light detected"},
-    {0x10, "No, compulsory"},
-    {0x14, "No, did not fire, return light not detected"},
-    {0x18, "No, auto"},
-    {0x19, "Yes, auto"},
-    {0x1d, "Yes, auto, return light not detected"},
-    {0x1f, "Yes, auto, return light detected"},
-    {0x20, "No flash function"},
-    {0x41, "Yes, red-eye reduction"},
-    {0x45, "Yes, red-eye reduction, return light not detected"},
-    {0x47, "Yes, red-eye reduction, return light detected"},
-    {0x49, "Yes, compulsory, red-eye reduction"},
-    {0x4d, "Yes, compulsory, red-eye reduction, return light not detected"},
-    {0x4f, "Yes, compulsory, red-eye reduction, return light detected"},
-    {0x50, "No, red-eye reduction"},
-    {0x58, "No, auto, red-eye reduction"},
-    {0x59, "Yes, auto, red-eye reduction"},
-    {0x5d, "Yes, auto, red-eye reduction, return light not detected"},
-    {0x5f, "Yes, auto, red-eye reduction, return light detected"},
+    {0x00, core::translatable("No flash")},
+    {0x01, core::translatable("Fired")},
+    {0x05, core::translatable("Fired, return light not detected")},
+    {0x07, core::translatable("Fired, return light detected")},
+    {0x08, core::translatable("Yes, did not fire")},
+    {0x09, core::translatable("Yes, compulsory")},
+    {0x0d, core::translatable("Yes, compulsory, return light not detected")},
+    {0x0f, core::translatable("Yes, compulsory, return light detected")},
+    {0x10, core::translatable("No, compulsory")},
+    {0x14, core::translatable("No, did not fire, return light not detected")},
+    {0x18, core::translatable("No, auto")},
+    {0x19, core::translatable("Yes, auto")},
+    {0x1d, core::translatable("Yes, auto, return light not detected")},
+    {0x1f, core::translatable("Yes, auto, return light detected")},
+    {0x20, core::translatable("No flash function")},
+    {0x41, core::translatable("Yes, red-eye reduction")},
+    {0x45, core::translatable("Yes, red-eye reduction, return light not detected")},
+    {0x47, core::translatable("Yes, red-eye reduction, return light detected")},
+    {0x49, core::translatable("Yes, compulsory, red-eye reduction")},
+    {0x4d, core::translatable("Yes, compulsory, red-eye reduction, return light not detected")},
+    {0x4f, core::translatable("Yes, compulsory, red-eye reduction, return light detected")},
+    {0x50, core::translatable("No, red-eye reduction")},
+    {0x58, core::translatable("No, auto, red-eye reduction")},
+    {0x59, core::translatable("Yes, auto, red-eye reduction")},
+    {0x5d, core::translatable("Yes, auto, red-eye reduction, return light not detected")},
+    {0x5f, core::translatable("Yes, auto, red-eye reduction, return light detected")},
 }};
-constexpr std::array<Label, 2> kWhiteBalanceLabels{{{0, "Auto"}, {1, "Manual"}}};
+constexpr std::array<Label, 2> kWhiteBalanceLabels{
+    {{0, core::translatable("Auto")}, {1, core::translatable("Manual")}}};
 
 // A value's label, "(n)" for one not in the table.
 std::string label(std::span<const Label> labels, std::optional<std::int64_t> value) {

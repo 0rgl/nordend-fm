@@ -8,6 +8,8 @@
 #include <sys/stat.h>
 #include <utility>
 
+#include "nordend/core/i18n.hpp"
+
 namespace nordend::fs {
 
 namespace {
@@ -269,7 +271,7 @@ std::shared_ptr<const ArchiveTree> archive_tree(const std::filesystem::path& arc
         return std::make_shared<const ArchiveTree>(
             archive::Listing{.format = archive::Format::unknown,
                              .failure = archive::Failure::unreadable,
-                             .detail = "it could not be read",
+                             .detail = core::tr("it could not be read"),
                              .entries = {}},
             "", mime);
     }

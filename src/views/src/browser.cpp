@@ -17,6 +17,7 @@
 #include "draw_helpers.hpp"
 #include "nordend/archive/archive.hpp"
 #include "nordend/core/file.hpp"
+#include "nordend/core/i18n.hpp"
 #include "nordend/core/memory.hpp"
 #include "nordend/engines/engines.hpp"
 #include "nordend/fs/archive_folder.hpp"
@@ -50,26 +51,46 @@ std::vector<std::pair<std::filesystem::path, std::vector<std::string>>> by_folde
     return folders;
 }
 
-// What a transfer does, in its words: "extract", "move" or "copy"; "Extracting"...; "Extracted"...
-std::string_view doing(bool extract, bool move) {
+// What a transfer says before its first byte: "Getting ready to extract…", "move" or "copy".
+std::string getting_ready(bool extract, bool move) {
     if (extract) {
-        return "extract";
+        return core::tr("Getting ready to extract…");
     }
-    return move ? "move" : "copy";
+    return move ? core::tr("Getting ready to move…") : core::tr("Getting ready to copy…");
 }
 
-std::string_view doing_now(bool extract, bool move) {
+// "Getting ready to copy 3 items…".
+std::string getting_ready_for(bool extract, bool move, std::size_t items) {
     if (extract) {
-        return "Extracting";
+        return core::trnf("Getting ready to extract {} item…", "Getting ready to extract {} items…",
+                          items, items);
     }
-    return move ? "Moving" : "Copying";
+    return move ? core::trnf("Getting ready to move {} item…", "Getting ready to move {} items…",
+                             items, items)
+                : core::trnf("Getting ready to copy {} item…", "Getting ready to copy {} items…",
+                             items, items);
 }
 
-std::string_view done_word(bool extract, bool move) {
+// "Copying 3 files · 1.2 MB of 4 MB".
+std::string transfer_running(bool extract, bool move, std::size_t files, const std::string& done,
+                             const std::string& total) {
     if (extract) {
-        return "Extracted";
+        return core::trnf("Extracting {} file · {} of {}", "Extracting {} files · {} of {}", files,
+                          files, done, total);
     }
-    return move ? "Moved" : "Copied";
+    return move ? core::trnf("Moving {} file · {} of {}", "Moving {} files · {} of {}", files,
+                             files, done, total)
+                : core::trnf("Copying {} file · {} of {}", "Copying {} files · {} of {}", files,
+                             files, done, total);
+}
+
+// "Copied 3 files".
+std::string transferred(bool extract, bool move, std::size_t files) {
+    if (extract) {
+        return core::trnf("Extracted {} file", "Extracted {} files", files, files);
+    }
+    return move ? core::trnf("Moved {} file", "Moved {} files", files, files)
+                : core::trnf("Copied {} file", "Copied {} files", files, files);
 }
 
 // Back and forward before the path, in Nordend's own header or in the path row (ROADMAP 3⅞).
@@ -304,7 +325,7 @@ void Browser::open_tab_behind(const std::filesystem::path& directory) {
     pane().mode = mode_for(pane(), directory);  // set_mode() would replay the pointer here
     open(directory);
     active_ = from;
-    show_message(std::format("Opened “{}” in a new tab", directory.filename().string()), false);
+    show_message(core::trf("Opened “{}” in a new tab", directory.filename().string()), false);
     redraw_();
 }
 
@@ -316,7 +337,9 @@ void Browser::open_tabs(const std::vector<std::filesystem::path>& folders) {
     }
     active_ = from;
     if (folders.size() > 1) {
-        show_message(std::format("Opened {} folders in new tabs", folders.size()), false);
+        show_message(core::trnf("Opened {} folders in new tabs", "Opened {} folders in new tabs",
+                                folders.size(), folders.size()),
+                     false);
     }
 }
 
@@ -360,7 +383,7 @@ void Browser::remember_closed(std::size_t index) {
 
 void Browser::reopen_tab() {
     if (closed_tabs_.empty()) {
-        show_message("No closed tab to reopen", false);
+        show_message(core::tr("No closed tab to reopen"), false);
         return;
     }
     ClosedTab closed = std::move(closed_tabs_.back());
@@ -368,7 +391,7 @@ void Browser::reopen_tab() {
     if (!closed.off_disk && !folder_there(closed.tab.folder)) {
         const std::string name = closed.tab.folder.filename().string();
         show_message(
-            std::format("{} no longer exists", name.empty() ? closed.tab.folder.string() : name),
+            core::trf("{} no longer exists", name.empty() ? closed.tab.folder.string() : name),
             true);
         return;
     }
@@ -421,9 +444,9 @@ std::vector<std::string> Browser::tab_titles() const {
         if (!folder) {
             titles.emplace_back();
         } else if (folder->is_trash()) {
-            titles.emplace_back("Trash");
+            titles.emplace_back(core::tr("Trash"));
         } else if (folder->path() == home) {
-            titles.emplace_back("Home");
+            titles.emplace_back(core::tr("Home"));
         } else if (!folder->path().has_relative_path()) {
             titles.push_back(folder->path().string());  // the root
         } else {
@@ -518,15 +541,27 @@ void Browser::take_selection(bool cut) {
         }
         system_.offer(std::move(formats));
     }
-    const std::string items =
-        count == 1 ? std::format("“{}”", clipboard_.names.front()) : std::format("{} items", count);
-    if (archive) {
-        show_message(std::format("Ctrl+V extracts {} where you want them", items), false);
-        return;
+    std::string message;
+    if (count == 1) {
+        const std::string& name = clipboard_.names.front();
+        if (archive) {
+            message = core::trf("Ctrl+V extracts “{}” where you want them", name);
+        } else if (cut) {
+            message = core::trf("Ctrl+V moves “{}” where you want them", name);
+        } else {
+            message = core::trf("Ctrl+V copies “{}” where you want them", name);
+        }
+    } else if (archive) {
+        message = core::trnf("Ctrl+V extracts {} item where you want them",
+                             "Ctrl+V extracts {} items where you want them", count, count);
+    } else if (cut) {
+        message = core::trnf("Ctrl+V moves {} item where you want them",
+                             "Ctrl+V moves {} items where you want them", count, count);
+    } else {
+        message = core::trnf("Ctrl+V copies {} item where you want them",
+                             "Ctrl+V copies {} items where you want them", count, count);
     }
-    show_message(cut ? std::format("Ctrl+V moves {} where you want them", items)
-                     : std::format("Ctrl+V copies {} where you want them", items),
-                 false);
+    show_message(message, false);
 }
 
 void Browser::copy_text(std::string text, std::string message) {
@@ -535,9 +570,10 @@ void Browser::copy_text(std::string text, std::string message) {
     cut_marks_ = {};
     if (message.empty()) {
         const auto lines = static_cast<std::size_t>(std::ranges::count(text, '\n')) + 1;
-        message = lines == 1
-                      ? std::format("Copied {} characters", column_at_byte(text, text.size()))
-                      : std::format("Copied {} lines", lines);
+        const std::size_t characters = column_at_byte(text, text.size());
+        message = lines == 1 ? core::trnf("Copied {} character", "Copied {} characters", characters,
+                                          characters)
+                             : core::trnf("Copied {} line", "Copied {} lines", lines, lines);
     }
     if (system_.offer) {
         system_.offer({{std::string{kText}, text}, {"UTF8_STRING", text}, {"text/plain", text}});
@@ -552,7 +588,7 @@ void Browser::copy_path() {
     }
     // The entries' paths are Ctrl+C's: as text, other programs paste them too.
     std::string path = folder->path().string();
-    std::string message = std::format("Copied {}", path);
+    std::string message = core::trf("Copied {}", path);
     copy_text(std::move(path), std::move(message));
 }
 
@@ -573,25 +609,25 @@ void Browser::paste() {
             const auto read_files = [this, gnome, generation,
                                      destination = folder->path()](bool kde_cut) {
                 ++operations_;
-                system_.read(std::string{gnome ? kGnomeFiles : kUriList},
-                             [this, alive = alive_, gnome, kde_cut, generation,
-                              destination](const std::optional<std::string>& data) {
-                                 if (!*alive) {
-                                     return;
-                                 }
-                                 --operations_;
-                                 std::optional<ClipboardFiles> files;
-                                 if (data) {
-                                     files = gnome ? parse_gnome_copied_files(*data)
-                                                   : parse_uri_list(*data);
-                                 }
-                                 if (!files) {
-                                     show_message("The clipboard could not be read", true);
-                                     return;
-                                 }
-                                 files->cut = files->cut || kde_cut;
-                                 paste_files(destination, *files, generation);
-                             });
+                system_.read(
+                    std::string{gnome ? kGnomeFiles : kUriList},
+                    [this, alive = alive_, gnome, kde_cut, generation,
+                     destination](const std::optional<std::string>& data) {
+                        if (!*alive) {
+                            return;
+                        }
+                        --operations_;
+                        std::optional<ClipboardFiles> files;
+                        if (data) {
+                            files = gnome ? parse_gnome_copied_files(*data) : parse_uri_list(*data);
+                        }
+                        if (!files) {
+                            show_message(core::tr("The clipboard could not be read"), true);
+                            return;
+                        }
+                        files->cut = files->cut || kde_cut;
+                        paste_files(destination, *files, generation);
+                    });
             };
             if (!gnome && has(kKdeCut)) {
                 // KDE says "cut" in a type of its own.
@@ -610,12 +646,12 @@ void Browser::paste() {
             return;
         }
         if (!types.empty()) {
-            show_message("The clipboard holds no files", false);
+            show_message(core::tr("The clipboard holds no files"), false);
             return;
         }
     }
     if (clipboard_.names.empty()) {
-        show_message("Nothing to paste: Ctrl+C or Ctrl+X first", false);
+        show_message(core::tr("Nothing to paste: Ctrl+C or Ctrl+X first"), false);
         return;
     }
     const bool cut = clipboard_.cut;
@@ -635,8 +671,8 @@ void Browser::paste() {
         }
     }
     if (!status_bar_.transfer()) {
-        status_bar_.set_transfer(TransferStatus{
-            .text = std::format("Getting ready to {}…", doing(extract, cut)), .fraction = -1.0F});
+        status_bar_.set_transfer(
+            TransferStatus{.text = getting_ready(extract, cut), .fraction = -1.0F});
     }
     redraw_();
 }
@@ -676,8 +712,8 @@ void Browser::paste_files(const std::filesystem::path& destination, const Clipbo
         return;
     }
     if (files.paths.empty()) {
-        show_message(files.refused > 0 ? "Only files on this computer can be pasted"
-                                       : "The clipboard holds no files",
+        show_message(files.refused > 0 ? core::tr("Only files on this computer can be pasted")
+                                       : core::tr("The clipboard holds no files"),
                      false);
         return;
     }
@@ -702,8 +738,7 @@ void Browser::transfer_paths(const std::filesystem::path& destination,
     }
     if (!status_bar_.transfer()) {
         status_bar_.set_transfer(
-            TransferStatus{.text = std::format("Getting ready to {}…", doing(from_archive, move)),
-                           .fraction = -1.0F});
+            TransferStatus{.text = getting_ready(from_archive, move), .fraction = -1.0F});
     }
     redraw_();
 }
@@ -885,15 +920,17 @@ std::string erase_detail(const fs::ErasePlan& plan, bool emptying) {
     std::vector<std::string> parts;
     const std::size_t items = plan.names.size();
     if (emptying) {
-        parts.push_back(std::format("{} {}", items, items == 1 ? "item" : "items"));
+        parts.push_back(core::trnf("{} item", "{} items", items, items));
     } else if (plan.sidecars == 1) {
-        parts.emplace_back(items == 1 ? "With its darktable sidecar" : "With 1 darktable sidecar");
+        parts.emplace_back(items == 1 ? core::tr("With its darktable sidecar")
+                                      : core::tr("With 1 darktable sidecar"));
     } else if (plan.sidecars > 1) {
-        parts.push_back(std::format("With {} darktable sidecars", plan.sidecars));
+        parts.push_back(core::trf("With {} darktable sidecars", plan.sidecars));
     }
     parts.push_back(format_size(plan.bytes));
     if (plan.entries > plan.items.size()) {
-        parts.push_back(std::format("{} files and folders in all", plan.entries));
+        parts.push_back(core::trnf("{} files and folders in all", "{} files and folders in all",
+                                   plan.entries, plan.entries));
     }
     std::string text;
     for (const std::string& part : parts) {
@@ -913,9 +950,10 @@ void Browser::erase() {
     if (names.empty()) {
         return;
     }
-    std::string title = names.size() == 1
-                            ? std::format("Delete “{}” permanently?", names.front())
-                            : std::format("Delete {} items permanently?", names.size());
+    std::string title =
+        names.size() == 1 ? core::trf("Delete “{}” permanently?", names.front())
+                          : core::trnf("Delete {} items permanently?",
+                                       "Delete {} items permanently?", names.size(), names.size());
     fs::TransferRequest request{.kind = fs::TransferKind::erase,
                                 .source = folder->path(),
                                 .names = {},
@@ -942,7 +980,7 @@ void Browser::empty_trash() {
                .names = {},
                .destination = {},
                .force_copy = false},
-              "Empty the trash?", nullptr);
+              core::tr("Empty the trash?"), nullptr);
 }
 
 void Browser::ask_erase(fs::TransferRequest request, std::string title,
@@ -950,7 +988,8 @@ void Browser::ask_erase(fs::TransferRequest request, std::string title,
     const std::uint64_t id = ++erase_ids_;
     const bool emptying = request.kind == fs::TransferKind::empty_trash;
     erase_ = PendingErase{.id = id, .request = request, .planned = false, .confirmed = false};
-    confirm_.open(std::move(title), "Adding up the size…", emptying ? "Empty" : "Delete",
+    confirm_.open(std::move(title), core::tr("Adding up the size…"),
+                  emptying ? core::tr("Empty") : core::tr("Delete"),
                   [this, id, after = std::move(after)](bool confirmed) {
                       if (!erase_ || erase_->id != id) {
                           return;
@@ -998,9 +1037,9 @@ void Browser::ask_erase(fs::TransferRequest request, std::string title,
                 confirm_.close();
                 erase_.reset();
                 if (emptying) {
-                    show_message("The trash is empty already", false);
+                    show_message(core::tr("The trash is empty already"), false);
                 } else {
-                    show_message(plan.errors.empty() ? std::string{"Nothing to delete"}
+                    show_message(plan.errors.empty() ? std::string{core::tr("Nothing to delete")}
                                                      : plan.errors.front(),
                                  !plan.errors.empty());
                 }
@@ -1026,9 +1065,10 @@ void Browser::submit_erase() {
         FileOperation{.kind = FileOperation::Kind::erase, .items = {}, .modes = {}};  // no way back
     redo_.reset();
     if (!status_bar_.transfer()) {
-        status_bar_.set_transfer(TransferStatus{
-            .text = emptying ? "Getting ready to empty the trash…" : "Getting ready to delete…",
-            .fraction = -1.0F});
+        status_bar_.set_transfer(
+            TransferStatus{.text = emptying ? core::tr("Getting ready to empty the trash…")
+                                            : core::tr("Getting ready to delete…"),
+                           .fraction = -1.0F});
     }
     redraw_();
 }
@@ -1041,20 +1081,20 @@ void Browser::place_menu(const fs::Place& place, float x, float y) {
         std::vector<MenuItem> items;
         MenuItem mount;
         mount.id = "mount";
-        mount.label = "Mount";
+        mount.label = core::tr("Mount");
         mount.enabled = !place.disk.mounted;
         mount.action = [this, place] { mount_place(place, false); };
         items.push_back(std::move(mount));
         MenuItem unmount;
         unmount.id = "unmount";
-        unmount.label = "Unmount";
+        unmount.label = core::tr("Unmount");
         unmount.enabled = place.disk.mounted;
         unmount.action = [this, place] { unmount_place(place); };
         items.push_back(std::move(unmount));
         if (place.disk.ejectable) {
             MenuItem eject;
             eject.id = "eject";
-            eject.label = "Eject";
+            eject.label = core::tr("Eject");
             eject.separator = true;
             eject.action = [this, place] { eject_place(place); };
             items.push_back(std::move(eject));
@@ -1078,14 +1118,14 @@ void Browser::place_menu(const fs::Place& place, float x, float y) {
         std::vector<MenuItem> items;
         MenuItem rename;
         rename.id = "rename_bookmark";
-        rename.label = "Rename…";
+        rename.label = core::tr("Rename…");
         rename.keys = "F2";
         rename.action = [this, path = place.path] { sidebar_.start_rename(path); };
         items.push_back(std::move(rename));
         if (folder_chooser_) {
             MenuItem choose;
             choose.id = "choose_bookmark_folder";
-            choose.label = "Choose Folder…";
+            choose.label = core::tr("Choose Folder…");
             choose.action = [this, path = place.path] {
                 folder_chooser_(path, [this, alive = alive_, path](std::filesystem::path chosen) {
                     if (*alive) {
@@ -1097,7 +1137,7 @@ void Browser::place_menu(const fs::Place& place, float x, float y) {
         }
         MenuItem up;
         up.id = "move_bookmark_up";
-        up.label = "Move Up";
+        up.label = core::tr("Move Up");
         up.keys = "Alt+↑";
         up.enabled = !first;
         up.separator = true;
@@ -1105,14 +1145,14 @@ void Browser::place_menu(const fs::Place& place, float x, float y) {
         items.push_back(std::move(up));
         MenuItem down;
         down.id = "move_bookmark_down";
-        down.label = "Move Down";
+        down.label = core::tr("Move Down");
         down.keys = "Alt+↓";
         down.enabled = !last;
         down.action = [this, path = place.path] { move_bookmark(path, 1); };
         items.push_back(std::move(down));
         MenuItem remove;
         remove.id = "remove_bookmark";
-        remove.label = "Remove from Sidebar";
+        remove.label = core::tr("Remove from Sidebar");
         remove.separator = true;
         remove.action = [this, path = place.path] { remove_from_sidebar(path); };
         items.push_back(std::move(remove));
@@ -1123,7 +1163,7 @@ void Browser::place_menu(const fs::Place& place, float x, float y) {
     if (fs::is_trash(place.path)) {
         MenuItem empty;
         empty.id = "empty_trash";
-        empty.label = "Empty Trash…";
+        empty.label = core::tr("Empty Trash…");
         empty.enabled = trash_full_;
         empty.action = [this] { empty_trash(); };
         items.push_back(std::move(empty));
@@ -1156,9 +1196,9 @@ void Browser::set_sidebar_tree(bool on) {
         const std::string name =
             folder.has_filename() ? folder.filename().string() : folder.string();
         if (error) {
-            show_message(std::format("“{}” could not be read: {}", name, error.message()), true);
+            show_message(core::trf("“{}” could not be read: {}", name, error.message()), true);
         } else {
-            show_message(std::format("“{}” leads back to a folder above it", name), false);
+            show_message(core::trf("“{}” leads back to a folder above it", name), false);
         }
     });
     sidebar_.set_tree(std::move(tree));
@@ -1285,16 +1325,17 @@ void Browser::hide_place(const fs::Place& place) {
                                            : sidebar_menu_.places_hidden;
     if (std::ranges::find(hidden, name) == hidden.end()) {
         if (hidden.size() >= State::kMaxSidebarNames) {
-            show_message(std::format("The menu hides at most {} places in a section",
-                                     State::kMaxSidebarNames),
-                         true);
+            show_message(
+                core::trf("The menu hides at most {} places in a section", State::kMaxSidebarNames),
+                true);
             return;
         }
         hidden.push_back(name);  // left in the order: shown again, it comes back where it was
     }
     show_places();
-    show_message(std::format("“{}” hidden: Ctrl+K, Show in Sidebar brings it back", place.label),
-                 false);
+    show_message(
+        core::trf("“{}” hidden: Ctrl+K, Show in Sidebar brings it back", place_label(place)),
+        false);
 }
 
 void Browser::show_in_sidebar(const std::string& name) {
@@ -1310,7 +1351,7 @@ void Browser::show_in_sidebar(const std::string& name) {
     const auto there = std::ranges::find_if(places_, named);
     if (there != places_.end() && std::ranges::none_of(sidebar_.places(), named)) {
         show_message(
-            std::format("“{}” stays hidden: config.toml's [sidebar] hides it", there->label),
+            core::trf("“{}” stays hidden: config.toml's [sidebar] hides it", place_label(*there)),
             false);
     }
 }
@@ -1335,7 +1376,7 @@ std::vector<MenuItem> Browser::arrange_items(const fs::Place& place) {
     std::vector<MenuItem> items;
     MenuItem up;
     up.id = "move_place_up";
-    up.label = "Move Up";
+    up.label = core::tr("Move Up");
     up.keys = "Alt+↑";
     up.enabled = !shown.empty() && shown.front() != name;
     up.separator = true;
@@ -1343,14 +1384,14 @@ std::vector<MenuItem> Browser::arrange_items(const fs::Place& place) {
     items.push_back(std::move(up));
     MenuItem down;
     down.id = "move_place_down";
-    down.label = "Move Down";
+    down.label = core::tr("Move Down");
     down.keys = "Alt+↓";
     down.enabled = !shown.empty() && shown.back() != name;
     down.action = [this, place] { move_place(place, 1); };
     items.push_back(std::move(down));
     MenuItem hide;
     hide.id = "hide_place";
-    hide.label = "Hide from Sidebar";
+    hide.label = core::tr("Hide from Sidebar");
     hide.separator = true;
     hide.action = [this, place] { hide_place(place); };
     items.push_back(std::move(hide));
@@ -1379,11 +1420,11 @@ void Browser::ask(const fs::Conflict& conflict, std::function<void(fs::Resolutio
         // An archive that unpacks to far more than it weighs: asked, never remembered.
         copy_started_.reset();
         confirm_.open(
-            std::format("Extract “{}”?", conflict.name), conflict.question, "Extract",
+            core::trf("Extract “{}”?", conflict.name), conflict.question, core::tr("Extract"),
             [answer = std::move(answer)](bool confirmed) {
                 answer(confirmed ? fs::Resolution::replace : fs::Resolution::cancel);
             },
-            "Archives made to fill a disk look like this; Shift+Esc stops it.");
+            core::tr("Archives made to fill a disk look like this; Shift+Esc stops it."));
         return;
     }
     if (for_the_rest_ &&
@@ -1411,12 +1452,12 @@ namespace {
 std::string format_duration(double seconds) {
     const long whole = std::lround(seconds);
     if (whole < 60) {
-        return std::format("{} s", std::max(whole, 1L));
+        return core::trf("{} s", std::max(whole, 1L));
     }
     if (whole < 3600) {
-        return std::format("{} min", (whole + 30) / 60);
+        return core::trf("{} min", (whole + 30) / 60);
     }
-    return std::format("{} h {} min", whole / 3600, (whole % 3600) / 60);
+    return core::trf("{} h {} min", whole / 3600, (whole % 3600) / 60);
 }
 
 }  // namespace
@@ -1431,27 +1472,28 @@ void Browser::transfer_progress(const fs::TransferRequest& request,
                                                          static_cast<float>(progress.files_total)
                                                    : -1.0F;
         status.text =
-            std::format("Restoring {} of {} items", progress.files_done, progress.files_total);
+            core::trf("Restoring {} of {} items", progress.files_done, progress.files_total);
     } else if (request.kind == fs::TransferKind::trash) {
         status.fraction = progress.files_total > 0 ? static_cast<float>(progress.files_done) /
                                                          static_cast<float>(progress.files_total)
                                                    : -1.0F;
-        status.text = std::format("Moving {} of {} items to the trash", progress.files_done,
-                                  progress.files_total);
+        status.text = core::trf("Moving {} of {} items to the trash", progress.files_done,
+                                progress.files_total);
     } else if (request.kind == fs::TransferKind::erase ||
                request.kind == fs::TransferKind::empty_trash) {
         const bool emptying = request.kind == fs::TransferKind::empty_trash;
         if (progress.preparing) {
-            status.text =
-                emptying ? "Getting ready to empty the trash…" : "Getting ready to delete…";
+            status.text = emptying ? core::tr("Getting ready to empty the trash…")
+                                   : core::tr("Getting ready to delete…");
         } else {
             status.fraction = progress.files_total > 0
                                   ? static_cast<float>(progress.files_done) /
                                         static_cast<float>(progress.files_total)
                                   : -1.0F;
-            status.text = std::format("{} {} of {} files and folders",
-                                      emptying ? "Emptying the trash:" : "Deleting",
-                                      progress.files_done, progress.files_total);
+            status.text = emptying ? core::trf("Emptying the trash: {} of {} files and folders",
+                                               progress.files_done, progress.files_total)
+                                   : core::trf("Deleting {} of {} files and folders",
+                                               progress.files_done, progress.files_total);
         }
     } else if (request.kind == fs::TransferKind::compress) {
         status.fraction = progress.bytes_total > 0
@@ -1460,20 +1502,19 @@ void Browser::transfer_progress(const fs::TransferRequest& request,
                               : -1.0F;
         status.text =
             progress.preparing
-                ? std::format("Getting ready to compress {} {}…", items,
-                              items == 1 ? "item" : "items")
-                : std::format("Compressing {} {} into “{}” · {} of {}", progress.files_total,
-                              progress.files_total == 1 ? "file" : "files", request.archive_name,
-                              format_size(progress.bytes_done), format_size(progress.bytes_total));
+                ? core::trnf("Getting ready to compress {} item…",
+                             "Getting ready to compress {} items…", items, items)
+                : core::trnf("Compressing {} file into “{}” · {} of {}",
+                             "Compressing {} files into “{}” · {} of {}", progress.files_total,
+                             progress.files_total, request.archive_name,
+                             format_size(progress.bytes_done), format_size(progress.bytes_total));
     } else if (request.kind == fs::TransferKind::link) {
         status.fraction = progress.files_total > 0 ? static_cast<float>(progress.files_done) /
                                                          static_cast<float>(progress.files_total)
                                                    : -1.0F;
-        status.text =
-            std::format("Making {} of {} links", progress.files_done, progress.files_total);
+        status.text = core::trf("Making {} of {} links", progress.files_done, progress.files_total);
     } else if (progress.preparing) {
-        status.text = std::format("Getting ready to {} {} {}…", doing(request.from_archive, !copy),
-                                  items, items == 1 ? "item" : "items");
+        status.text = getting_ready_for(request.from_archive, !copy, items);
     } else if (progress.bytes_total > 0) {
         const auto now = std::chrono::steady_clock::now();
         if (!copy_started_) {
@@ -1482,14 +1523,13 @@ void Browser::transfer_progress(const fs::TransferRequest& request,
         status.fraction = static_cast<float>(static_cast<double>(progress.bytes_done) /
                                              static_cast<double>(progress.bytes_total));
         status.text =
-            std::format("{} {} {} · {} of {}", doing_now(request.from_archive, !copy),
-                        progress.files_total, progress.files_total == 1 ? "file" : "files",
-                        format_size(progress.bytes_done), format_size(progress.bytes_total));
+            transfer_running(request.from_archive, !copy, progress.files_total,
+                             format_size(progress.bytes_done), format_size(progress.bytes_total));
         const double seconds = std::chrono::duration<double>(now - copy_started_->time).count();
         if (seconds >= 1.0 && progress.bytes_done > copy_started_->bytes) {
             const double rate =
                 static_cast<double>(progress.bytes_done - copy_started_->bytes) / seconds;
-            status.text += std::format(
+            status.text += core::trf(
                 " · {}/s · {} left", format_size(static_cast<std::uint64_t>(rate)),
                 format_duration(static_cast<double>(progress.bytes_total - progress.bytes_done) /
                                 rate));
@@ -1498,11 +1538,10 @@ void Browser::transfer_progress(const fs::TransferRequest& request,
         status.fraction = progress.files_total > 0 ? static_cast<float>(progress.files_done) /
                                                          static_cast<float>(progress.files_total)
                                                    : -1.0F;
-        status.text =
-            std::format("Moving {} of {} items", progress.files_done, progress.files_total);
+        status.text = core::trf("Moving {} of {} items", progress.files_done, progress.files_total);
     }
     if (transfers_.pending() > 1) {
-        status.text += std::format(" · {} more waiting", transfers_.pending() - 1);
+        status.text += core::trf(" · {} more waiting", transfers_.pending() - 1);
     }
     status_bar_.set_transfer(std::move(status));
 }
@@ -1648,25 +1687,29 @@ void Browser::report_done(const fs::TransferRequest& request, const fs::Transfer
     }
     const bool copy = request.kind == fs::TransferKind::copy;
     const bool extract = request.from_archive;
-    const std::string_view done = done_word(extract, !copy);
     const std::size_t files = result.files_done;
-    const std::string what = std::format("{} {}", files, files == 1 ? "file" : "files");
     if (!result.refused.empty()) {
         show_message(result.refused, true);
     } else if (result.cancelled && extract) {
-        show_message("Stopped: nothing extracted", false);
+        show_message(core::tr("Stopped: nothing extracted"), false);
     } else if (result.cancelled) {
-        show_message(std::format("Stopped: {} {} so far", what, copy ? "copied" : "moved"), false);
+        show_message(copy ? core::trnf("Stopped: {} file copied so far",
+                                       "Stopped: {} files copied so far", files, files)
+                          : core::trnf("Stopped: {} file moved so far",
+                                       "Stopped: {} files moved so far", files, files),
+                     false);
     } else if (!result.errors.empty()) {
-        show_message(std::format("{} {}; {} could not be: {}", done, what, result.errors.size(),
-                                 result.errors.front()),
+        show_message(core::trf("{}; {} could not be: {}", transferred(extract, !copy, files),
+                               result.errors.size(), result.errors.front()),
                      true);
     } else if (result.placed.empty()) {
-        show_message("Nothing to do: every name was skipped", false);
+        show_message(core::tr("Nothing to do: every name was skipped"), false);
     } else if (result.bytes_done > 0) {
-        show_message(std::format("{} {} ({})", done, what, format_size(result.bytes_done)), false);
+        show_message(core::trf("{} ({})", transferred(extract, !copy, files),
+                               format_size(result.bytes_done)),
+                     false);
     } else {
-        show_message(std::format("{} {}", done, what), false);
+        show_message(transferred(extract, !copy, files), false);
     }
     // What arrived is selected, when its folder is the one shown.
     if (const std::shared_ptr<Folder> folder = current_folder();
@@ -1681,7 +1724,7 @@ void Browser::compress_done(const fs::TransferRequest& request, const fs::Transf
         return;
     }
     if (result.cancelled) {
-        show_message("Stopped: no archive made", false);
+        show_message(core::tr("Stopped: no archive made"), false);
         return;
     }
     if (result.placed.empty()) {
@@ -1690,13 +1733,13 @@ void Browser::compress_done(const fs::TransferRequest& request, const fs::Transf
     const std::string& name = result.placed.front();
     const std::size_t files = result.files_done;
     if (!result.errors.empty()) {
-        show_message(std::format("Made “{}”; {} left out: {}", name, result.errors.size(),
-                                 result.errors.front()),
+        show_message(core::trf("Made “{}”; {} left out: {}", name, result.errors.size(),
+                               result.errors.front()),
                      true);
     } else {
-        show_message(
-            std::format("Compressed {} {} into “{}”", files, files == 1 ? "file" : "files", name),
-            false);
+        show_message(core::trnf("Compressed {} file into “{}”", "Compressed {} files into “{}”",
+                                files, files, name),
+                     false);
     }
     // Named at once, as a new folder is: when it is in the folder shown.
     if (const std::shared_ptr<Folder> folder = current_folder();
@@ -1710,19 +1753,21 @@ void Browser::compress_done(const fs::TransferRequest& request, const fs::Transf
 
 void Browser::links_done(const fs::TransferRequest& request, const fs::TransferResult& result) {
     const std::size_t made = result.placed.size();
-    const std::string what = std::format("{} {}", made, made == 1 ? "link" : "links");
     if (!result.refused.empty()) {
         show_message(result.refused, true);
     } else if (result.cancelled) {
-        show_message(std::format("Stopped: {} made so far", what), false);
+        show_message(
+            core::trnf("Stopped: {} link made so far", "Stopped: {} links made so far", made, made),
+            false);
     } else if (!result.errors.empty()) {
-        show_message(std::format("Made {}; {} could not be: {}", what, result.errors.size(),
-                                 result.errors.front()),
-                     true);
+        show_message(
+            core::trnf("Made {} link; {} could not be: {}", "Made {} links; {} could not be: {}",
+                       made, made, result.errors.size(), result.errors.front()),
+            true);
     } else if (result.placed.empty()) {
-        show_message("Nothing to do: every name was skipped", false);
+        show_message(core::tr("Nothing to do: every name was skipped"), false);
     } else {
-        show_message(std::format("Made {}", what), false);
+        show_message(core::trnf("Made {} link", "Made {} links", made, made), false);
     }
     // Selected, ready to rename or drag away, when their folder is the one shown.
     if (const std::shared_ptr<Folder> folder = current_folder();
@@ -1749,9 +1794,9 @@ void Browser::create_links() {
             .destination = folder->path()},
            open_batch(Purpose::user, FileOperation::Kind::copy));
     if (!status_bar_.transfer()) {
-        status_bar_.set_transfer(TransferStatus{
-            .text = std::format("Making {} {}…", count, count == 1 ? "link" : "links"),
-            .fraction = -1.0F});
+        status_bar_.set_transfer(
+            TransferStatus{.text = core::trnf("Making {} link…", "Making {} links…", count, count),
+                           .fraction = -1.0F});
     }
     redraw_();
 }
@@ -1769,8 +1814,7 @@ void Browser::link_paths(const std::filesystem::path& destination,
     }
     if (!status_bar_.transfer()) {
         status_bar_.set_transfer(TransferStatus{
-            .text =
-                std::format("Making {} {}…", paths.size(), paths.size() == 1 ? "link" : "links"),
+            .text = core::trnf("Making {} link…", "Making {} links…", paths.size(), paths.size()),
             .fraction = -1.0F});
     }
     redraw_();
@@ -1802,69 +1846,78 @@ void Browser::compress(bool tar_gz) {
            open_batch(Purpose::user, FileOperation::Kind::copy));
     if (!status_bar_.transfer()) {
         status_bar_.set_transfer(
-            TransferStatus{.text = "Getting ready to compress…", .fraction = -1.0F});
+            TransferStatus{.text = core::tr("Getting ready to compress…"), .fraction = -1.0F});
     }
     redraw_();
 }
 
-void Browser::trash_done(const fs::TransferResult& result) {
+namespace {
+
+// What a transfer touched: the name of the one item, or "3 items".
+std::string placed_items(const fs::TransferResult& result) {
     const std::size_t items = result.placed.size();
-    std::string what =
-        items == 1 ? std::format("“{}”", result.placed.front()) : std::format("{} items", items);
-    if (const std::size_t sidecars = result.files_done - items; sidecars > 0) {
-        what += std::format(" with {} darktable sidecar{}", sidecars, sidecars == 1 ? "" : "s");
+    return items == 1 ? core::trf("“{}”", result.placed.front())
+                      : core::trnf("{} item", "{} items", items, items);
+}
+
+// placed_items() and the sidecars that went along, as the engine counted them.
+std::string placed_with_sidecars(const fs::TransferResult& result) {
+    std::string what = placed_items(result);
+    if (const std::size_t sidecars = result.files_done - result.placed.size(); sidecars > 0) {
+        what = core::trnf("{} with {} darktable sidecar", "{} with {} darktable sidecars", sidecars,
+                          what, sidecars);
     }
+    return what;
+}
+
+}  // namespace
+
+void Browser::trash_done(const fs::TransferResult& result) {
+    const std::string what = placed_with_sidecars(result);
     if (!result.refused.empty()) {
         show_message(result.refused, true);
     } else if (result.cancelled) {
-        show_message(std::format("Stopped: {} moved to the trash so far", what), false);
+        show_message(core::trf("Stopped: {} moved to the trash so far", what), false);
     } else if (!result.errors.empty()) {
-        show_message(std::format("{} moved to the trash; {} could not be: {}", what,
-                                 result.errors.size(), result.errors.front()),
+        show_message(core::trf("{} moved to the trash; {} could not be: {}", what,
+                               result.errors.size(), result.errors.front()),
                      true);
-    } else if (items > 0) {
-        show_message(std::format("{} moved to the trash", what), false);
+    } else if (!result.placed.empty()) {
+        show_message(core::trf("{} moved to the trash", what), false);
     }
 }
 
 void Browser::restore_done(const fs::TransferResult& result) {
-    const std::size_t items = result.placed.size();
-    std::string what =
-        items == 1 ? std::format("“{}”", result.placed.front()) : std::format("{} items", items);
-    if (const std::size_t sidecars = result.files_done - items; sidecars > 0) {
-        what += std::format(" with {} darktable sidecar{}", sidecars, sidecars == 1 ? "" : "s");
-    }
+    const std::string what = placed_with_sidecars(result);
     if (!result.refused.empty()) {
         show_message(result.refused, true);
     } else if (result.cancelled) {
-        show_message(std::format("Stopped: {} restored so far", what), false);
+        show_message(core::trf("Stopped: {} restored so far", what), false);
     } else if (!result.errors.empty()) {
-        show_message(std::format("Restored {}; {} could not be: {}", what, result.errors.size(),
-                                 result.errors.front()),
+        show_message(core::trf("Restored {}; {} could not be: {}", what, result.errors.size(),
+                               result.errors.front()),
                      true);
-    } else if (items == 0) {
-        show_message("Nothing restored: every name was skipped", false);
+    } else if (result.placed.empty()) {
+        show_message(core::tr("Nothing restored: every name was skipped"), false);
     } else {
-        show_message(std::format("Restored {}", what), false);
+        show_message(core::trf("Restored {}", what), false);
     }
 }
 
 void Browser::erase_done(const fs::TransferRequest& request, const fs::TransferResult& result) {
-    const std::size_t items = result.placed.size();
-    const std::string what =
-        items == 1 ? std::format("“{}”", result.placed.front()) : std::format("{} items", items);
+    const std::string what = placed_items(result);
     const std::string size =
         result.bytes_done > 0 ? std::format(" ({})", format_size(result.bytes_done)) : "";
     if (result.cancelled) {
-        show_message(std::format("Stopped: {} deleted so far", what), false);
+        show_message(core::trf("Stopped: {} deleted so far", what), false);
     } else if (!result.errors.empty()) {
-        show_message(std::format("Deleted {}; {} could not be: {}", what, result.errors.size(),
-                                 result.errors.front()),
+        show_message(core::trf("Deleted {}; {} could not be: {}", what, result.errors.size(),
+                               result.errors.front()),
                      true);
     } else if (request.kind == fs::TransferKind::empty_trash) {
-        show_message(std::format("Emptied the trash: {} deleted{}", what, size), false);
+        show_message(core::trf("Emptied the trash: {} deleted{}", what, size), false);
     } else {
-        show_message(std::format("Deleted {} permanently{}", what, size), false);
+        show_message(core::trf("Deleted {} permanently{}", what, size), false);
     }
 }
 
@@ -1901,8 +1954,8 @@ namespace {
 
 // A replaced file's old contents are gone: an undo says so.
 std::string cannot_undo(std::size_t replaced) {
-    return replaced == 1 ? "1 replaced file cannot be brought back"
-                         : std::format("{} replaced files cannot be brought back", replaced);
+    return core::trnf("{} replaced file cannot be brought back",
+                      "{} replaced files cannot be brought back", replaced, replaced);
 }
 
 }  // namespace
@@ -1931,10 +1984,10 @@ void Browser::record(FileOperation operation, Purpose purpose, bool failed) {
             break;
     }
     if (!failed) {  // otherwise the transfer's own message says what went wrong
-        std::string message =
-            std::format("{}: {}", purpose == Purpose::undo ? "Undone" : "Redone", what);
+        std::string message = purpose == Purpose::undo ? core::trf("Undone: {}", what)
+                                                       : core::trf("Redone: {}", what);
         if (purpose == Purpose::undo && replaced > 0) {
-            message += "; " + cannot_undo(replaced);
+            message = core::trf("{}; {}", message, cannot_undo(replaced));
         }
         show_message(message, false);
     }
@@ -1942,9 +1995,9 @@ void Browser::record(FileOperation operation, Purpose purpose, bool failed) {
 
 void Browser::undo() {
     if (undoing_) {
-        show_message("Still undoing the last one", false);
+        show_message(core::tr("Still undoing the last one"), false);
     } else if (!undo_) {
-        show_message("Nothing to undo", false);
+        show_message(core::tr("Nothing to undo"), false);
     } else {
         if (undo_->items.empty() && undo_->replaced > 0) {  // only files replaced: none back
             show_message(cannot_undo(undo_->replaced), false);
@@ -1958,9 +2011,9 @@ void Browser::undo() {
 
 void Browser::redo() {
     if (undoing_) {
-        show_message("Still undoing the last one", false);
+        show_message(core::tr("Still undoing the last one"), false);
     } else if (!redo_) {
-        show_message("Nothing to redo", false);
+        show_message(core::tr("Nothing to redo"), false);
     } else {
         start_inverse(*redo_, Purpose::redo);
     }
@@ -2029,11 +2082,10 @@ void Browser::modes_done(const fs::ModeResult& result, Purpose purpose) {
     }
     record(std::move(operation), purpose, failed);
     if (failed) {
-        show_message(
-            result.errors.size() == 1
-                ? result.errors.front()
-                : std::format("{} and {} more", result.errors.front(), result.errors.size() - 1),
-            true);
+        show_message(result.errors.size() == 1 ? result.errors.front()
+                                               : core::trf("{} and {} more", result.errors.front(),
+                                                           result.errors.size() - 1),
+                     true);
     }
 }
 
@@ -2041,14 +2093,15 @@ void Browser::ask_to_run(const std::filesystem::path& program,
                          std::function<void()> allow_and_run) {
     const std::string name = program.filename().string();
     confirm_.open(
-        std::format("Allow \u201c{}\u201d to run?", name),
-        "It is a program, and it has not been allowed to run yet.", "Allow and Run",
+        core::trf("Allow “{}” to run?", name),
+        core::tr("It is a program, and it has not been allowed to run yet."),
+        core::tr("Allow and Run"),
         [allow_and_run = std::move(allow_and_run)](bool confirmed) {
             if (confirmed) {
                 allow_and_run();
             }
         },
-        "Run only programs you trust: they run with your permissions.");
+        core::tr("Run only programs you trust: they run with your permissions."));
     redraw_();
 }
 
@@ -2085,7 +2138,7 @@ void Browser::start_inverse(const FileOperation& operation, Purpose purpose) {
     }
     switch (operation.kind) {
         case FileOperation::Kind::erase:
-            show_message("A permanent delete cannot be undone", false);
+            show_message(core::tr("A permanent delete cannot be undone"), false);
             return;
         case FileOperation::Kind::permissions:
             undoing_ = true;
@@ -2149,8 +2202,8 @@ void Browser::start_inverse(const FileOperation& operation, Purpose purpose) {
                     --operations_;
                     if (!unchanged) {
                         undoing_ = false;
-                        show_message(std::format("“{}” has changed since it was made: not undone",
-                                                 item.to.filename().string()),
+                        show_message(core::trf("“{}” has changed since it was made: not undone",
+                                               item.to.filename().string()),
                                      false);
                         return;
                     }
@@ -2232,7 +2285,9 @@ void Browser::new_folder() {
     pool_.submit(
         core::Priority::visible,
         [directory = folder->path()](const core::CancelToken& /*token*/) {
-            return fs::make_folder(directory, "New Folder");
+            // TRANSLATORS: the name a new folder gets.
+            return fs::make_folder(
+                directory, fs::default_name(core::trc("file name", "New Folder"), "New Folder"));
         },
         [this, alive = alive_, folder](const fs::MadeFolder& made) {
             if (!*alive) {
@@ -2240,8 +2295,8 @@ void Browser::new_folder() {
             }
             --operations_;
             if (made.error) {
-                show_message(std::format("Cannot make a folder in {}: {}",
-                                         folder->path().filename().string(), made.error.message()),
+                show_message(core::trf("Cannot make a folder in {}: {}",
+                                       folder->path().filename().string(), made.error.message()),
                              true);
                 return;
             }
@@ -2273,8 +2328,8 @@ void Browser::new_file(const std::string& name, const std::filesystem::path& fro
             }
             --operations_;
             if (made.error) {
-                show_message(std::format("Cannot make a file in {}: {}",
-                                         folder->path().filename().string(), made.error.message()),
+                show_message(core::trf("Cannot make a file in {}: {}",
+                                       folder->path().filename().string(), made.error.message()),
                              true);
                 return;
             }
@@ -2296,12 +2351,12 @@ std::vector<MenuItem> Browser::entry_menu(const std::shared_ptr<Folder>& folder)
     if (folder->is_trash()) {
         MenuItem back;
         back.id = "restore";
-        back.label = "Restore";
+        back.label = core::tr("Restore");
         back.action = [this] { restore(); };
         items.push_back(std::move(back));
         MenuItem gone;
         gone.id = "erase";
-        gone.label = "Delete Permanently…";
+        gone.label = core::tr("Delete Permanently…");
         gone.keys = keys_for(Command::trash);
         gone.separator = true;
         gone.action = [this] { erase(); };
@@ -2320,7 +2375,7 @@ std::vector<MenuItem> Browser::entry_menu(const std::shared_ptr<Folder>& folder)
         item.enabled = enabled;
         items.push_back(std::move(item));
     };
-    add("open", "Open", "Enter", [this] {
+    add("open", core::tr("Open"), "Enter", [this] {
         ui::KeyEvent enter;
         enter.keysym = XKB_KEY_Return;
         view_key(enter, Clock::now());
@@ -2328,9 +2383,9 @@ std::vector<MenuItem> Browser::entry_menu(const std::shared_ptr<Folder>& folder)
     if (cursor != nullptr && choices_ && open_with_) {
         MenuItem with;
         with.id = "open_with";
-        with.label = "Open With";
+        with.label = core::tr("Open With");
         with.submenu = true;
-        with.empty_text = "Looking for applications…";
+        with.empty_text = core::tr("Looking for applications…");
         items.push_back(std::move(with));
         // What it would open: the selected entries of the cursor's kind (files, or folders), else
         // the cursor's; their types as known.
@@ -2362,7 +2417,8 @@ std::vector<MenuItem> Browser::entry_menu(const std::shared_ptr<Folder>& folder)
                          for (const AppChoice& app : apps) {
                              MenuItem item;
                              item.id = app.id;
-                             item.label = app.is_default ? app.name + " (default)" : app.name;
+                             item.label =
+                                 app.is_default ? core::trf("{} (default)", app.name) : app.name;
                              item.action = [this, directory, files, id = app.id] {
                                  open_with_(directory, files, id);
                              };
@@ -2370,7 +2426,7 @@ std::vector<MenuItem> Browser::entry_menu(const std::shared_ptr<Folder>& folder)
                          }
                          if (children.empty()) {
                              MenuItem none;  // a dimmed line says so
-                             none.label = "No applications";
+                             none.label = core::tr("No applications");
                              none.enabled = false;
                              children.push_back(std::move(none));
                          }
@@ -2383,7 +2439,7 @@ std::vector<MenuItem> Browser::entry_menu(const std::shared_ptr<Folder>& folder)
         fs::Entry typed = *cursor;
         typed.mime = folder->mime_of(*cursor);
         if (opens_as_folder(typed)) {
-            add("extract", "Extract Here", "",
+            add("extract", core::tr("Extract Here"), "",
                 [this, path = folder->path() / cursor->name] { extract_here(path); });
         }
     }
@@ -2395,15 +2451,16 @@ std::vector<MenuItem> Browser::entry_menu(const std::shared_ptr<Folder>& folder)
     }
     if (!folders.empty() && folders.size() == count) {
         // Behind the tab shown, in their order: each right after the one before.
-        add("open_tab", count == 1 ? "Open in New Tab" : "Open in New Tabs", "",
+        add("open_tab", core::trn("Open in New Tab", "Open in New Tabs", count), "",
             [this, folders] { open_tabs(folders); });
     }
     if (cursor != nullptr && cursor->is_directory() && terminal_) {
-        add("open_terminal", "Open in Terminal", keys_for(Command::open_terminal),
+        add("open_terminal", core::tr("Open in Terminal"), keys_for(Command::open_terminal),
             [this] { open_terminal(); });
     }
     if (!folders.empty() && folders.size() == count) {
-        add("add_bookmark", "Add to Sidebar", count == 1 ? keys_for(Command::add_bookmark) : "",
+        add("add_bookmark", core::tr("Add to Sidebar"),
+            count == 1 ? keys_for(Command::add_bookmark) : "",
             [this, folders] { add_to_sidebar(folders); });
     }
     if (run_action_ && !actions_.empty()) {
@@ -2430,24 +2487,27 @@ std::vector<MenuItem> Browser::entry_menu(const std::shared_ptr<Folder>& folder)
     }
     if (const RunningTargets running = running_targets(*folder); !running.files.empty()) {
         const bool stop = running.all_run;
-        add("running", stop ? "Stop Running as Program" : "Allow Running as Program", "",
+        add("running",
+            stop ? core::tr("Stop Running as Program") : core::tr("Allow Running as Program"), "",
             [this, stop] { set_running(!stop); });
     }
     if (!folder->is_archive()) {  // nothing is written into an archive
-        add("compress_zip", "Compress to .zip", "", [this] { compress(false); }, true);
-        add("compress_tar", "Compress to .tar.gz", "", [this] { compress(true); });
+        add("compress_zip", core::tr("Compress to .zip"), "", [this] { compress(false); }, true);
+        add("compress_tar", core::tr("Compress to .tar.gz"), "", [this] { compress(true); });
     }
-    add("copy", "Copy", keys_for(Command::copy), [this] { take_selection(false); }, true);
-    add("cut", "Cut", keys_for(Command::cut), [this] { take_selection(true); });
-    add("paste", "Paste", keys_for(Command::paste), [this] { paste(); }, false, can_paste());
+    add("copy", core::tr("Copy"), keys_for(Command::copy), [this] { take_selection(false); }, true);
+    add("cut", core::tr("Cut"), keys_for(Command::cut), [this] { take_selection(true); });
+    add(
+        "paste", core::tr("Paste"), keys_for(Command::paste), [this] { paste(); }, false,
+        can_paste());
     if (!folder->is_archive()) {
-        add("create_link", "Create Link", "", [this] { create_links(); });
+        add("create_link", core::tr("Create Link"), "", [this] { create_links(); });
     }
     add(
-        "rename", "Rename…", keys_for(Command::rename), [this] { start_rename(); }, true,
+        "rename", core::tr("Rename…"), keys_for(Command::rename), [this] { start_rename(); }, true,
         count == 1);
-    add("trash", "Move to Trash", keys_for(Command::trash), [this] { trash(); });
-    add("erase", "Delete Permanently…", keys_for(Command::erase), [this] { erase(); });
+    add("trash", core::tr("Move to Trash"), keys_for(Command::trash), [this] { trash(); });
+    add("erase", core::tr("Delete Permanently…"), keys_for(Command::erase), [this] { erase(); });
     items.push_back(sort_menu());
     return items;
 }
@@ -2456,7 +2516,7 @@ std::vector<MenuItem> Browser::folder_menu() {
     std::vector<MenuItem> items;
     MenuItem make_folder;
     make_folder.id = "new_folder";
-    make_folder.label = "New Folder";
+    make_folder.label = core::tr("New Folder");
     make_folder.keys = keys_for(Command::new_folder);
     make_folder.action = [this] { new_folder(); };
     items.push_back(std::move(make_folder));
@@ -2465,13 +2525,16 @@ std::vector<MenuItem> Browser::folder_menu() {
     const auto empty_file = [this] {
         MenuItem item;
         item.id = "empty_file";
-        item.label = "Empty File";
-        item.action = [this] { new_file("New File", {}); };
+        item.label = core::tr("Empty File");
+        // TRANSLATORS: the name a new empty file gets.
+        item.action = [this] {
+            new_file(fs::default_name(core::trc("file name", "New File"), "New File"), {});
+        };
         return item;
     };
     MenuItem make_file;
     make_file.id = "new_file";
-    make_file.label = "New File";
+    make_file.label = core::tr("New File");
     make_file.submenu = true;
     make_file.children.push_back(empty_file());
     items.push_back(std::move(make_file));
@@ -2510,7 +2573,7 @@ std::vector<MenuItem> Browser::folder_menu() {
 
     MenuItem paste_here;
     paste_here.id = "paste";
-    paste_here.label = "Paste";
+    paste_here.label = core::tr("Paste");
     paste_here.keys = keys_for(Command::paste);
     paste_here.separator = true;
     paste_here.enabled = can_paste();
@@ -2520,7 +2583,7 @@ std::vector<MenuItem> Browser::folder_menu() {
     if (const std::shared_ptr<Folder> shown = current_folder()) {
         MenuItem bookmark;
         bookmark.id = "add_bookmark";
-        bookmark.label = "Add to Sidebar";
+        bookmark.label = core::tr("Add to Sidebar");
         bookmark.keys = keys_for(Command::add_bookmark);
         bookmark.separator = true;
         bookmark.action = [this, path = shown->path()] { add_to_sidebar({path}); };
@@ -2528,14 +2591,14 @@ std::vector<MenuItem> Browser::folder_menu() {
         if (terminal_) {
             MenuItem terminal;
             terminal.id = "open_terminal";
-            terminal.label = "Open in Terminal";
+            terminal.label = core::tr("Open in Terminal");
             terminal.keys = keys_for(Command::open_terminal);
             terminal.action = [this, path = shown->path()] { terminal_(path); };
             items.push_back(std::move(terminal));
         }
         MenuItem copy_path;
         copy_path.id = "copy_path";
-        copy_path.label = "Copy Path";
+        copy_path.label = core::tr("Copy Path");
         copy_path.keys = keys_for(Command::copy_path);
         copy_path.action = [this] { this->copy_path(); };
         items.push_back(std::move(copy_path));
@@ -2594,7 +2657,7 @@ void Browser::add_scripts(std::vector<MenuItem>& items,
                           const std::filesystem::path& directory) {
     MenuItem sub;
     sub.id = "scripts";
-    sub.label = "Scripts";
+    sub.label = core::tr("Scripts");
     sub.submenu = true;
     sub.separator = true;
     for (std::size_t i = 0; i < scripts_.size(); ++i) {
@@ -2622,13 +2685,13 @@ void Browser::open_menu(float x, float y, bool keyboard) {
     std::vector<MenuItem> items;
     if (folder->is_archive()) {
         if (targets(*folder).empty()) {
-            show_message(std::string{kArchiveReadOnly}, false);
+            show_message(core::tr(kArchiveReadOnly), false);
             return;
         }
         // Inside an archive: open, or copy out (Ctrl+V extracts).
         MenuItem open_item;
         open_item.id = "open";
-        open_item.label = "Open";
+        open_item.label = core::tr("Open");
         open_item.keys = "Enter";
         open_item.action = [this] {
             ui::KeyEvent enter;
@@ -2638,7 +2701,7 @@ void Browser::open_menu(float x, float y, bool keyboard) {
         items.push_back(std::move(open_item));
         MenuItem copy_item;
         copy_item.id = "copy";
-        copy_item.label = "Copy";
+        copy_item.label = core::tr("Copy");
         copy_item.keys = keys_for(Command::copy);
         copy_item.separator = true;
         copy_item.action = [this] { take_selection(false); };
@@ -2651,7 +2714,7 @@ void Browser::open_menu(float x, float y, bool keyboard) {
     } else {
         MenuItem empty;  // nothing is made in the trash
         empty.id = "empty_trash";
-        empty.label = "Empty Trash…";
+        empty.label = core::tr("Empty Trash…");
         empty.enabled = !folder->entries().empty();
         empty.action = [this] { empty_trash(); };
         items.push_back(std::move(empty));
@@ -2721,8 +2784,9 @@ void Browser::rename(const std::shared_ptr<Folder>& folder, const std::string& f
             if (!renamed.problem.empty()) {
                 show_message(renamed.problem, true);
             } else if (renamed.sidecars > 0) {
-                show_message(std::format("Renamed {} with {} darktable sidecar{}", to,
-                                         renamed.sidecars, renamed.sidecars == 1 ? "" : "s"),
+                show_message(core::trnf("Renamed {} with {} darktable sidecar",
+                                        "Renamed {} with {} darktable sidecars", renamed.sidecars,
+                                        to, renamed.sidecars),
                              false);
             }
             editor_.finished(true);
@@ -2841,8 +2905,10 @@ void Browser::travel(int direction) {
     std::vector<std::string> gone;
     const auto report_gone = [&] {
         if (!gone.empty()) {
-            show_message(gone.size() == 1 ? std::format("{} no longer exists", gone.front())
-                                          : std::format("{} folders no longer exist", gone.size()),
+            show_message(gone.size() == 1
+                             ? core::trf("{} no longer exists", gone.front())
+                             : core::trnf("{} folders no longer exist",
+                                          "{} folders no longer exist", gone.size(), gone.size()),
                          true);
         }
     };
@@ -3014,7 +3080,7 @@ MenuItem Browser::sort_menu() {
     const fs::SortOrder& now = sort_order();
     MenuItem sort;
     sort.id = "sort";
-    sort.label = "Sort By";
+    sort.label = core::tr("Sort By");
     sort.submenu = true;
     sort.separator = true;
     const auto choice = [](std::string id, std::string label, bool checked,
@@ -3036,25 +3102,27 @@ MenuItem Browser::sort_menu() {
     };
 
     constexpr std::array<Key, 4> sort_keys{{
-        {.key = fs::SortKey::name, .id = "sort:name", .label = "Name"},
-        {.key = fs::SortKey::size, .id = "sort:size", .label = "Size"},
-        {.key = fs::SortKey::modified, .id = "sort:modified", .label = "Modified"},
-        {.key = fs::SortKey::type, .id = "sort:type", .label = "Type"},
+        {.key = fs::SortKey::name, .id = "sort:name", .label = core::translatable("Name")},
+        {.key = fs::SortKey::size, .id = "sort:size", .label = core::translatable("Size")},
+        {.key = fs::SortKey::modified,
+         .id = "sort:modified",
+         .label = core::translatable("Modified")},
+        {.key = fs::SortKey::type, .id = "sort:type", .label = core::translatable("Type")},
     }};
     for (const Key& choice_of : sort_keys) {
         sort.children.push_back(
-            choice(choice_of.id, choice_of.label, now.key == choice_of.key,
+            choice(choice_of.id, core::tr(choice_of.label), now.key == choice_of.key,
                    [this, key = choice_of.key] { choose_sort(key, sort_order().descending); }));
     }
     sort.children.push_back(choice(
-        "sort:ascending", "Ascending", !now.descending,
+        "sort:ascending", core::tr("Ascending"), !now.descending,
         [this] { choose_sort(sort_order().key, false); }, true));
-    sort.children.push_back(choice("sort:descending", "Descending", now.descending,
+    sort.children.push_back(choice("sort:descending", core::tr("Descending"), now.descending,
                                    [this] { choose_sort(sort_order().key, true); }));
     if (has_folder_view()) {
         MenuItem forget;
         forget.id = "forget_folder_view";
-        forget.label = "Forget This Folder's View";
+        forget.label = core::tr("Forget This Folder's View");
         forget.separator = true;
         forget.action = [this] { forget_folder_view(); };
         sort.children.push_back(std::move(forget));
@@ -3070,7 +3138,7 @@ void Browser::set_show_hidden(bool show) {
         each->grid.set_show_hidden(show);
         each->details.set_show_hidden(show);
     }
-    show_message(show ? "Hidden files shown" : "Hidden files hidden", false);
+    show_message(show ? core::tr("Hidden files shown") : core::tr("Hidden files hidden"), false);
     redraw_();
 }
 
@@ -4157,9 +4225,10 @@ void Browser::draw_drag_icon(ui::Renderer& renderer, const ui::Rect& bounds,
     const float left = bounds.x + 10.0F;
     icons.draw(renderer, drag_->icon, left, bounds.y + ((bounds.height - icon_size) / 2.0F),
                icon_size, palette.primary);
-    const std::string label = drag_->names.size() == 1
-                                  ? drag_->names.front()
-                                  : std::format("{} items", drag_->names.size());
+    const std::string label =
+        drag_->names.size() == 1
+            ? drag_->names.front()
+            : core::trnf("{} item", "{} items", drag_->names.size(), drag_->names.size());
     const float text_x = left + icon_size + 8.0F;
     renderer.draw_text(label, text_x, bounds.y + ((bounds.height - text_size) / 2.0F) - 2.0F,
                        text_size, palette.on_surface,
@@ -4214,13 +4283,13 @@ std::string Browser::refusal(const std::filesystem::path& folder,
     for (const std::filesystem::path& path : paths) {
         const std::filesystem::path inside = folder.lexically_relative(path);
         if (!inside.empty() && *inside.begin() != "..") {
-            return std::format("“{}” cannot go into itself", path.filename().string());
+            return core::trf("“{}” cannot go into itself", path.filename().string());
         }
     }
     if (std::ranges::all_of(paths, [&folder](const std::filesystem::path& path) {
             return path.parent_path() == folder;
         })) {
-        return "Already here";
+        return core::tr("Already here");
     }
     return {};
 }
@@ -4272,7 +4341,7 @@ void Browser::drop_event(const ui::DropEvent& event) {
                 add_to_sidebar(std::move(own));
             } else if (target) {
                 if (from_archive && fs::is_trash(target->folder)) {
-                    show_message(std::string{kArchiveReadOnly}, false);
+                    show_message(core::tr(kArchiveReadOnly), false);
                 } else if (from_archive) {
                     transfer_paths(target->folder, own, false, std::nullopt, true);
                 } else {
@@ -4286,26 +4355,26 @@ void Browser::drop_event(const ui::DropEvent& event) {
         }
         const bool move = dnd_.action && dnd_.action() == ui::kDndMove;
         ++operations_;
-        dnd_.read(std::string{kUriList},
-                  [this, alive = alive_, folder = target->folder, bookmark = target->bookmark,
-                   move](const std::optional<std::string>& data) {
-                      if (!*alive) {
-                          return;
-                      }
-                      --operations_;
-                      ClipboardFiles dropped = data ? parse_uri_list(*data) : ClipboardFiles{};
-                      if (dropped.paths.empty()) {
-                          show_message(dropped.refused > 0 ? "Only files can be dropped"
-                                                           : "Nothing could be read from the drop",
-                                       false);
-                          return;
-                      }
-                      if (bookmark) {
-                          add_to_sidebar(std::move(dropped.paths));
-                      } else {
-                          drop_paths(folder, std::move(dropped.paths), false, move);
-                      }
-                  });
+        dnd_.read(std::string{kUriList}, [this, alive = alive_, folder = target->folder,
+                                          bookmark = target->bookmark,
+                                          move](const std::optional<std::string>& data) {
+            if (!*alive) {
+                return;
+            }
+            --operations_;
+            ClipboardFiles dropped = data ? parse_uri_list(*data) : ClipboardFiles{};
+            if (dropped.paths.empty()) {
+                show_message(dropped.refused > 0 ? core::tr("Only files can be dropped")
+                                                 : core::tr("Nothing could be read from the drop"),
+                             false);
+                return;
+            }
+            if (bookmark) {
+                add_to_sidebar(std::move(dropped.paths));
+            } else {
+                drop_paths(folder, std::move(dropped.paths), false, move);
+            }
+        });
         return;
     }
     show_drop_target(target);
@@ -4409,15 +4478,15 @@ void Browser::drop_menu(const std::filesystem::path& folder,
     // Each item keeps its own copy of the paths: the drag is gone once the menu shows.
     MenuItem move;
     move.id = "move_here";
-    move.label = "Move Here";
+    move.label = core::tr("Move Here");
     move.action = [this, folder, paths] { transfer_paths(folder, paths, true, std::nullopt); };
     MenuItem copy;
     copy.id = "copy_here";
-    copy.label = "Copy Here";
+    copy.label = core::tr("Copy Here");
     copy.action = [this, folder, paths] { transfer_paths(folder, paths, false, std::nullopt); };
     MenuItem link;
     link.id = "link_here";
-    link.label = "Link Here";
+    link.label = core::tr("Link Here");
     link.action = [this, folder, paths = std::move(paths)] { link_paths(folder, paths); };
     std::vector<MenuItem> items;
     items.push_back(std::move(move));
@@ -4429,7 +4498,7 @@ void Browser::drop_menu(const std::filesystem::path& folder,
 void Browser::add_to_sidebar(std::vector<std::filesystem::path> folders) {
     std::erase_if(folders, [](const std::filesystem::path& path) { return fs::is_trash(path); });
     if (folders.empty()) {
-        show_message("Already in the sidebar", false);
+        show_message(core::tr("Already in the sidebar"), false);
         return;
     }
     BookmarkChange change;
@@ -4529,7 +4598,7 @@ void Browser::next_bookmark_change() {
                     text = std::move(*renamed);
                     changed = true;
                     const std::string shown = label.empty() ? folder.filename().string() : label;
-                    outcome.edited = std::format("Renamed “{}” in the sidebar", shown);
+                    outcome.edited = core::trf("Renamed “{}” in the sidebar", shown);
                 }
             }
             if (change.repoint) {
@@ -4547,8 +4616,8 @@ void Browser::next_bookmark_change() {
                                fs::repoint_bookmark(text, from, to)) {
                     text = std::move(*moved);
                     changed = true;
-                    outcome.edited = std::format("The bookmark now opens “{}”",
-                                                 to.lexically_normal().filename().string());
+                    outcome.edited = core::trf("The bookmark now opens “{}”",
+                                               to.lexically_normal().filename().string());
                     outcome.follow = to.lexically_normal();
                 }
             }
@@ -4576,22 +4645,23 @@ void Browser::next_bookmark_change() {
             --operations_;
             bookmark_busy_ = false;
             if (!outcome.error.empty()) {
-                show_message(std::format("The sidebar could not be changed: {}", outcome.error),
+                show_message(core::trf("The sidebar could not be changed: {}", outcome.error),
                              true);
             } else if (outcome.added.size() == 1) {
-                show_message(std::format("“{}” added to the sidebar", outcome.added.front()),
-                             false);
+                show_message(core::trf("“{}” added to the sidebar", outcome.added.front()), false);
             } else if (!outcome.added.empty()) {
-                show_message(std::format("{} folders added to the sidebar", outcome.added.size()),
-                             false);
+                show_message(
+                    core::trnf("{} folders added to the sidebar", "{} folders added to the sidebar",
+                               outcome.added.size(), outcome.added.size()),
+                    false);
             } else if (!outcome.removed.empty()) {
-                show_message(std::format("“{}” removed from the sidebar", outcome.removed), false);
+                show_message(core::trf("“{}” removed from the sidebar", outcome.removed), false);
             } else if (!outcome.edited.empty()) {
                 show_message(outcome.edited, false);
             } else if (outcome.present > 0) {
-                show_message("Already in the sidebar", false);
+                show_message(core::tr("Already in the sidebar"), false);
             } else if (outcome.not_folders > 0) {
-                show_message("Only folders go in the sidebar", false);
+                show_message(core::tr("Only folders go in the sidebar"), false);
             }
             if (outcome.changed && outcome.error.empty() && places_reload_) {
                 places_reload_();
@@ -4615,43 +4685,43 @@ void Browser::mount_place(const fs::Place& place, bool open) {
     if (!devices_.mount || place.disk.volume.empty()) {
         return;
     }
-    show_message(std::format("Mounting “{}”…", place.label), false);
+    show_message(core::trf("Mounting “{}”…", place.label), false);
     ++operations_;
-    devices_.mount(
-        place.disk.volume, [this, alive = alive_, name = place.label, open](
-                               const std::filesystem::path& where, const std::string& error) {
-            if (!*alive) {
-                return;
-            }
-            --operations_;
-            if (!error.empty()) {
-                show_message(std::format("“{}” could not be mounted: {}", name, error), true);
-                return;
-            }
-            if (open) {
-                this->open(where);
-            }
-            // A disk mounted read-only says why: NTFS left unclean by Windows or by a pull.
-            ++operations_;
-            pool_.submit(
-                core::Priority::visible,
-                [where](const core::CancelToken& /*token*/) {
-                    struct statvfs info{};
-                    return ::statvfs(where.c_str(), &info) == 0 && (info.f_flag & ST_RDONLY) != 0;
-                },
-                [this, alive, name](bool read_only) {
-                    if (!*alive) {
-                        return;
-                    }
-                    --operations_;
-                    show_message(read_only ? std::format("“{}” is read-only: it was not closed "
-                                                         "properly (Windows' chkdsk or ntfsfix -d "
-                                                         "fixes it)",
-                                                         name)
-                                           : std::format("“{}” mounted", name),
-                                 read_only);
-                });
-        });
+    devices_.mount(place.disk.volume, [this, alive = alive_, name = place.label, open](
+                                          const std::filesystem::path& where,
+                                          const std::string& error) {
+        if (!*alive) {
+            return;
+        }
+        --operations_;
+        if (!error.empty()) {
+            show_message(core::trf("“{}” could not be mounted: {}", name, core::tr(error.c_str())),
+                         true);
+            return;
+        }
+        if (open) {
+            this->open(where);
+        }
+        // A disk mounted read-only says why: NTFS left unclean by Windows or by a pull.
+        ++operations_;
+        pool_.submit(
+            core::Priority::visible,
+            [where](const core::CancelToken& /*token*/) {
+                struct statvfs info{};
+                return ::statvfs(where.c_str(), &info) == 0 && (info.f_flag & ST_RDONLY) != 0;
+            },
+            [this, alive, name](bool read_only) {
+                if (!*alive) {
+                    return;
+                }
+                --operations_;
+                show_message(read_only ? core::trf("“{}” is read-only: it was not closed properly "
+                                                   "(Windows' chkdsk or ntfsfix -d fixes it)",
+                                                   name)
+                                       : core::trf("“{}” mounted", name),
+                             read_only);
+            });
+    });
 }
 
 void Browser::extract_here(const std::filesystem::path& archive) {
@@ -4679,8 +4749,9 @@ void Browser::extract_here(const std::filesystem::path& archive) {
             --operations_;
             auto& [names, problem] = found;
             if (names.empty()) {
-                show_message(problem.empty() ? std::string{"The archive is empty"}
-                                             : "The archive cannot be read: " + problem,
+                show_message(problem.empty() ? std::string{core::tr("The archive is empty")}
+                                             : core::trf("The archive cannot be read: {}",
+                                                         core::tr(problem.c_str())),
                              !problem.empty());
                 return;
             }
@@ -4704,8 +4775,8 @@ void Browser::extract_here(const std::filesystem::path& archive) {
                     .from_archive = true},
                    open_batch(Purpose::user, FileOperation::Kind::copy));
             if (!status_bar_.transfer()) {
-                status_bar_.set_transfer(
-                    TransferStatus{.text = "Getting ready to extract…", .fraction = -1.0F});
+                status_bar_.set_transfer(TransferStatus{
+                    .text = core::tr("Getting ready to extract…"), .fraction = -1.0F});
             }
             redraw_();
         });
@@ -4716,7 +4787,7 @@ void Browser::open_from_archive(const Folder& folder, std::vector<fs::Entry> fil
         return;
     }
     if (!open_) {
-        show_message("Nothing here opens files", false);
+        show_message(core::tr("Nothing here opens files"), false);
         return;
     }
     std::vector<std::string> names;
@@ -4724,8 +4795,10 @@ void Browser::open_from_archive(const Folder& folder, std::vector<fs::Entry> fil
     for (const fs::Entry& file : files) {
         names.push_back(file.name);
     }
-    show_message(files.size() == 1 ? std::format("Extracting “{}” to open it…", files.front().name)
-                                   : std::format("Extracting {} files to open them…", files.size()),
+    show_message(files.size() == 1
+                     ? core::trf("Extracting “{}” to open it…", files.front().name)
+                     : core::trnf("Extracting {} files to open them…",
+                                  "Extracting {} files to open them…", files.size(), files.size()),
                  false);
     ++operations_;
     pool_.submit(
@@ -4750,15 +4823,17 @@ void Browser::open_from_archive(const Folder& folder, std::vector<fs::Entry> fil
                 }
             }
             if (opened.empty()) {
-                show_message(result.errors.empty() ? std::string{"Nothing could be extracted"}
-                                                   : result.errors.front(),
+                show_message(result.errors.empty()
+                                 ? std::string{core::tr("Nothing could be extracted")}
+                                 : result.errors.front(),
                              true);
                 return;
             }
             if (!result.errors.empty()) {
-                show_message(std::format("{} could not be opened: {}", result.errors.size(),
-                                         result.errors.front()),
-                             true);
+                show_message(
+                    core::trnf("{} could not be opened: {}", "{} could not be opened: {}",
+                               result.errors.size(), result.errors.size(), result.errors.front()),
+                    true);
             }
             open_(extracted.folder, std::move(opened));
         });
@@ -4781,7 +4856,7 @@ void Browser::mount_image(const std::filesystem::path& image) {
         return;
     }
     const std::string name = image.filename().string();
-    show_message(std::format("Mounting “{}”…", name), false);
+    show_message(core::trf("Mounting “{}”…", name), false);
     ++operations_;
     devices_.mount_image(image, [this, alive = alive_, name](const std::filesystem::path& where,
                                                              const std::string& error) {
@@ -4790,11 +4865,12 @@ void Browser::mount_image(const std::filesystem::path& image) {
         }
         --operations_;
         if (!error.empty()) {
-            show_message(std::format("“{}” could not be mounted: {}", name, error), true);
+            show_message(core::trf("“{}” could not be mounted: {}", name, core::tr(error.c_str())),
+                         true);
             return;
         }
         open(where);
-        show_message(std::format("“{}” mounted, read-only", name), false);
+        show_message(core::trf("“{}” mounted, read-only", name), false);
     });
 }
 
@@ -4825,11 +4901,12 @@ void Browser::unmount_place(const fs::Place& place) {
         }
         --operations_;
         if (error == "in use") {
-            show_message(std::format("“{}” is in use: close the files open from it", name), true);
+            show_message(core::trf("“{}” is in use: close the files open from it", name), true);
         } else if (!error.empty()) {
-            show_message(std::format("“{}” could not be unmounted: {}", name, error), true);
+            show_message(
+                core::trf("“{}” could not be unmounted: {}", name, core::tr(error.c_str())), true);
         } else {
-            show_message(std::format("“{}” unmounted", name), false);
+            show_message(core::trf("“{}” unmounted", name), false);
         }
     });
 }
@@ -4839,7 +4916,7 @@ void Browser::eject_place(const fs::Place& place) {
         return;
     }
     leave_disk(place.path);
-    show_message(std::format("Ejecting “{}”…", place.label), false);
+    show_message(core::trf("Ejecting “{}”…", place.label), false);
     ++operations_;
     devices_.eject(place.disk.volume, [this, alive = alive_, name = place.label,
                                        image = place.disk.image](const std::string& error) {
@@ -4848,13 +4925,14 @@ void Browser::eject_place(const fs::Place& place) {
         }
         --operations_;
         if (error == "in use") {
-            show_message(std::format("“{}” is in use: close the files open from it", name), true);
+            show_message(core::trf("“{}” is in use: close the files open from it", name), true);
         } else if (!error.empty()) {
-            show_message(std::format("“{}” could not be ejected: {}", name, error), true);
+            show_message(core::trf("“{}” could not be ejected: {}", name, core::tr(error.c_str())),
+                         true);
         } else if (image) {
-            show_message(std::format("“{}” unmounted", name), false);
+            show_message(core::trf("“{}” unmounted", name), false);
         } else {
-            show_message(std::format("“{}” can be unplugged now", name), false);
+            show_message(core::trf("“{}” can be unplugged now", name), false);
         }
     });
 }
@@ -5071,7 +5149,7 @@ void Browser::run(Command command, Clock::time_point now) {
             case Command::copy:
             case Command::cut:
             case Command::paste:
-                show_message("The trash only gives back: right click, Restore", false);
+                show_message(core::tr("The trash only gives back: right click, Restore"), false);
                 return;
             case Command::trash:
                 erase();  // from the trash, only for good
@@ -5088,10 +5166,10 @@ void Browser::run(Command command, Clock::time_point now) {
             case Command::paste:
             case Command::trash:
             case Command::erase:
-                show_message(std::string{kArchiveReadOnly}, false);
+                show_message(core::tr(kArchiveReadOnly), false);
                 return;
             case Command::open_terminal:
-                show_message("A terminal cannot open inside an archive", false);
+                show_message(core::tr("A terminal cannot open inside an archive"), false);
                 return;
             default:
                 break;
@@ -5168,7 +5246,7 @@ void Browser::run(Command command, Clock::time_point now) {
             if (transfers_.pending() > 0) {
                 cancel_transfer();
             } else {
-                show_message("Nothing is being copied, moved or deleted", false);
+                show_message(core::tr("Nothing is being copied, moved or deleted"), false);
             }
             break;
         case Command::context_menu:
@@ -5245,7 +5323,7 @@ bool Browser::open_selection() {
         return false;
     }
     if (folder->is_trash()) {
-        show_message("Restore it first to open it", false);
+        show_message(core::tr("Restore it first to open it"), false);
         return true;
     }
     if (folder->is_archive() && !pick_) {
@@ -5340,9 +5418,9 @@ void Browser::set_pick(Pick pick, Chosen chosen, std::function<void()> cancel) {
     }
     std::string accept = now.accept_label;
     if (accept.empty() && now.save) {
-        accept = "Save";
+        accept = core::tr("Save");
     } else if (accept.empty()) {
-        accept = now.folders ? "Select" : "Open";
+        accept = now.folders ? core::tr("Select") : core::tr("Open");
     }
     pick_bar_.set_accept_label(accept);
     pick_bar_.set_save(now.save && now.files.empty() ? std::optional<std::string>{now.name}
@@ -5531,9 +5609,9 @@ void Browser::accept_pick() {
                 only_folders =
                     only_folders || (entry.is_directory() && folder->is_selected(entry.name));
             }
-            std::string message = several ? "Choose files" : "Choose a file";
+            std::string message = several ? core::tr("Choose files") : core::tr("Choose a file");
             if (only_folders) {
-                message = "Folders cannot be chosen here, only files";
+                message = core::tr("Folders cannot be chosen here, only files");
             }
             show_message(message, false);
         }
@@ -5556,21 +5634,21 @@ void Browser::save_pick() {
     }
     const std::string name = pick_bar_.name();
     if (name.empty() || name == "." || name == "..") {
-        show_message("Type a name for the file", false);
+        show_message(core::tr("Type a name for the file"), false);
         pick_bar_.set_name_focused(true);
         return;
     }
     if (name.find('/') != std::string::npos) {
-        show_message("A name cannot hold \u201c/\u201d", true);
+        show_message(core::tr("A name cannot hold “/”"), true);
         pick_bar_.set_name_focused(true);
         return;
     }
     if (folder->is_trash()) {
-        show_message("Nothing can be saved in the trash", false);
+        show_message(core::tr("Nothing can be saved in the trash"), false);
         return;
     }
     if (folder->is_archive()) {
-        show_message("Nothing can be saved inside an archive", false);
+        show_message(core::tr("Nothing can be saved inside an archive"), false);
         return;
     }
     const std::filesystem::path target = folder->path() / name;
@@ -5587,15 +5665,15 @@ void Browser::save_pick() {
         return;
     }
     confirm_.open(
-        std::format("Replace \u201c{}\u201d?", name),
-        std::format("A file with this name is already in {}.", folder->path().filename().string()),
-        "Replace",
+        core::trf("Replace “{}”?", name),
+        core::trf("A file with this name is already in {}.", folder->path().filename().string()),
+        core::tr("Replace"),
         [this, target](bool confirmed) {
             if (confirmed) {
                 choose({target});
             }
         },
-        "The application writes its file over it.");
+        core::tr("The application writes its file over it."));
 }
 
 void Browser::save_files_into(const std::filesystem::path& folder) {
@@ -5616,21 +5694,20 @@ void Browser::save_files_into(const std::filesystem::path& folder) {
         choose(std::move(paths));
         return;
     }
-    std::string detail = std::format("\u201c{}\u201d", there.front());
-    if (there.size() > 1) {
-        detail += std::format(" and {} more", there.size() - 1);
-    }
-    detail += std::format(" already in {}.", folder.filename().string());
+    std::string detail =
+        there.size() == 1
+            ? core::trf("“{}” already in {}.", there.front(), folder.filename().string())
+            : core::trf("“{}” and {} more already in {}.", there.front(), there.size() - 1,
+                        folder.filename().string());
     confirm_.open(
-        there.size() == 1 ? std::string{"Replace a file?"}
-                          : std::format("Replace {} files?", there.size()),
-        std::move(detail), "Replace",
+        core::trnf("Replace a file?", "Replace {} files?", there.size(), there.size()),
+        std::move(detail), core::tr("Replace"),
         [this, paths = std::move(paths)](bool confirmed) mutable {
             if (confirmed) {
                 choose(std::move(paths));
             }
         },
-        "The application writes its files over them.");
+        core::tr("The application writes its files over them."));
 }
 
 void Browser::choose(std::vector<std::filesystem::path> paths) {
@@ -5638,11 +5715,12 @@ void Browser::choose(std::vector<std::filesystem::path> paths) {
         return;
     }
     if (!pick_->multiple && !pick_->save && paths.size() > 1) {
-        show_message(pick_->folders ? "Choose one folder" : "Choose one file", false);
+        show_message(pick_->folders ? core::tr("Choose one folder") : core::tr("Choose one file"),
+                     false);
         return;
     }
     if (const std::shared_ptr<Folder> shown = current_folder(); shown && shown->is_archive()) {
-        show_message("What is inside an archive cannot be chosen", false);
+        show_message(core::tr("What is inside an archive cannot be chosen"), false);
         return;  // the application would get paths that are not on disk
     }
     Picked picked;
@@ -5662,11 +5740,11 @@ void Browser::open_terminal() {
         return;
     }
     if (folder->is_trash()) {
-        show_message("Restore it first to open it", false);
+        show_message(core::tr("Restore it first to open it"), false);
         return;
     }
     if (folder->is_archive()) {
-        show_message("A terminal cannot open inside an archive", false);
+        show_message(core::tr("A terminal cannot open inside an archive"), false);
         return;
     }
     const fs::Entry* const cursor = folder->cursor_entry();

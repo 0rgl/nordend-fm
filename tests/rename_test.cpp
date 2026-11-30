@@ -119,6 +119,13 @@ TEST_CASE("operations: names that cannot be") {
     CHECK(ops::name_problem(std::string(255, 'x')) == std::nullopt);
 }
 
+TEST_CASE("operations: a default name from a catalog never leads out of the folder") {
+    CHECK(ops::default_name("Nowy katalog", "New Folder") == "Nowy katalog");
+    CHECK(ops::default_name("Nowy/katalog", "New Folder") == "New Folder");
+    CHECK(ops::default_name("..", "New Folder") == "New Folder");
+    CHECK(ops::default_name("", "New Folder") == "New Folder");
+}
+
 TEST_CASE("operations: a new folder takes the first free name") {
     TempDir dir;
     CHECK(ops::make_folder(dir.path, "New Folder").name == "New Folder");

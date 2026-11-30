@@ -20,6 +20,7 @@
 #include "archive_text.hpp"
 #include "draw_helpers.hpp"
 #include "nordend/archive/archive.hpp"
+#include "nordend/core/i18n.hpp"
 #include "nordend/core/log.hpp"
 #include "nordend/fs/icon.hpp"
 #include "nordend/picture/image.hpp"
@@ -62,9 +63,9 @@ preview::Content load_from_archive(const preview::Provider& provider, preview::R
         }
         info.permissions = preview::permissions_text(mode);
         if (source.entry && source.entry->unreadable == archive::Unreadable::encrypted) {
-            info.error = "it is encrypted";
+            info.error = core::translatable("it is encrypted");
         } else if (source.entry && source.entry->unreadable == archive::Unreadable::method) {
-            info.error = "its compression is not read yet";
+            info.error = core::translatable("its compression is not read yet");
         }
         return info;
     }
@@ -77,7 +78,7 @@ preview::Content load_from_archive(const preview::Provider& provider, preview::R
                              .items = std::nullopt,
                              .hidden_items = 0,
                              .created_ns = std::nullopt,
-                             .error = "out of memory"};
+                             .error = core::translatable("out of memory")};
     }
     const archive::Read read = archive::read_archive_entry(
         source.archive, source.format, *source.entry, fd, kMaxArchiveEntryBytes);
@@ -85,7 +86,7 @@ preview::Content load_from_archive(const preview::Provider& provider, preview::R
         ::close(fd);
         preview::Info info;
         info.error = read.failure == archive::Failure::too_large
-                         ? "too large to show from inside the archive"
+                         ? core::translatable("too large to show from inside the archive")
                          : read.detail;
         return info;
     }
@@ -689,7 +690,7 @@ void QuickLook::draw_image(ui::Renderer& renderer, const ui::Rect& area,
         icons.draw(renderer, fs::icon_name(*mime_, typed), x, y, kCardIcon,
                    palette.on_surface_variant.with_alpha(fade));
         if (loaded != nullptr && !loaded->error().empty()) {
-            draw_centered(renderer, loaded->error(), area, y + kCardIcon + 16.0F, 13.0F,
+            draw_centered(renderer, translated(loaded->error()), area, y + kCardIcon + 16.0F, 13.0F,
                           palette.error.with_alpha(fade));
         }
     } else {
@@ -851,9 +852,11 @@ void QuickLook::draw_text(ui::Renderer& renderer, const ui::Rect& area,
     // name   C++   UTF-8   CRLF   3449 lines   120 kB
     std::string caption = entry.name;
     if (!text.language.empty()) {
-        caption += "   " + text.language;
+        caption += "   " + translated(text.language);
         if (text::looks_minified(text)) {
-            caption += " (minified)";
+            // TRANSLATORS: after a language name in a caption ("JavaScript (minified)"); keep the
+            // space in front
+            caption += core::tr(" (minified)");
         }
     }
     caption += "   ";
@@ -863,11 +866,11 @@ void QuickLook::draw_text(ui::Renderer& renderer, const ui::Rect& area,
     }
     caption += "   ";
     if (text.tail) {
-        caption += std::format("last {} lines", count);
+        caption += core::trnf("last {} line", "last {} lines", count, count);
     } else if (text.truncated) {
-        caption += std::format("first {} lines", count);
+        caption += core::trnf("first {} line", "first {} lines", count, count);
     } else {
-        caption += count == 1 ? std::string{"1 line"} : std::format("{} lines", count);
+        caption += core::trnf("{} line", "{} lines", count, count);
     }
     caption += "   " + format_size(entry.size);
     draw_caption(renderer, area, palette, caption, fade);
@@ -890,19 +893,19 @@ void QuickLook::draw_card(ui::Renderer& renderer, const ui::Rect& area,
 
     std::vector<Row> rows;
     if (!entry.is_directory()) {
-        rows.push_back({.label = "Size", .value = format_size(entry.size)});
+        rows.push_back({.label = core::tr("Size"), .value = format_size(entry.size)});
     } else if (info != nullptr && info->items) {
-        rows.push_back({.label = "Items", .value = std::format("{}", *info->items)});
+        rows.push_back({.label = core::tr("Items"), .value = std::format("{}", *info->items)});
     }
-    rows.push_back({.label = "Modified", .value = format_time(entry.modified_ns)});
+    rows.push_back({.label = core::tr("Modified"), .value = format_time(entry.modified_ns)});
     if (info != nullptr && !info->permissions.empty()) {
-        rows.push_back({.label = "Permissions",
+        rows.push_back({.label = core::tr("Permissions"),
                         .value = info->permissions,
                         .typeface = ui::Typeface::monospace});
-        rows.push_back({.label = "Owner", .value = info->owner + " · " + info->group});
+        rows.push_back({.label = core::tr("Owner"), .value = info->owner + " · " + info->group});
     }
     if (info != nullptr && !info->link_target.empty()) {
-        rows.push_back({.label = "Link to", .value = info->link_target});
+        rows.push_back({.label = core::tr("Link to"), .value = info->link_target});
     }
     const bool error = info != nullptr && !info->error.empty();
     const float height = 32.0F + kCardIcon + 20.0F + 24.0F + 20.0F + 4.0F +
@@ -928,7 +931,8 @@ void QuickLook::draw_card(ui::Renderer& renderer, const ui::Rect& area,
         y += kRowHeight;
     }
     if (error) {
-        draw_centered(renderer, info->error, card, y, 13.0F, palette.error.with_alpha(fade));
+        draw_centered(renderer, translated(info->error), card, y, 13.0F,
+                      palette.error.with_alpha(fade));
     }
 }
 
@@ -948,12 +952,12 @@ void QuickLook::draw_archive(ui::Renderer& renderer, const ui::Rect& area,
             rows.emplace_back(label, std::move(value));
         }
     };
-    add("Size", format_size(entry.size));
-    add("Contains", held.contains);
-    add("Unpacked", held.unpacked);
-    add("Encrypted", held.encrypted);
-    add("Not readable yet", held.unsupported);
-    add("Modified", format_time(entry.modified_ns));
+    add(core::tr("Size"), format_size(entry.size));
+    add(core::tr("Contains"), held.contains);
+    add(core::tr("Unpacked"), held.unpacked);
+    add(core::tr("Encrypted"), held.encrypted);
+    add(core::tr("Not readable yet"), held.unsupported);
+    add(core::tr("Modified"), format_time(entry.modified_ns));
     const std::string problem = archive_problem(archive);
 
     // Its first entries, as many as there is room for, then how many more.
@@ -1020,7 +1024,7 @@ void QuickLook::draw_archive(ui::Renderer& renderer, const ui::Rect& area,
         y += kEntryHeight;
     }
     if (left > 0) {
-        draw_centered(renderer, std::format("and {} more", left), card, y + 2.0F, 12.0F,
+        draw_centered(renderer, core::trf("and {} more", left), card, y + 2.0F, 12.0F,
                       palette.on_surface_variant.with_alpha(fade));
     }
 }

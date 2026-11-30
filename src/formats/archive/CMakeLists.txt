@@ -6,3 +6,4 @@ target_include_directories(nordend_formats_archive PUBLIC include)
 target_link_libraries(nordend_formats_archive
     PUBLIC nordend::archive
     PRIVATE PkgConfig::ZLIB nordend::warnings)
+target_include_directories(nordend_formats_archive PRIVATE ${PROJECT_SOURCE_DIR}/src/core/include)

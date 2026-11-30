@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <memory>
 #include <span>
 #include <string>
@@ -96,5 +97,29 @@ struct RenamePlan {
 // gets a new name takes its sidecars along, also selected ones, which are left out of items.
 [[nodiscard]] RenamePlan plan_renames(std::span<const RenameItem> items, const RenameRules& rules,
                                       std::span<const std::string> entries);
+
+struct NameChange {
+    std::string from;
+    std::string to;
+
+    bool operator==(const NameChange&) const = default;
+};
+
+struct BatchRenamed {
+    std::vector<NameChange> renamed;  // the changes made, as asked: all of them, or none
+    std::size_t sidecars{0};          // darktable sidecars that followed
+    std::string problem;              // why nothing was renamed, ready to show; empty when all were
+    // When putting things back failed too: where each such entry is now, ready to show.
+    std::vector<std::string> stranded;
+};
+
+// Renames entries of directory all at once (a plan_renames() plan's items), each with the darktable
+// sidecars it has now. A rename goes once nothing stands on its new name, so a chain goes from its
+// end; only a cycle (a swap), or a change of case where case does not count, takes a hidden name
+// first. Nothing is ever replaced (RENAME_NOREPLACE; a check first on file systems without it).
+// When a step fails, the steps done are undone in reverse: all or nothing. Changes naming anything
+// but an entry of directory, or two wanting one name, are refused. Blocking: run it on a worker.
+[[nodiscard]] BatchRenamed rename_batch(const std::filesystem::path& directory,
+                                        std::span<const NameChange> changes);
 
 }  // namespace nordend::fs

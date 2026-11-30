@@ -13,7 +13,7 @@ namespace nordend::views {
 
 struct FileOperation {
     enum class Kind : std::uint8_t {
-        rename,   // one item: from the old name to the new (its sidecars follow)
+        rename,   // items of one folder: from the old names to the new (their sidecars follow)
         create,   // one item: to = the new folder or file; from = its template, or empty
         copy,     // undone by trashing the copies
         move,     // undone by moving them back
@@ -34,8 +34,8 @@ struct FileOperation {
 };
 
 // What the operation did, for "Undone: ..." and "Redone: ...": "“P1.ORF” is “Lake.ORF” again",
-// "3 items moved to the trash", "“a.txt” restored", "2 items back in photos", "“tool” can run
-// as a program", "2 items can no longer run as programs".
+// "12 items renamed", "3 items moved to the trash", "“a.txt” restored", "2 items back in photos",
+// "“tool” can run as a program", "2 items can no longer run as programs".
 [[nodiscard]] std::string describe(const FileOperation& operation);
 
 }  // namespace nordend::views

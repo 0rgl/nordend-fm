@@ -2176,34 +2176,27 @@ void Browser::start_inverse(const FileOperation& operation, Purpose purpose) {
                 });
             return;
         case FileOperation::Kind::rename: {
-            const fs::PlacedItem item = operation.items.front();
+            if (operation.items.empty()) {
+                return;
+            }
+            const std::filesystem::path directory = operation.items.front().to.parent_path();
+            std::vector<fs::NameChange> back;
+            back.reserve(operation.items.size());
+            for (const fs::PlacedItem& item : operation.items) {
+                back.push_back(
+                    {.from = item.to.filename().string(), .to = item.from.filename().string()});
+            }
             undoing_ = true;
             ++operations_;
             pool_.submit(
                 core::Priority::visible,
-                [item](const core::CancelToken& /*token*/) {
-                    return fs::rename_entry(item.to.parent_path(), item.to.filename().string(),
-                                            item.from.filename().string());
+                [directory, back = std::move(back)](const core::CancelToken& /*token*/) {
+                    return fs::rename_batch(directory, back);
                 },
-                [this, alive = alive_, item, purpose](const fs::Renamed& renamed) {
-                    if (!*alive) {
-                        return;
-                    }
-                    --operations_;
-                    if (renamed.error) {
-                        undoing_ = false;
-                        show_message(renamed.problem, true);
-                        return;
-                    }
-                    record({.kind = FileOperation::Kind::rename,
-                            .items = {{.from = item.to, .to = item.from}},
-                            .modes = {}},
-                           purpose, !renamed.problem.empty());
-                    forget_thumbnails({.moved = {{.from = item.to, .to = item.from}},
-                                       .files = {},
-                                       .folders = {}});
-                    if (!renamed.problem.empty()) {
-                        show_message(renamed.problem, true);
+                [this, alive = alive_, directory, purpose](const fs::BatchRenamed& result) {
+                    if (*alive) {
+                        --operations_;
+                        renamed(directory, result, purpose);
                     }
                 });
             return;
@@ -2811,6 +2804,99 @@ void Browser::rename(const std::shared_ptr<Folder>& folder, const std::string& f
             }
             editor_.finished(true);
         });
+}
+
+void Browser::rename_entries(std::vector<fs::NameChange> changes) {
+    const std::shared_ptr<Folder> folder = current_folder();
+    if (!folder || folder->is_trash() || folder->is_archive() || changes.empty()) {
+        return;
+    }
+    ++operations_;
+    pool_.submit(
+        core::Priority::visible,
+        [directory = folder->path(), changes = std::move(changes)](
+            const core::CancelToken& /*token*/) { return fs::rename_batch(directory, changes); },
+        [this, alive = alive_, folder](const fs::BatchRenamed& result) {
+            if (!*alive) {
+                return;
+            }
+            --operations_;
+            if (result.problem.empty() && current_folder() == folder) {
+                std::vector<std::string> names;
+                names.reserve(result.renamed.size());
+                for (const fs::NameChange& change : result.renamed) {
+                    names.push_back(change.to);
+                }
+                folder->expect_names(names);
+            }
+            renamed(folder->path(), result, Purpose::user);
+        });
+}
+
+void Browser::renamed(const std::filesystem::path& directory, const fs::BatchRenamed& result,
+                      Purpose purpose) {
+    if (!result.problem.empty()) {
+        if (purpose != Purpose::user) {
+            undoing_ = false;
+        }
+        std::string text = result.problem;
+        for (const std::string& stranded : result.stranded) {
+            text = core::trf("{}; {}", text, stranded);
+        }
+        show_message(std::move(text), true);
+        return;
+    }
+    FileOperation operation{.kind = FileOperation::Kind::rename, .items = {}, .modes = {}};
+    operation.items.reserve(result.renamed.size());
+    for (const fs::NameChange& change : result.renamed) {
+        operation.items.push_back({.from = directory / change.from, .to = directory / change.to});
+    }
+    // An old name another entry of the batch took (a swap, a renumbering) is that entry's now:
+    // its thumbnails go even so, burst photos having the same mtime to the second.
+    Forgotten forgotten;
+    for (const fs::PlacedItem& item : operation.items) {
+        if (std::ranges::find(operation.items, item.from, &fs::PlacedItem::to) !=
+            operation.items.end()) {
+            forgotten.files.push_back(item.from);
+        } else {
+            forgotten.moved.push_back(item);
+        }
+    }
+    forget_thumbnails(std::move(forgotten));
+    const std::size_t count = operation.items.size();
+    const std::string first = result.renamed.empty() ? std::string{} : result.renamed.front().to;
+    if (purpose != Purpose::user && count > 1) {
+        if (const std::shared_ptr<Folder> folder = current_folder();
+            folder && folder->path() == directory) {
+            std::vector<std::string> names;
+            names.reserve(count);
+            for (const fs::NameChange& change : result.renamed) {
+                names.push_back(change.to);
+            }
+            folder->expect_names(names);
+        }
+    }
+    record(std::move(operation), purpose, false);
+    if (purpose != Purpose::user || count == 0) {
+        return;
+    }
+    const std::size_t sidecars = result.sidecars;
+    if (count == 1) {
+        if (sidecars > 0) {
+            show_message(
+                core::trnf("Renamed {} with {} darktable sidecar",
+                           "Renamed {} with {} darktable sidecars", sidecars, first, sidecars),
+                false);
+        }
+        return;
+    }
+    std::string text = core::trnf("Renamed {} item", "Renamed {} items", count, count);
+    if (sidecars > 0) {
+        text = core::trf("{}; {}", text,
+                         core::trnf("{} darktable sidecar followed",
+                                    "{} darktable sidecars followed", sidecars, sidecars));
+    }
+    show_message(std::move(text), false);
 }
 
 void Browser::open(const std::filesystem::path& directory) {

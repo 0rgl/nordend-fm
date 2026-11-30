@@ -19,7 +19,7 @@ std::string describe(const FileOperation& operation) {
                                  operation.items.front().from.filename().string(),
                                  operation.items.front().to.filename().string());
             }
-            break;
+            return core::trnf("{} item renamed", "{} items renamed", count, count);
         case FileOperation::Kind::trash:
             if (count == 1) {
                 return core::trf("“{}” moved to the trash",

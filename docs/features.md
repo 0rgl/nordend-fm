@@ -273,8 +273,10 @@ README's [What's next](../README.md#whats-next).
   - refused before anything moves: a folder into itself, or more than the free space.
 - **Undo** (Ctrl+Z, in any view and in Quick Look) the last operation on files, and redo it
   (Ctrl+Shift+Z):
-  - a rename gets its old name back, darktable sidecars included; a move goes back where it came
-    from, across disks too; a Delete is restored; a restore goes back to the trash;
+  - a rename gets its old name back, darktable sidecars included, and a batch of renames all
+    of their names in one step; if a name was taken meanwhile nothing moves, and the status bar
+    says which; a move goes back where it came from, across disks too; a Delete is restored; a
+    restore goes back to the trash;
   - copies and new folders or files go to the trash, never deleted, so even an undo can be
     undone; a new folder only while it is empty, a new file only while it is as it was made;
   - after a merge only what the copy or move put there that was not there goes (a move's files

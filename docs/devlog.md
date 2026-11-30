@@ -4,6 +4,45 @@ Work log, newest first. Each entry: what was done, decisions, measurements, open
 
 ---
 
+## 2026-11-30 — Batch renaming, second part: the renames (#20)
+
+**Done**
+- `fs::rename_batch()` renames entries of one folder all at once, as a plan from
+  `plan_renames()` says, each with the darktable sidecars it has at that moment. A rename goes
+  once nothing stands on its new name: a chain (1→2, 2→3) from its end, each rename freeing the
+  name the next one waits for. Only a cycle (a swap) takes a hidden `.nordend-rename-` name
+  first, for one of its entries. Every step is `renameat2(RENAME_NOREPLACE)` within the folder,
+  opened once as a descriptor and listed through it (a check first where the file system has
+  no `RENAME_NOREPLACE`): nothing is ever replaced, even by a file another program made since
+  the plan. When a step fails, the steps done are undone in reverse and nothing is renamed; if
+  putting back fails too, the message says where each entry is. A change naming anything but
+  an entry of the folder (`/`, `..`, empty) is refused, and so is a folder whose names cannot
+  be read (the sidecars could not follow), before anything moves.
+- A first version moved every entry through a hidden name. The review found the cost: an
+  undone F2 became "removed, added" for the watcher instead of a rename, so the cursor no longer
+  followed the file, and an end mid-batch (a logout, the OOM killer) would leave entries under
+  random hidden names. 200 files renumbered by one take 200 renames now, not 400.
+- `Browser::rename_entries()`: the batch on a worker, the new names selected, the thumbnails
+  following them, one operation for Ctrl+Z ("Undone: 12 items renamed"), "Renamed 12 items; 3
+  darktable sidecars followed". The panel that calls it comes next.
+- Ctrl+Z and Ctrl+Shift+Z of any rename, F2's single one too, go through `rename_batch()`, all
+  or nothing: a name taken meanwhile leaves everything where it is and says so. A batch undone
+  has its names selected again; one renamed with sidecars says so, as F2 does.
+- Thumbnails after a swap or a renumbering: a moved item's old thumbnails are kept when its old
+  name is there again (an undo), and in a batch the old name may be another file's now, burst
+  photos having the same mtime to the second, which is all the cache compares. A batch forgets
+  the thumbnails of an old name another of its entries took, whatever is there; a move, the
+  trash and a restore keep their rule (a skipped item has both names and keeps its thumbnails).
+- Where case does not count (FAT and exFAT on cards, casefolded ext4), "a.JPG" to "a.jpg" finds
+  the entry itself under its new name: `RENAME_NOREPLACE` says it exists. When both names are
+  one inode, the rename goes through a hidden name. F2 has the same limit, left for later.
+- Two changes wanting one name (a sidecar's, found at that moment, perhaps) are refused before
+  anything moves.
+- Five new texts in the eight catalogs. A message with two counts ("{} items with {} sidecars")
+  is split in two, as Polish and Russian need a plural form for each.
+
+---
+
 ## 2026-11-30 — Batch renaming, first part: names from rules (#20)
 
 **Done**

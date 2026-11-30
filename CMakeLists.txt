@@ -261,6 +261,8 @@ if(NORDEND_TRANSLATIONS)
                 ${po_files}
         VERBATIM)
     add_custom_target(nordend-translations ALL DEPENDS ${catalogs} "${NORDEND_DESKTOP_FILE}")
+    # Built with nordend, so a package that builds only the programs it installs has them too.
+    add_dependencies(nordend nordend-translations)
 endif()
 
 # ---------------------------------------------------------------------------

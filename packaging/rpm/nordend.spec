@@ -100,6 +100,7 @@ cp -p third_party/tabler-icons/LICENSE tabler-icons-LICENSE
 
 %install
 %cmake_install
+%find_lang %{name}
 
 %check
 desktop-file-validate %{buildroot}%{_datadir}/applications/nordend.desktop
@@ -108,7 +109,7 @@ test -x %{_vpath_builddir}/tests/nordend-tests
 %ctest
 %endif
 
-%files
+%files -f %{name}.lang
 %license LICENSE
 %license wuffs-LICENSE-MIT wuffs-LICENSE-APACHE fzy-LICENSE tabler-icons-LICENSE
 %doc README.md CHANGELOG.md THIRD_PARTY.md docs/config.example.toml

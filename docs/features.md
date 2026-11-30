@@ -97,6 +97,9 @@ README's [What's next](../README.md#whats-next).
 - **Every shortcut on one card:** F1 or "?" lists them all, from the same table the code runs on,
   and a test checks that the card and the behaviour agree. In a window too low for them all, the
   groups scroll under the title (wheel, touchpad, arrows, Page Up/Down, Home/End, its scrollbar).
+- **Shortcuts on any keyboard layout:** with a Cyrillic, Greek or other non-Latin layout active,
+  Ctrl, Alt and Super shortcuts work by the keys' place on the Latin layout of the keymap (Ctrl+С
+  is Ctrl+C), as in GTK and Qt applications; letters typed without them stay the layout's own.
 
 ## Photos first
 

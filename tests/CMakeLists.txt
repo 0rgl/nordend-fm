@@ -28,6 +28,7 @@ add_executable(nordend-tests
     folder_tree_test.cpp
     gtk_colors_test.cpp
     header_test.cpp
+    keyboard_layout_test.cpp
     format_test.cpp
     icon_test.cpp
     helpers_test.cpp

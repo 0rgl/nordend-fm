@@ -54,8 +54,10 @@ jobs:
       - name: Translation template up to date
         run: |
           sh scripts/update-po.sh
-          # Source line numbers (#:) differ between gettext versions: only the texts count.
-          git diff --exit-code -I '^"POT-Creation-Date:' -I '^#: ' -- po/
+          # Source line numbers (#:) differ between gettext versions: only the texts count. The
+          # catalogs are not compared: msgmerge wraps them differently from one version to the
+          # next, and the build checks each one (msgfmt --check).
+          git diff --exit-code -I '^"POT-Creation-Date:' -I '^#: ' -- po/nordend.pot
 
   test:
     name: ${{ matrix.name }}

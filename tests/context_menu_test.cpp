@@ -256,11 +256,11 @@ TEST_CASE("context menu: the items for one entry, several, empty space; paste on
     CHECK(f.press(key(XKB_KEY_Escape)));
     CHECK_FALSE(f.menu().is_open());
 
-    // Several: no Rename. A folder: Open With and a terminal too.
+    // Several: Rename opens the batch rename card. A folder: Open With and a terminal too.
     f.select({"a.txt", "b.txt"});
     f.browser.open_menu(100, 100, false);
     CHECK(ids(f.menu().items()) == Names{"open", "open_with", "compress_zip", "compress_tar",
-                                         "copy", "cut", "-paste", "create_link", "-rename", "trash",
+                                         "copy", "cut", "-paste", "create_link", "rename", "trash",
                                          "erase", "sort"});
     f.menu().close();
     f.select({"sub"});
@@ -320,7 +320,7 @@ TEST_CASE("context menu: config.toml's actions where they fit, grouped, run on t
     f.browser.open_menu(100, 100, false);
     CHECK(ids(f.menu().items()) == Names{"open", "open_with", "action:0", "actions:Archive",
                                          "compress_zip", "compress_tar", "copy", "cut", "-paste",
-                                         "create_link", "-rename", "trash", "erase", "sort"});
+                                         "create_link", "rename", "trash", "erase", "sort"});
     CHECK(f.menu().items()[2].separator);
     CHECK(f.menu().items()[2].label == "Edit Text");
     const MenuItem& group = f.menu().items()[3];

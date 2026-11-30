@@ -51,6 +51,7 @@
 #include "nordend/views/path_entry.hpp"
 #include "nordend/views/pick_bar.hpp"
 #include "nordend/views/quick_look.hpp"
+#include "nordend/views/rename_panel.hpp"
 #include "nordend/views/shortcuts.hpp"
 #include "nordend/views/shortcuts_overlay.hpp"
 #include "nordend/views/sidebar.hpp"
@@ -699,6 +700,8 @@ public:
 
     [[nodiscard]] const ConfirmDialog& confirm_dialog() const noexcept { return confirm_; }
 
+    [[nodiscard]] const RenamePanel& rename_panel() const noexcept { return rename_panel_; }
+
     [[nodiscard]] const PickBar& pick_bar() const noexcept { return pick_bar_; }
 
     // "New File": makes name (from a template when from is set) in the folder shown, puts the
@@ -979,6 +982,8 @@ private:
     void open_terminal();
     void rename(const std::shared_ptr<Folder>& folder, const std::string& from,
                 const std::string& to);
+    // The same as the public one, in folder: the one the batch rename card was opened for.
+    void rename_entries(const std::shared_ptr<Folder>& folder, std::vector<fs::NameChange> changes);
     // A batch of renames in directory done (or refused): recorded for Ctrl+Z as purpose, the
     // thumbnails following the names.
     void renamed(const std::filesystem::path& directory, const fs::BatchRenamed& result,
@@ -1099,6 +1104,7 @@ private:
     NameEditor editor_;
     ConflictDialog conflict_;
     ConfirmDialog confirm_;
+    RenamePanel rename_panel_;
     ContextMenu menu_;
     CommandPalette palette_;
     std::vector<std::string> palette_recent_;

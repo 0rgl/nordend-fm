@@ -263,6 +263,9 @@ method behind it ([Speed](#speed)), and each safety guarantee with how it is kep
   become files); rubber-band selection; the system clipboard
 - Symbolic links from the menu ("Create Link"), never made over anything; undo sends them to the
   trash, never what they lead to
+- Batch renaming: F2 on several files finds and replaces (plain text or a regular expression)
+  and numbers them, every new name and every conflict shown before anything moves, undone in
+  one step
 - Actions of your own in the context menu (`[[action]]` in `config.toml`, like Thunar's custom
   actions): a name, a command, and which files they fit
 - Archives: zip, tar, tar.gz and .gz open like folders (read by Nordend's own code in the caged
@@ -456,7 +459,7 @@ order:
   tags); more archive formats (7z, xz, zstd)
 - Colour labels and star ratings of your own, not tied to any raw editor
 - A Quick Look for photographers: 100 % zoom, EXIF, histogram, comparison
-- A dual pane, a queue of operations and batch renaming
+- A dual pane and a queue of operations
 - More languages; plugins in Luau (one system, each plugin caged, for things outside Nordend
   such as local AI search)
 

@@ -305,7 +305,7 @@ constexpr std::array kShortcuts{
     // Files
     Shortcut{.group = core::translatable("Files"),
              .keys = "F2",
-             .action = core::translatable("Rename"),
+             .action = core::translatable("Rename (several: find, replace, number)"),
              .scope = scope::kViews | scope::kQuickLook,
              .keysyms = {XKB_KEY_F2},
              .command = Command::rename},

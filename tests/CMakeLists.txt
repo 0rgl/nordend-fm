@@ -59,6 +59,7 @@ add_executable(nordend-tests
     preview_test.cpp
     quick_look_test.cpp
     rename_test.cpp
+    rename_panel_test.cpp
     renderer_runs_test.cpp
     save_test.cpp
     scroll_bar_test.cpp

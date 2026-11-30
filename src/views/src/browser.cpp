@@ -184,6 +184,7 @@ Browser::Browser(core::EventLoop& loop, core::WorkerPool& pool, fs::DirectoryWat
               [this](std::string problem) { show_message(std::move(problem), true); }},
       conflict_{redraw},
       confirm_{redraw},
+      rename_panel_{pool, redraw},
       menu_{std::move(redraw)},
       palette_{redraw_},
       trash_model_{loop, pool, watcher, std::move(mime)},
@@ -783,7 +784,9 @@ void Browser::paste_text() {
                              return;
                          }
                          // Into the field that has the keyboard, in take_key()'s order.
-                         if (palette_.is_open()) {
+                         if (rename_panel_.is_open()) {
+                             rename_panel_.paste(*text);
+                         } else if (palette_.is_open()) {
                              palette_.paste(*text);
                          } else if (path_entry_.active()) {
                              path_entry_.paste(*text);
@@ -812,7 +815,9 @@ bool Browser::text_field_key(const ui::KeyEvent& event) {
         return false;
     }
     std::string text;
-    if (palette_.is_open()) {
+    if (rename_panel_.is_open()) {
+        text = cut ? rename_panel_.cut() : rename_panel_.field().selected_text();
+    } else if (palette_.is_open()) {
         text = cut ? palette_.cut() : palette_.field().selected_text();
     } else if (path_entry_.active()) {
         text = cut ? path_entry_.cut() : path_entry_.field().selected_text();
@@ -2286,7 +2291,40 @@ void Browser::start_rename() {
     if (entry == nullptr) {
         return;
     }
-    editor_.start(folder, entry->name, entry->is_directory());
+    const std::vector<std::string> names = targets(*folder);
+    if (names.size() < 2) {
+        editor_.start(folder, entry->name, entry->is_directory());
+        return;
+    }
+    if (folder->is_archive()) {
+        show_message(core::tr(kArchiveReadOnly), false);
+        return;
+    }
+    if (folder->is_trash()) {
+        show_message(core::tr("The trash only gives back: right click, Restore"), false);
+        return;
+    }
+    // Several: the batch rename card, the items in the view's order. Every name of the folder
+    // counts against the new ones, the hidden ones too.
+    const std::unordered_set<std::string_view> selected(names.begin(), names.end());
+    const fs::Listing& listing = folder->model().listing();
+    std::vector<fs::RenameItem> items;
+    std::vector<std::string> entries;
+    items.reserve(names.size());
+    entries.reserve(listing.entries().size() + listing.hidden().size());
+    for (const fs::Entry& listed : listing.entries()) {
+        entries.push_back(listed.name);
+        if (selected.contains(listed.name)) {
+            items.push_back({.name = listed.name, .folder = listed.is_directory()});
+        }
+    }
+    for (const fs::Entry& left_out : listing.hidden()) {
+        entries.push_back(left_out.name);
+    }
+    rename_panel_.open(std::move(items), std::move(entries),
+                       [this, folder](std::vector<fs::NameChange> changes) {
+                           rename_entries(folder, std::move(changes));
+                       });
 }
 
 void Browser::new_folder() {
@@ -2516,9 +2554,7 @@ std::vector<MenuItem> Browser::entry_menu(const std::shared_ptr<Folder>& folder)
     if (!folder->is_archive()) {
         add("create_link", core::tr("Create Link"), "", [this] { create_links(); });
     }
-    add(
-        "rename", core::tr("Rename…"), keys_for(Command::rename), [this] { start_rename(); }, true,
-        count == 1);
+    add("rename", core::tr("Rename…"), keys_for(Command::rename), [this] { start_rename(); }, true);
     add("trash", core::tr("Move to Trash"), keys_for(Command::trash), [this] { trash(); });
     add("erase", core::tr("Delete Permanently…"), keys_for(Command::erase), [this] { erase(); });
     items.push_back(sort_menu());
@@ -2807,8 +2843,14 @@ void Browser::rename(const std::shared_ptr<Folder>& folder, const std::string& f
 }
 
 void Browser::rename_entries(std::vector<fs::NameChange> changes) {
-    const std::shared_ptr<Folder> folder = current_folder();
-    if (!folder || folder->is_trash() || folder->is_archive() || changes.empty()) {
+    if (const std::shared_ptr<Folder> folder = current_folder()) {
+        rename_entries(folder, std::move(changes));
+    }
+}
+
+void Browser::rename_entries(const std::shared_ptr<Folder>& folder,
+                             std::vector<fs::NameChange> changes) {
+    if (folder->is_trash() || folder->is_archive() || changes.empty()) {
         return;
     }
     ++operations_;
@@ -3560,6 +3602,8 @@ void Browser::draw(ui::Renderer& renderer, const ui::Rect& bounds, const theme::
     shortcuts_.draw(renderer, bounds, palette, now);
     menu_.draw(renderer, bounds, palette);
     palette_.draw(renderer, bounds, palette);
+    // Under the questions, which take the keys first: what is seen is what answers.
+    rename_panel_.draw(renderer, bounds, palette);
     conflict_.draw(renderer, bounds, palette);  // last: over everything else
     confirm_.draw(renderer, bounds, palette);
     if (thumbnails_) {
@@ -3665,6 +3709,10 @@ ui::CursorShape Browser::cursor_at(float x, float y) const {
     if (confirm_.is_open()) {
         return hand(confirm_.clickable_at(x, y));
     }
+    if (rename_panel_.is_open()) {
+        return rename_panel_.editable_at(x, y) ? Shape::text
+                                               : hand(rename_panel_.clickable_at(x, y));
+    }
     if (palette_.is_open()) {
         if (palette_.field_bounds().contains(x, y)) {
             return Shape::text;
@@ -3712,8 +3760,8 @@ void Browser::take_pointer(const ui::PointerEvent& event, Clock::time_point now)
         found_after_.reset();
     }
     if (event.kind == ui::PointerEvent::Kind::release &&
-        (conflict_.is_open() || confirm_.is_open() || palette_.is_open() || menu_.is_open() ||
-         shortcuts_.is_open() || quick_look_.is_open())) {
+        (conflict_.is_open() || confirm_.is_open() || rename_panel_.is_open() ||
+         palette_.is_open() || menu_.is_open() || shortcuts_.is_open() || quick_look_.is_open())) {
         // Taken by what the press opened (a menu from a right click): the button is up all the
         // same, and the next press finds its target again; a text field's drag ends.
         button_held_ = false;
@@ -3724,6 +3772,7 @@ void Browser::take_pointer(const ui::PointerEvent& event, Clock::time_point now)
         sidebar_.end_field_drag();
         palette_.end_field_drag();
         path_entry_.end_field_drag();
+        rename_panel_.end_field_drag();
     }
     if (conflict_.is_open()) {
         conflict_.pointer(event);  // the question first: nothing under it reacts
@@ -3731,6 +3780,10 @@ void Browser::take_pointer(const ui::PointerEvent& event, Clock::time_point now)
     }
     if (confirm_.is_open()) {
         confirm_.pointer(event);
+        return;
+    }
+    if (rename_panel_.is_open()) {
+        rename_panel_.pointer(event);
         return;
     }
     if (palette_.is_open()) {
@@ -4097,8 +4150,8 @@ void Browser::set_window_header(std::optional<float> reserve) {
 }
 
 bool Browser::window_drag_at(float x, float y) const {
-    if (!header_reserve_ || conflict_.is_open() || confirm_.is_open() || palette_.is_open() ||
-        menu_.is_open() || shortcuts_.is_open() || quick_look_.is_open()) {
+    if (!header_reserve_ || conflict_.is_open() || confirm_.is_open() || rename_panel_.is_open() ||
+        palette_.is_open() || menu_.is_open() || shortcuts_.is_open() || quick_look_.is_open()) {
         return false;
     }
     if (sidebar_top_.contains(x, y)) {
@@ -5232,6 +5285,9 @@ bool Browser::take_key(const ui::KeyEvent& event, Clock::time_point now) {
     }
     if (confirm_.is_open()) {
         return confirm_.key(event);
+    }
+    if (rename_panel_.is_open()) {
+        return text_field_key(event) || rename_panel_.key(event);
     }
     found_after_.reset();  // a key while a file found is on its way: it stays shown, no more
     if (palette_.is_open()) {

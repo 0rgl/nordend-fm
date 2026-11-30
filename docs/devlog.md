@@ -4,6 +4,22 @@ Work log, newest first. Each entry: what was done, decisions, measurements, open
 
 ---
 
+## 2026-11-30 — The tests' private bus, ready when it is
+
+**Done**
+- CI's gcc job failed once on "portal: OpenFile on the bus runs the picker" with
+  `ECONNREFUSED: Failed to open bus`, in a pull request that did not touch the portal; run
+  again, it passed. `tests/private_bus.hpp` took the bus as ready once its socket's file
+  existed, but dbus-daemon makes the file at `bind()` and accepts connections only after
+  `listen()`: a test connecting in between was refused. The daemon now prints its address on
+  a pipe of its own (`--print-address=3`, its stdout staying `/dev/null`), which it does once it
+  listens, and the bus is ready when the address arrives, as GLib's `GTestDBus` waits. A
+  missing dbus-daemon still skips the tests that need it; one that starts and gives no address
+  within 30 s (sanitizer builds are slow) fails them instead of letting them skip quietly. The
+  bus loop, portal and FileManager1 tests use it: 50 runs in a row, all green.
+
+---
+
 ## 2026-11-30 — Batch renaming, second part: the renames (#20)
 
 **Done**

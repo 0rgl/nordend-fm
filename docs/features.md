@@ -298,9 +298,9 @@ README's [What's next](../README.md#whats-next).
     message), a terminal or an editor (their paths); Nordend offers them as
     `x-special/gnome-copied-files`, `text/uri-list` (each file URI as GLib writes it) and text,
     and says "cut" the GNOME and the KDE way;
-  - files copied or cut in another program paste in Nordend with Ctrl+V: copied, or moved when
-    the other program cut them, through the same engine (sidecars, conflicts, progress); only
-    files on this computer are taken;
+  - files copied or cut in another program or another Nordend window paste with Ctrl+V or the
+    menu's Paste: copied, or moved when the other program cut them, through the same engine
+    (sidecars, conflicts, progress); only files on this computer are taken;
   - read and written through pipes the window's loop watches: a program that does not answer
     never freezes Nordend (it is given up after 3 s);
   - when another program copies something, the files Nordend cut stop fading: Ctrl+V pastes what

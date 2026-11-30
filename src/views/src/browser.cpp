@@ -657,6 +657,19 @@ void Browser::submit(fs::TransferRequest request, std::uint64_t batch,
     transfers_.submit(std::move(request));
 }
 
+bool Browser::can_paste() const {
+    if (system_.owned && system_.types && system_.read && !system_.owned()) {
+        // The same choice as paste(): another program's offer, when there is one.
+        const std::vector<std::string> types = system_.types();
+        if (!types.empty()) {
+            return std::ranges::any_of(types, [](std::string_view type) {
+                return type == kGnomeFiles || type == kUriList;
+            });
+        }
+    }
+    return !clipboard_.names.empty();
+}
+
 void Browser::paste_files(const std::filesystem::path& destination, const ClipboardFiles& files,
                           std::uint64_t generation) {
     if (fs::is_trash(destination)) {
@@ -2426,9 +2439,7 @@ std::vector<MenuItem> Browser::entry_menu(const std::shared_ptr<Folder>& folder)
     }
     add("copy", "Copy", keys_for(Command::copy), [this] { take_selection(false); }, true);
     add("cut", "Cut", keys_for(Command::cut), [this] { take_selection(true); });
-    add(
-        "paste", "Paste", keys_for(Command::paste), [this] { paste(); }, false,
-        !clipboard_.names.empty());
+    add("paste", "Paste", keys_for(Command::paste), [this] { paste(); }, false, can_paste());
     if (!folder->is_archive()) {
         add("create_link", "Create Link", "", [this] { create_links(); });
     }
@@ -2502,7 +2513,7 @@ std::vector<MenuItem> Browser::folder_menu() {
     paste_here.label = "Paste";
     paste_here.keys = keys_for(Command::paste);
     paste_here.separator = true;
-    paste_here.enabled = !clipboard_.names.empty();
+    paste_here.enabled = can_paste();
     paste_here.action = [this] { paste(); };
     items.push_back(std::move(paste_here));
 

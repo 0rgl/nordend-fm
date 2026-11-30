@@ -4,6 +4,21 @@ Work log, newest first. Each entry: what was done, decisions, measurements, open
 
 ---
 
+## 2026-11-30 — Paste in the menu from another window
+
+**Done**
+- The context menu's Paste was greyed out in a second window (or after copying files in another
+  file manager), while Ctrl+V in the same place pasted them. Each window is its own process, and
+  both menus (on entries and on empty space) enabled Paste only for `clipboard_`, what Ctrl+C or
+  Ctrl+X took in that window; `paste()` asks the system clipboard first. `Browser::can_paste()`
+  makes the same choice as `paste()`: another program's offer decides when there is one (files
+  as `x-special/gnome-copied-files` or `text/uri-list`, text alone leaves Paste off), else what
+  was taken here. It only looks at the MIME types the compositor already announced
+  (`ui::Clipboard::types()`, in memory): nothing is read from the clipboard until Paste runs.
+  Ctrl+K's Paste asks the same function, instead of a check of its own.
+
+---
+
 ## 2026-11-29 — 0.12.0
 
 **Done**

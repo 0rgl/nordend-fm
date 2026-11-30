@@ -838,6 +838,8 @@ private:
     void compress_done(const fs::TransferRequest& request, const fs::TransferResult& result);
     void links_done(const fs::TransferRequest& request, const fs::TransferResult& result);
     void restore_done(const fs::TransferResult& result);
+    // Ctrl+V has something to paste: what was taken here, or another window's or program's files.
+    [[nodiscard]] bool can_paste() const;
     // Pastes files read from the system clipboard (at generation) into destination.
     void paste_files(const std::filesystem::path& destination, const ClipboardFiles& files,
                      std::uint64_t generation);

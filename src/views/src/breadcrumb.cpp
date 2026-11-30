@@ -4,6 +4,7 @@
 #include <utility>
 
 #include "draw_helpers.hpp"
+#include "nordend/core/i18n.hpp"
 #include "nordend/fs/trash.hpp"
 
 namespace nordend::views {
@@ -19,7 +20,7 @@ constexpr float kTextSize = 14.0F;
 constexpr std::string_view kEllipsis = "…";
 constexpr float kIconGap = 6.0F;  // between an archive's icon and its name
 constexpr std::string_view kArchiveIcon = "file-zip";
-constexpr std::string_view kReadOnly = "read-only";
+constexpr const char* kReadOnly = core::translatable("read-only");
 constexpr float kMarkSize = 11.0F;
 constexpr float kMarkPadding = 7.0F;  // either side of "read-only", inside its pill
 constexpr float kMarkHeight = 18.0F;
@@ -31,7 +32,7 @@ std::vector<Crumb> crumbs_of(const std::filesystem::path& folder,
                              const std::filesystem::path& home) {
     if (fs::is_trash(folder)) {
         return {{.path = folder, .label = {}, .icon = "trash"},
-                {.path = folder, .label = "Trash", .icon = {}}};
+                {.path = folder, .label = core::tr("Trash"), .icon = {}}};
     }
     const std::filesystem::path normal = folder.lexically_normal();
     std::filesystem::path base{"/"};
@@ -86,9 +87,10 @@ void Breadcrumb::draw(ui::Renderer& renderer, const ui::Rect& bounds, const them
     };
     const float separator = kChevronSize + (2.0F * kChevronGap);
     // Inside an archive, "read-only" takes its room at the end first.
-    const float mark = archive_.empty() ? 0.0F
-                                        : kMarkGap + text_width(renderer, kReadOnly, kMarkSize) +
-                                              (2.0F * kMarkPadding);
+    const float mark = archive_.empty()
+                           ? 0.0F
+                           : kMarkGap + text_width(renderer, core::tr(kReadOnly), kMarkSize) +
+                                 (2.0F * kMarkPadding);
     const float room = std::max(0.0F, bounds.width - (2.0F * kPadding) - mark);
     std::vector<float> widths;
     widths.reserve(crumbs_.size());
@@ -168,14 +170,14 @@ void Breadcrumb::draw(ui::Renderer& renderer, const ui::Rect& bounds, const them
         x += width;
     }
     if (!archive_.empty()) {
-        const float text = text_width(renderer, kReadOnly, kMarkSize);
+        const float text = text_width(renderer, core::tr(kReadOnly), kMarkSize);
         const ui::Rect pill{x + kMarkGap, top + ((kBoxHeight - kMarkHeight) / 2.0F),
                             text + (2.0F * kMarkPadding), kMarkHeight};
         renderer.draw_box(pill, {.fill = palette.surface_container,
                                  .radius = ui::Corners::all(kMarkHeight / 2.0F),
                                  .border_width = 1.0F,
                                  .border = palette.outline_variant});
-        renderer.draw_text(kReadOnly, pill.x + kMarkPadding, pill.y + 2.0F, kMarkSize,
+        renderer.draw_text(core::tr(kReadOnly), pill.x + kMarkPadding, pill.y + 2.0F, kMarkSize,
                            palette.on_surface_variant);
     }
 

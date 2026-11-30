@@ -6,6 +6,8 @@
 #include <string_view>
 #include <utility>
 
+#include "nordend/core/i18n.hpp"
+
 namespace nordend::platform {
 namespace {
 
@@ -22,12 +24,12 @@ const UdisksObject* find(const std::vector<UdisksObject>& objects, const std::st
 std::string size_name(std::uint64_t bytes) {
     const auto value = static_cast<double>(bytes);
     if (value >= kTerabyte) {
-        return std::format("{:.1f} TB Volume", value / kTerabyte);
+        return core::trf("{:.1f} TB Volume", value / kTerabyte);
     }
     if (value >= kGigabyte) {
-        return std::format("{:.0f} GB Volume", value / kGigabyte);
+        return core::trf("{:.0f} GB Volume", value / kGigabyte);
     }
-    return std::format("{:.0f} MB Volume", std::max(1.0, std::round(value / 1e6)));
+    return core::trf("{:.0f} MB Volume", std::max(1.0, std::round(value / 1e6)));
 }
 
 namespace {
@@ -142,7 +144,7 @@ std::string power_off_refusal(std::string_view message) {
     }
     std::string reason{message};
     if (reason.empty()) {
-        return "in use";
+        return core::translatable("in use");
     }
     if (reason.front() >= 'A' && reason.front() <= 'Z') {
         reason.front() = static_cast<char>(reason.front() - 'A' + 'a');

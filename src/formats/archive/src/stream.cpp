@@ -9,6 +9,8 @@
 #include <utility>
 #include <zlib.h>
 
+#include "nordend/core/i18n.hpp"
+
 namespace nordend::formats::archive::detail {
 
 using nordend::archive::Failure;
@@ -24,7 +26,7 @@ void damaged(std::string detail) { throw Problem{Failure::damaged, std::move(det
 File::File(int fd) : fd_{fd} {
     struct stat info{};
     if (fd < 0 || ::fstat(fd, &info) != 0 || info.st_size < 0) {
-        throw Problem{Failure::unreadable, "the file could not be read"};
+        throw Problem{Failure::unreadable, core::translatable("the file could not be read")};
     }
     size_ = static_cast<std::uint64_t>(info.st_size);
 }
@@ -53,9 +55,10 @@ std::size_t File::read_at(std::uint64_t offset, std::span<std::uint8_t> to) cons
     return done;
 }
 
-void File::read_exactly(std::uint64_t offset, std::span<std::uint8_t> to, const char* what) const {
+void File::read_exactly(std::uint64_t offset, std::span<std::uint8_t> to,
+                        const char* problem) const {
     if (read_at(offset, to) != to.size()) {
-        damaged(std::string{"cut short in "} + what);
+        damaged(problem);
     }
 }
 
@@ -156,7 +159,7 @@ Inflater::Inflater(const File& file, std::uint64_t begin, std::uint64_t end, Wra
     : state_{std::make_unique<State>(file, begin, end, wrapping)} {
     const int bits = wrapping == Wrapping::raw ? -MAX_WBITS : MAX_WBITS + 16;
     if (inflateInit2(&state_->z, bits) != Z_OK) {
-        throw Problem{Failure::unreadable, "out of memory"};
+        throw Problem{Failure::unreadable, core::translatable("out of memory")};
     }
     state_->ready = true;
 }
@@ -177,7 +180,7 @@ std::size_t Inflater::read(std::span<std::uint8_t> to) {
     const uInt wanted = s.z.avail_out;
     while (s.z.avail_out == wanted) {
         if (s.z.avail_in == 0 && !s.refill()) {
-            damaged("the compressed data is cut short");
+            damaged(core::translatable("the compressed data is cut short"));
         }
         const int status = inflate(&s.z, Z_NO_FLUSH);
         if (status == Z_STREAM_END) {
@@ -191,8 +194,8 @@ std::size_t Inflater::read(std::span<std::uint8_t> to) {
             continue;  // wants more input: refilled above
         }
         if (status != Z_OK) {
-            damaged(s.z.msg != nullptr ? std::string{"the compressed data is broken: "} + s.z.msg
-                                       : std::string{"the compressed data is broken"});
+            // zlib's own words (s.z.msg) are not the user's language: the fact alone.
+            damaged(core::translatable("the compressed data is broken"));
         }
     }
     const std::size_t got = wanted - s.z.avail_out;
@@ -202,7 +205,7 @@ std::size_t Inflater::read(std::span<std::uint8_t> to) {
 
 void Sink::write(std::span<const std::uint8_t> bytes) {
     if (bytes.size() > max_ - written_) {
-        throw Problem{Failure::too_large, "larger than allowed"};
+        throw Problem{Failure::too_large, core::translatable("larger than allowed")};
     }
     put(bytes);
     written_ += bytes.size();
@@ -233,7 +236,7 @@ void copy(Stream& from, std::uint64_t count, Sink& to, std::uint32_t* crc) {
         const auto want = static_cast<std::size_t>(std::min<std::uint64_t>(count, buffer.size()));
         const std::size_t got = from.read(std::span{buffer}.first(want));
         if (got == 0) {
-            damaged("an entry is cut short");
+            damaged(core::translatable("an entry is cut short"));
         }
         const std::span<const std::uint8_t> piece = std::span{buffer}.first(got);
         to.write(piece);

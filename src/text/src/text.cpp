@@ -3,6 +3,8 @@
 #include <mutex>
 #include <utility>
 
+#include "nordend/core/i18n.hpp"
+
 namespace nordend::text {
 namespace {
 
@@ -48,7 +50,9 @@ Loaded load_text(const LoadRequest& request) {
         loader = current_loader;
     }
     if (!loader) {
-        return {.failure = Failure::unavailable, .detail = "no engine reads text", .text = {}};
+        return {.failure = Failure::unavailable,
+                .detail = core::translatable("no engine reads text"),
+                .text = {}};
     }
     return loader(request);
 }

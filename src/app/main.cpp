@@ -30,6 +30,7 @@
 #include "nordend/core/event_loop.hpp"
 #include "nordend/core/file.hpp"
 #include "nordend/core/file_watcher.hpp"
+#include "nordend/core/i18n.hpp"
 #include "nordend/core/log.hpp"
 #include "nordend/core/memory.hpp"
 #include "nordend/core/worker_pool.hpp"
@@ -519,6 +520,7 @@ int check_config(const std::filesystem::path& path, const core::ConfigResult& re
 
 int main(int argc, char** argv) {
     core::give_back_large_blocks();  // before any thread: decoded photos go back to the system
+    core::init_translations();
     const StartupTrace startup;
     startup.mark("main");
     std::filesystem::path config_path;
@@ -709,11 +711,13 @@ int main(int argc, char** argv) {
         if (!pick_args.title.empty()) {
             window_title = pick_args.title;
         } else if (pick && pick_args.pick.save) {
-            window_title = pick_args.pick.files.size() > 1 ? "Save Files" : "Save File";
+            window_title =
+                pick_args.pick.files.size() > 1 ? core::tr("Save Files") : core::tr("Save File");
         } else if (pick && pick_args.pick.folders) {
-            window_title = "Choose a Folder";
+            window_title = core::tr("Choose a Folder");
         } else if (pick) {
-            window_title = pick_args.pick.multiple ? "Choose Files" : "Choose a File";
+            window_title =
+                pick_args.pick.multiple ? core::tr("Choose Files") : core::tr("Choose a File");
         }
         ui::Window window{
             display,
@@ -976,10 +980,11 @@ int main(int argc, char** argv) {
                                 lines.remove_prefix(std::min(end + 1, lines.size()));
                             }
                         });
-                    if (error || !folder_chooser->start(self, {"--pick", "--folders", "--title",
-                                                               "Choose Folder", start.string()})) {
+                    if (error ||
+                        !folder_chooser->start(self, {"--pick", "--folders", "--title",
+                                                      core::tr("Choose Folder"), start.string()})) {
                         folder_chooser.reset();
-                        columns->show_message("The folder chooser could not start", true);
+                        columns->show_message(core::tr("The folder chooser could not start"), true);
                     }
                 });
             }

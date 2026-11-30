@@ -28,6 +28,10 @@ namespace nordend::views {
 [[nodiscard]] std::optional<std::size_t> place_holding(std::span<const fs::Place> places,
                                                        const std::filesystem::path& path);
 
+// The name a place is shown by: the standard ones (Home, Desktop...) in the user's language, a
+// bookmark's or a disk's as it is.
+[[nodiscard]] std::string place_label(const fs::Place& place);
+
 // The places at the left of the window, in sections (places, bookmarks, devices), the one that
 // holds the current folder marked. A click opens a place; so does Enter when the keyboard is in
 // the sidebar (the browser moves it there and back), where Up/Down, Home/End move a cursor and

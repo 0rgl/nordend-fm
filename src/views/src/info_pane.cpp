@@ -10,6 +10,7 @@
 #include "archive_text.hpp"
 #include "draw_helpers.hpp"
 #include "nordend/archive/archive.hpp"
+#include "nordend/core/i18n.hpp"
 #include "nordend/fs/icon.hpp"
 #include "nordend/views/format.hpp"
 
@@ -31,10 +32,13 @@ constexpr float kLineHeight = 15.0F;
 constexpr float kPagePadding = 8.0F;
 constexpr std::size_t kPageLines = 14;  // at most, under the name
 
-// "1 file", "3 files".
-std::string count_of(std::size_t count, std::string_view noun) {
-    return std::format("{} {}{}", count, noun, count == 1 ? "" : "s");
+std::string items_of(std::size_t count) { return core::trnf("{} item", "{} items", count, count); }
+
+std::string folders_of(std::size_t count) {
+    return core::trnf("{} folder", "{} folders", count, count);
 }
+
+std::string files_of(std::size_t count) { return core::trnf("{} file", "{} files", count, count); }
 
 // "1/2000 s · F5.6 · ISO 200", leaving out what is missing.
 std::string exposure_of(const picture::PhotoInfo& photo) {
@@ -52,7 +56,7 @@ std::string exposure_of(const picture::PhotoInfo& photo) {
 
 std::string rating_of(int rating) {
     if (rating < 0) {
-        return "Rejected";
+        return core::tr("Rejected");
     }
     std::string stars;
     for (int i = 0; i < 5; ++i) {
@@ -283,11 +287,11 @@ std::string InfoPane::size_text() const {
         return "—";  // not walked on a network file system
     }
     if (!size_done_) {
-        return size_->bytes == 0 ? std::string{"Counting…"}
-                                 : std::format("Counting… {}", format_size(size_->bytes));
+        return size_->bytes == 0 ? std::string{core::tr("Counting…")}
+                                 : core::trf("Counting… {}", format_size(size_->bytes));
     }
     return size_->complete() ? format_size(size_->bytes)
-                             : std::format("at least {}", format_size(size_->bytes));
+                             : core::trf("at least {}", format_size(size_->bytes));
 }
 
 void InfoPane::draw(ui::Renderer& renderer, const ui::Rect& bounds, const theme::Palette& palette,
@@ -327,22 +331,22 @@ void InfoPane::draw(ui::Renderer& renderer, const ui::Rect& bounds, const theme:
             measure({}, {});
         }
         icon("files", palette.on_surface_variant);
-        out.centered(count_of(selection.folders + selection.files, "item"), 15.0F,
-                     palette.on_surface, 22.0F);
+        out.centered(items_of(selection.folders + selection.files), 15.0F, palette.on_surface,
+                     22.0F);
         std::string kinds;
         if (selection.folders > 0) {
-            kinds = count_of(selection.folders, "folder");
+            kinds = folders_of(selection.folders);
         }
         if (selection.files > 0) {
-            kinds += (kinds.empty() ? "" : ", ") + count_of(selection.files, "file");
+            kinds += (kinds.empty() ? "" : ", ") + files_of(selection.files);
         }
         out.centered(kinds, kSmallSize, palette.on_surface_variant, 20.0F);
         if (selection.folders > 0) {
-            out.section("INFORMATION");
-            out.row("Size", size_text());
+            out.section(core::tr("INFORMATION"));
+            out.row(core::tr("Size"), size_text());
         } else if (selection.files > 0) {
-            out.section("INFORMATION");
-            out.row("Size", format_size(selection.bytes));
+            out.section(core::tr("INFORMATION"));
+            out.row(core::tr("Size"), format_size(selection.bytes));
         }
         finish();
         return;
@@ -443,7 +447,7 @@ void InfoPane::draw(ui::Renderer& renderer, const ui::Rect& bounds, const theme:
         name = folder.path().string();  // the root
     }
     out.centered(name, 15.0F, palette.on_surface, 22.0F);
-    std::string type = "Folder";
+    std::string type = core::tr("Folder");
     if (single != nullptr) {
         type =
             typed.mime == fs::kUnknownMime ? std::string{"…"} : std::string{mime.name(typed.mime)};
@@ -451,77 +455,79 @@ void InfoPane::draw(ui::Renderer& renderer, const ui::Rect& bounds, const theme:
     out.centered(type, kSmallSize, palette.on_surface_variant, 20.0F);
 
     // What it is.
-    out.section("INFORMATION");
+    out.section(core::tr("INFORMATION"));
     if (single == nullptr) {
-        out.row("Items", std::format("{}", folder.entries().size()));
+        out.row(core::tr("Items"), std::format("{}", folder.entries().size()));
     } else if (single->is_directory()) {
         // As many as the folder will show when opened.
-        out.row("Items",
+        out.row(core::tr("Items"),
                 info != nullptr && info->items
                     ? std::format("{}", folder.shows_hidden() ? *info->items
                                                               : *info->items - info->hidden_items)
                     : std::string{});
-        out.row("Size", size_text());
+        out.row(core::tr("Size"), size_text());
         if (size_done_ && size_ && !size_->remote && size_->folders > 0) {
             // What is inside: the folder itself left out.
-            out.row("Contains", std::format("{}, {}", count_of(size_->files, "file"),
-                                            count_of(size_->folders - 1, "folder")));
+            out.row(core::tr("Contains"),
+                    std::format("{}, {}", files_of(size_->files), folders_of(size_->folders - 1)));
         }
     } else {
-        out.row("Size", format_size(single->size));
+        out.row(core::tr("Size"), format_size(single->size));
         if (const archive::Entry* const packed = folder.model().archive_entry(single->name);
             packed != nullptr && packed->packed != packed->size) {
-            out.row("Compressed", format_size(packed->packed));
+            out.row(core::tr("Compressed"), format_size(packed->packed));
         }
         // An archive: what it holds, once listed.
         if (held != nullptr) {
             const ArchiveRows rows = archive_rows(*held);
-            out.row("Contains", rows.contains);
-            out.row("Unpacked", rows.unpacked);
-            out.row("Encrypted", rows.encrypted);
-            out.row("Not readable yet", rows.unsupported);
+            out.row(core::tr("Contains"), rows.contains);
+            out.row(core::tr("Unpacked"), rows.unpacked);
+            out.row(core::tr("Encrypted"), rows.encrypted);
+            out.row(core::tr("Not readable yet"), rows.unsupported);
         }
         // The dot on the icon, in words (issue #17): for a file of a type that runs.
         if (!folder.is_trash() && folder.type_runs(*single)) {
-            out.row("Runs as program", folder.runs_as_program(*single) ? "Yes" : "No");
+            out.row(core::tr("Runs as program"),
+                    folder.runs_as_program(*single) ? core::tr("Yes") : core::tr("No"));
         }
     }
     if (photo != nullptr && photo->width > 0) {
-        out.row("Dimensions", std::format("{} × {}", photo->width, photo->height));
+        out.row(core::tr("Dimensions"), std::format("{} × {}", photo->width, photo->height));
     }
     if (info != nullptr && info->created_ns) {
-        out.row("Created", format_time(*info->created_ns));
+        out.row(core::tr("Created"), format_time(*info->created_ns));
     }
     if (single != nullptr) {
-        out.row("Modified", format_time(single->modified_ns));
+        out.row(core::tr("Modified"), format_time(single->modified_ns));
         // In the trash: where it was, and when it went.
         if (const fs::TrashedItem* const item = folder.model().trashed(single->name)) {
-            out.row("Original location",
+            out.row(core::tr("Original location"),
                     item->info.outside
-                        ? item->info.original.parent_path().string() + " (off its disk)"
+                        ? core::trf("{} (off its disk)", item->info.original.parent_path().string())
                         : item->info.original.parent_path().string());
             std::string deleted = item->info.deleted;
             std::ranges::replace(deleted, 'T', ' ');
-            out.row("Deleted", deleted);
+            out.row(core::tr("Deleted"), deleted);
         }
     }
 
     // The shot.
     const std::string exposure = photo == nullptr ? std::string{} : exposure_of(*photo);
     if (photo != nullptr && (!photo->camera.empty() || !exposure.empty() || photo->rating)) {
-        out.section("PHOTO");
-        out.row("Camera", photo->camera);
-        out.row("Lens", photo->lens);
-        out.row("Exposure", exposure);
-        out.row("Focal length", photo->focal_length);
-        out.row("Taken", photo->taken);
-        out.row("Rating", photo->rating ? rating_of(*photo->rating) : std::string{});
+        out.section(core::tr("PHOTO"));
+        out.row(core::tr("Camera"), photo->camera);
+        out.row(core::tr("Lens"), photo->lens);
+        out.row(core::tr("Exposure"), exposure);
+        out.row(core::tr("Focal length"), photo->focal_length);
+        out.row(core::tr("Taken"), photo->taken);
+        out.row(core::tr("Rating"), photo->rating ? rating_of(*photo->rating) : std::string{});
     }
 
     // The rest, on request.
     if (info != nullptr) {
         out.skip(8.0F);
-        const std::string_view label = expanded_ ? "Fewer details" : "More details";
+        const std::string_view label =
+            expanded_ ? core::tr("Fewer details") : core::tr("More details");
         const float label_width = text_width(renderer, label, kTextSize);
         const float total = label_width + 6.0F + 12.0F;
         const float x = out.left() + ((out.width() - total) / 2.0F);
@@ -531,25 +537,25 @@ void InfoPane::draw(ui::Renderer& renderer, const ui::Rect& bounds, const theme:
         toggle_ = {x - 8.0F, out.y() - 4.0F, total + 16.0F, kRowHeight};
         out.skip(kRowHeight);
         if (expanded_) {
-            out.section("MORE");
-            out.row("Permissions", info->permissions, ui::Typeface::monospace);
+            out.section(core::tr("MORE"));
+            out.row(core::tr("Permissions"), info->permissions, ui::Typeface::monospace);
             if (!info->owner.empty()) {
-                out.row("Owner", info->owner + " · " + info->group);
+                out.row(core::tr("Owner"), info->owner + " · " + info->group);
             }
-            out.row("Location", path.parent_path().string());
-            out.row("Link to", info->link_target);
+            out.row(core::tr("Location"), path.parent_path().string());
+            out.row(core::tr("Link to"), info->link_target);
             if (photo != nullptr) {
-                out.row("Program", photo->program);
-                out.row("Compensation", photo->exposure_bias);
-                out.row("Metering", photo->metering);
-                out.row("White balance", photo->white_balance);
-                out.row("Flash", photo->flash);
-                out.row("Software", photo->software);
+                out.row(core::tr("Program"), translated(photo->program));
+                out.row(core::tr("Compensation"), photo->exposure_bias);
+                out.row(core::tr("Metering"), translated(photo->metering));
+                out.row(core::tr("White balance"), translated(photo->white_balance));
+                out.row(core::tr("Flash"), translated(photo->flash));
+                out.row(core::tr("Software"), photo->software);
             }
         }
         if (!info->error.empty()) {
             out.skip(6.0F);
-            out.centered(info->error, kSmallSize, palette.error, 20.0F);
+            out.centered(translated(info->error), kSmallSize, palette.error, 20.0F);
         } else if (const std::string problem =
                        held == nullptr ? std::string{} : archive_problem(*held);
                    !problem.empty()) {

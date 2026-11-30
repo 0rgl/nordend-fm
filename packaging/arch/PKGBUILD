@@ -28,6 +28,7 @@ depends=(
 )
 makedepends=(
   cmake
+  gettext
   ninja
   wayland-protocols
 )

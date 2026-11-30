@@ -11,6 +11,7 @@ pkgbase = nordend
 	checkdepends = mesa
 	checkdepends = ttf-dejavu
 	makedepends = cmake
+	makedepends = gettext
 	makedepends = ninja
 	makedepends = wayland-protocols
 	depends = fontconfig

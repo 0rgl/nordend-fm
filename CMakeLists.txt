@@ -115,6 +115,9 @@ file(RELATIVE_PATH NORDEND_HELPERS_FROM_BIN "${CMAKE_INSTALL_PREFIX}/bin"
      "${CMAKE_INSTALL_FULL_LIBEXECDIR}/nordend")
 file(RELATIVE_PATH NORDEND_BIN_FROM_HELPERS "${CMAKE_INSTALL_FULL_LIBEXECDIR}/nordend"
      "${CMAKE_INSTALL_PREFIX}/bin")
+# Translations (po/): <localedir>/<language>/LC_MESSAGES/nordend.mo, found from bin like the helpers.
+file(RELATIVE_PATH NORDEND_LOCALE_FROM_BIN "${CMAKE_INSTALL_PREFIX}/bin"
+     "${CMAKE_INSTALL_FULL_LOCALEDIR}")
 
 # ---------------------------------------------------------------------------
 # Modules
@@ -225,6 +228,42 @@ if(TURBOJPEG_FOUND)
 endif()
 
 # ---------------------------------------------------------------------------
+# Translations: each language in po/LINGUAS checked (placeholders, plural forms) and compiled into
+# the build tree's locale/, beside nordend, where init_translations() looks first; the desktop
+# entry gets their Name, GenericName, Comment and Keywords. scripts/update-po refreshes po/.
+# ---------------------------------------------------------------------------
+option(NORDEND_TRANSLATIONS "Build and install the translations (needs gettext's msgfmt)" ON)
+set(NORDEND_DESKTOP_FILE "${PROJECT_SOURCE_DIR}/data/nordend.desktop")
+if(NORDEND_TRANSLATIONS)
+    find_program(NORDEND_MSGFMT msgfmt REQUIRED)
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/po/LINGUAS")
+    file(STRINGS "${PROJECT_SOURCE_DIR}/po/LINGUAS" lines REGEX "^[^#]")
+    string(REGEX REPLACE "[ \t]+" ";" NORDEND_LANGUAGES "${lines}")
+    list(REMOVE_ITEM NORDEND_LANGUAGES "")
+    set(catalogs)
+    foreach(language IN LISTS NORDEND_LANGUAGES)
+        set(po "${PROJECT_SOURCE_DIR}/po/${language}.po")
+        set(mo "${PROJECT_BINARY_DIR}/locale/${language}/LC_MESSAGES/nordend.mo")
+        add_custom_command(OUTPUT "${mo}"
+            COMMAND "${CMAKE_COMMAND}" -E make_directory "${PROJECT_BINARY_DIR}/locale/${language}/LC_MESSAGES"
+            COMMAND "${NORDEND_MSGFMT}" --check -o "${mo}" "${po}"
+            DEPENDS "${po}" VERBATIM)
+        list(APPEND catalogs "${mo}")
+        install(FILES "${mo}" DESTINATION "${CMAKE_INSTALL_LOCALEDIR}/${language}/LC_MESSAGES")
+    endforeach()
+    set(NORDEND_DESKTOP_FILE "${PROJECT_BINARY_DIR}/nordend.desktop")
+    list(TRANSFORM NORDEND_LANGUAGES PREPEND "${PROJECT_SOURCE_DIR}/po/" OUTPUT_VARIABLE po_files)
+    list(TRANSFORM po_files APPEND ".po")
+    add_custom_command(OUTPUT "${NORDEND_DESKTOP_FILE}"
+        COMMAND "${NORDEND_MSGFMT}" --desktop --template "${PROJECT_SOURCE_DIR}/data/nordend.desktop"
+                -d "${PROJECT_SOURCE_DIR}/po" -o "${NORDEND_DESKTOP_FILE}"
+        DEPENDS "${PROJECT_SOURCE_DIR}/data/nordend.desktop" "${PROJECT_SOURCE_DIR}/po/LINGUAS"
+                ${po_files}
+        VERBATIM)
+    add_custom_target(nordend-translations ALL DEPENDS ${catalogs} "${NORDEND_DESKTOP_FILE}")
+endif()
+
+# ---------------------------------------------------------------------------
 # Tests (doctest, system package). Skipped with a notice when doctest is missing.
 # ---------------------------------------------------------------------------
 option(NORDEND_BUILD_TESTS "Build the unit tests" ON)
@@ -254,7 +293,7 @@ install(TARGETS nordend RUNTIME DESTINATION bin)
 # The preview helper (ROADMAP 2b), found by nordend in <libexecdir>/nordend.
 install(TARGETS nordend-preview RUNTIME DESTINATION "${NORDEND_HELPER_DIR}")
 # The desktop entry (app id "nordend"): menus, and the default for folders (inode/directory).
-install(FILES data/nordend.desktop DESTINATION share/applications)
+install(FILES "${NORDEND_DESKTOP_FILE}" DESTINATION share/applications)
 # Its icon, named after the app id (the desktop entry's Icon=nordend).
 install(FILES data/nordend.svg DESTINATION share/icons/hicolor/scalable/apps)
 # The file chooser (ROADMAP 4): the service beside the preview helper, started by the session bus for

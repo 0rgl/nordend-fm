@@ -10,6 +10,7 @@
 
 #include "draw_helpers.hpp"
 #include "item_style.hpp"
+#include "nordend/core/i18n.hpp"
 #include "nordend/engines/engines.hpp"
 #include "nordend/fs/icon.hpp"
 #include "nordend/ui/text_field.hpp"
@@ -397,7 +398,7 @@ void GridView::draw(ui::Renderer& renderer, const ui::Rect& bounds, const theme:
     if (model.error()) {
         draw_centered(renderer, model.problem(), area_, area_.y + 24.0F, 14.0F, palette.error);
     } else if (entries.empty() && !model.loading()) {
-        draw_centered(renderer, "Empty folder", area_, area_.y + 24.0F, 14.0F,
+        draw_centered(renderer, core::tr("Empty folder"), area_, area_.y + 24.0F, 14.0F,
                       palette.on_surface_variant);
     }
 

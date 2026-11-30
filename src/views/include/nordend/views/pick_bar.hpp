@@ -8,6 +8,7 @@
 #include <string_view>
 #include <vector>
 
+#include "nordend/core/i18n.hpp"
 #include "nordend/theme/palette.hpp"
 #include "nordend/ui/geometry.hpp"
 #include "nordend/ui/icons.hpp"
@@ -107,7 +108,7 @@ private:
 
     std::function<void()> redraw_;
     Actions actions_;
-    std::string accept_{"Open"};
+    std::string accept_{core::tr("Open")};
     std::vector<Item> items_;
     bool saving_{false};
     bool name_focused_{false};

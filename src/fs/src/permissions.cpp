@@ -10,6 +10,7 @@
 #include <unistd.h>
 #include <vector>
 
+#include "nordend/core/i18n.hpp"
 #include "nordend/fs/origin.hpp"
 
 namespace nordend::fs {
@@ -58,8 +59,8 @@ ModeResult set_running(const std::vector<std::filesystem::path>& files, bool all
             if (const std::error_code error = forget_origin(file)) {
                 result.errors.push_back(error_text(file, error.value()));
             } else if (origin_of(file)) {
-                result.errors.push_back(std::format("{}: it will keep asking before it runs",
-                                                    file.filename().string()));
+                result.errors.push_back(
+                    core::trf("{}: it will keep asking before it runs", file.filename().string()));
             }
         }
     }
@@ -78,7 +79,7 @@ ModeResult restore_modes(const std::vector<ModeChange>& changes, bool before) {
         }
         if (!S_ISREG(info.st_mode) || (info.st_mode & 07777) != now) {
             result.errors.push_back(
-                std::format("{}: changed since", change.path.filename().string()));
+                core::trf("{}: changed since", change.path.filename().string()));
             continue;
         }
         if (::chmod(change.path.c_str(), wanted) != 0) {

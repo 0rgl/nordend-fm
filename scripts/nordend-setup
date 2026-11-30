@@ -24,21 +24,21 @@ glesv2 xkbcommon harfbuzz freetype2 fontconfig tomlplusplus libwebp libwebpdemux
 sdbus-c++'
 
 # Each package manager's package names for the tools and libraries above.
-packages_apt='g++ cmake ninja-build pkg-config git ca-certificates libwayland-dev
+packages_apt='g++ cmake ninja-build pkg-config git ca-certificates gettext libwayland-dev
 wayland-protocols libegl-dev libgles-dev libxkbcommon-dev libharfbuzz-dev libfreetype-dev
 libfontconfig-dev libtomlplusplus-dev libwebp-dev libjxl-dev zlib1g-dev libsdbus-c++-dev'
-packages_dnf='gcc-c++ cmake ninja-build pkgconf-pkg-config git wayland-devel
+packages_dnf='gcc-c++ cmake ninja-build pkgconf-pkg-config git gettext wayland-devel
 wayland-protocols-devel libglvnd-devel libxkbcommon-devel harfbuzz-devel freetype-devel
 fontconfig-devel tomlplusplus-devel libwebp-devel libjxl-devel zlib-ng-compat-devel
 sdbus-cpp-devel'
-packages_pacman='gcc cmake ninja pkgconf git wayland wayland-protocols libglvnd libxkbcommon
+packages_pacman='gcc cmake ninja pkgconf git gettext wayland wayland-protocols libglvnd libxkbcommon
 harfbuzz freetype2 fontconfig tomlplusplus libwebp libjxl zlib sdbus-cpp'
-packages_zypper="gcc-c++ cmake ninja pkgconf git pkgconfig(wayland-client)
+packages_zypper="gcc-c++ cmake ninja pkgconf git gettext-tools pkgconfig(wayland-client)
 pkgconfig(wayland-egl) pkgconfig(wayland-cursor) pkgconfig(wayland-protocols) pkgconfig(egl)
 pkgconfig(glesv2) pkgconfig(xkbcommon) pkgconfig(harfbuzz) pkgconfig(freetype2)
 pkgconfig(fontconfig) pkgconfig(tomlplusplus) pkgconfig(libwebp) pkgconfig(libwebpdemux)
 pkgconfig(libjxl) pkgconfig(zlib) pkgconfig(sdbus-c++) Mesa-libGLESv3-devel"
-packages_xbps='gcc cmake ninja pkgconf git wayland-devel wayland-protocols libglvnd-devel
+packages_xbps='gcc cmake ninja pkgconf git gettext wayland-devel wayland-protocols libglvnd-devel
 libxkbcommon-devel harfbuzz-devel freetype-devel fontconfig-devel tomlplusplus-devel
 libwebp-devel libjxl-devel zlib-devel sdbus-c++-devel'
 

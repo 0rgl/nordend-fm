@@ -10,6 +10,7 @@
 #include <unistd.h>
 #include <utility>
 
+#include "nordend/core/i18n.hpp"
 #include "nordend/fs/operations.hpp"
 
 namespace nordend::fs {
@@ -116,7 +117,10 @@ std::filesystem::path link_contents(const std::filesystem::path& item,
 }
 
 std::string link_name(std::string_view name, bool folder, bool own_folder, int number) {
-    std::string base = own_folder ? std::format("Link to {}", name) : std::string{name};
+    // TRANSLATORS: The name of a link made in the folder of its file; {} is that file's name.
+    std::string base =
+        own_folder ? default_name(core::trf("Link to {}", name), std::format("Link to {}", name))
+                   : std::string{name};
     if (number <= 1) {
         return base;
     }
@@ -215,8 +219,8 @@ TransferResult run_link(const TransferRequest& request, const core::CancelToken&
         std::string made;
         if (resolution == Resolution::replace) {
             if (S_ISDIR(there.st_mode)) {
-                result.errors.push_back(std::format(
-                    "{}: a folder has its name; a link does not replace a folder", base));
+                result.errors.push_back(
+                    core::trf("{}: a folder has its name; a link does not replace a folder", base));
                 continue;
             }
             if (const std::error_code error = replace_with_link(folder.get(), contents, base)) {

@@ -14,6 +14,7 @@
 #include <system_error>
 #include <utility>
 
+#include "nordend/core/i18n.hpp"
 #include "nordend/core/log.hpp"
 #include "nordend/platform/bus_loop.hpp"
 
@@ -111,11 +112,11 @@ bool no_filesystem(const sdbus::Error& error) {
 std::string readable(const sdbus::Error& error) {
     const std::string& name = error.getName();
     if (name.ends_with(".DeviceBusy")) {
-        return "in use";
+        return core::translatable("in use");
     }
     if (name.ends_with(".NotAuthorized") || name.ends_with(".NotAuthorizedCanObtain") ||
         name.ends_with(".NotAuthorizedDismissed")) {
-        return "not allowed";
+        return core::tr("not allowed");
     }
     std::string message = error.getMessage();
     // "Error mounting /dev/sdb1 at /run/media/me/x: wrong fs type..." -> after the last ": ".
@@ -262,9 +263,9 @@ struct Udisks::Impl {
                     probes.insert(*id);
                     return;
                 }
-                const std::string why = no_filesystem(*error)
-                                            ? std::string{"no file system Nordend can open"}
-                                            : readable(*error);
+                const std::string why =
+                    no_filesystem(*error) ? std::string{core::tr("no file system Nordend can open")}
+                                          : readable(*error);
                 delete_loop(path, [done, why] { done({}, why); });
             });
         pump();
@@ -311,7 +312,7 @@ void Udisks::mount(
     const std::string& volume,
     std::function<void(const std::filesystem::path& where, const std::string& error)> done) {
     if (!available()) {
-        done({}, "udisks2 is not running");
+        done({}, core::tr("udisks2 is not running"));
         return;
     }
     impl_->proxy(volume)
@@ -331,7 +332,7 @@ void Udisks::mount(
 
 void Udisks::unmount(const std::string& volume, Done done) {
     if (!available()) {
-        done("udisks2 is not running");
+        done(core::tr("udisks2 is not running"));
         return;
     }
     impl_->proxy(volume)
@@ -348,7 +349,7 @@ void Udisks::mount_image(
     const std::filesystem::path& file,
     std::function<void(const std::filesystem::path& where, const std::string& error)> done) {
     if (!available()) {
-        done({}, "udisks2 is not running");
+        done({}, core::tr("udisks2 is not running"));
         return;
     }
     std::error_code error;
@@ -394,12 +395,12 @@ void Udisks::mount_image(
 
 void Udisks::eject(const std::string& volume, Done done) {
     if (!available()) {
-        done("udisks2 is not running");
+        done(core::tr("udisks2 is not running"));
         return;
     }
     const auto it = std::ranges::find(impl_->volumes, volume, &Volume::object);
     if (it == impl_->volumes.end()) {
-        done("it is gone already");
+        done(core::tr("it is gone already"));
         return;
     }
     if (!it->image.empty()) {  // a disc image: unmounted, then its loop device let go

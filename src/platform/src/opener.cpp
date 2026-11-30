@@ -8,6 +8,7 @@
 #include <string_view>
 #include <utility>
 
+#include "nordend/core/i18n.hpp"
 #include "nordend/core/log.hpp"
 #include "nordend/fs/permissions.hpp"
 #include "nordend/platform/exec.hpp"
@@ -31,7 +32,7 @@ void add_problem(std::vector<std::string>& problems, std::string problem) {
 // "Opening photo.orf with darktable…", "Opening 5 files with darktable…", "Starting tool…".
 std::string opening_message(const OpenPlan& plan) {
     if (plan.launches.size() == 1 && plan.launches.front().program) {
-        return std::format("Starting {}…", plan.launches.front().app_name);
+        return core::trf("Starting {}…", plan.launches.front().app_name);
     }
     std::vector<std::string_view> apps;
     for (const OpenPlan::Launch& launch : plan.launches) {
@@ -40,12 +41,13 @@ std::string opening_message(const OpenPlan& plan) {
         }
     }
     if (apps.size() > 1) {
-        return std::format("Opening {} files with {} applications…", plan.files, apps.size());
+        return core::trf("Opening {} files with {} applications…", plan.files, apps.size());
     }
     if (plan.files == 1) {
-        return std::format("Opening {} with {}…", plan.first_name, apps.front());
+        return core::trf("Opening {} with {}…", plan.first_name, apps.front());
     }
-    return std::format("Opening {} files with {}…", plan.files, apps.front());
+    return core::trnf("Opening {} file with {}…", "Opening {} files with {}…", plan.files,
+                      plan.files, apps.front());
 }
 
 // The types may_be_program takes, their kin (subclasses) included.
@@ -82,8 +84,8 @@ OpenPlan plan_open(std::span<const OpenFile> files, const Applications& apps,
             app_id.empty() ? apps.default_for(file.mime, database) : apps.find(app_id);
         if (app == nullptr) {
             add_problem(plan.problems, app_id.empty()
-                                           ? std::format("No application opens {}", file.mime)
-                                           : std::format("{} is not installed", app_id));
+                                           ? core::trf("No application opens {}", file.mime)
+                                           : core::trf("{} is not installed", app_id));
             continue;
         }
         auto group = std::ranges::find(groups, app, &Group::app);
@@ -98,8 +100,7 @@ OpenPlan plan_open(std::span<const OpenFile> files, const Applications& apps,
         const std::string name = app.name.empty() ? app.id : app.name;
         std::vector<std::vector<std::string>> lines = expand_exec(app, group.files);
         if (lines.empty()) {
-            add_problem(plan.problems,
-                        std::format("{} has an Exec line Nordend cannot read", name));
+            add_problem(plan.problems, core::trf("{} has an Exec line Nordend cannot read", name));
             continue;
         }
         const std::size_t per_line = lines.size() == 1 ? group.files.size() : 1;
@@ -110,8 +111,8 @@ OpenPlan plan_open(std::span<const OpenFile> files, const Applications& apps,
                 if (!wrapped) {
                     add_problem(
                         plan.problems,
-                        std::format("No terminal to run {} in: set terminal.program in config.toml",
-                                    name));
+                        core::trf("No terminal to run {} in: set terminal.program in config.toml",
+                                  name));
                     break;
                 }
                 line = std::move(*wrapped);
@@ -197,7 +198,7 @@ void Opener::open(const std::filesystem::path& directory, std::vector<fs::Entry>
                     const ProgramCheck check = check_program(path);
                     if (check.program) {
                         if (check.noexec) {
-                            problems.push_back(std::format(
+                            problems.push_back(core::trf(
                                 "“{}” is on a disk that does not let programs run", entry.name));
                         } else if (check.executable && !check.asks) {
                             started.push_back(program_launch(path));
@@ -265,8 +266,8 @@ void Opener::allow_and_run(const std::filesystem::path& program) {
             if (!check.program || !check.executable || check.noexec) {
                 plan.problems.push_back(
                     result.errors.empty()
-                        ? std::format("“{}” still cannot run", program.filename().string())
-                        : std::format("Could not allow it to run: {}", result.errors.front()));
+                        ? core::trf("“{}” still cannot run", program.filename().string())
+                        : core::trf("Could not allow it to run: {}", result.errors.front()));
                 return plan;
             }
             plan.launches.push_back(program_launch(program));
@@ -298,7 +299,7 @@ void Opener::open_terminal(const std::filesystem::path& directory) {
             std::optional<std::vector<std::string>> line = terminal_alone(*environment);
             if (!line) {
                 plan.problems.emplace_back(
-                    "No terminal found: set terminal.program in config.toml");
+                    core::tr("No terminal found: set terminal.program in config.toml"));
                 return plan;
             }
             const std::string name = std::filesystem::path{line->front()}.filename().string();
@@ -328,9 +329,11 @@ void Opener::start(OpenPlan plan) {
     if (!plan.not_allowed.empty()) {
         // One question at a time: the first; the others are named.
         if (plan.not_allowed.size() > 1) {
-            plan.problems.insert(plan.problems.begin(),
-                                 std::format("{} more programs are not allowed to run",
-                                             plan.not_allowed.size() - 1));
+            plan.problems.insert(
+                plan.problems.begin(),
+                core::trnf("{} more program is not allowed to run",
+                           "{} more programs are not allowed to run", plan.not_allowed.size() - 1,
+                           plan.not_allowed.size() - 1));
         }
         const std::filesystem::path first = plan.not_allowed.front();
         if (ask_) {
@@ -341,15 +344,16 @@ void Opener::start(OpenPlan plan) {
             });
         } else {
             plan.problems.insert(plan.problems.begin(),
-                                 std::format("“{}” is a program but is not allowed to run",
-                                             first.filename().string()));
+                                 core::trf("“{}” is a program but is not allowed to run",
+                                           first.filename().string()));
         }
         if (plan.launches.empty() && plan.problems.empty()) {
             return;  // the question is the answer
         }
     }
     if (plan.launches.empty()) {
-        report_(plan.problems.empty() ? std::string{"Nothing to open"} : plan.problems.front(),
+        report_(plan.problems.empty() ? std::string{core::tr("Nothing to open")}
+                                      : plan.problems.front(),
                 true);
         return;
     }
@@ -381,14 +385,14 @@ void Opener::run_action(const core::Config::Action& action,
                         const std::filesystem::path& directory) {
     std::vector<std::vector<std::string>> lines = expand_action(action, files, directory);
     if (lines.empty()) {
-        report_(std::format("{}: no command to run", action.name), true);
+        report_(core::trf("{}: no command to run", action.name), true);
         return;
     }
     // The program from the same PATH as applications are; not there: said before anything runs.
     const std::optional<std::filesystem::path> program =
         find_program(lines.front().front(), environment_->path);
     if (!program) {
-        report_(std::format("{}: {} was not found", action.name, lines.front().front()), true);
+        report_(core::trf("{}: {} was not found", action.name, lines.front().front()), true);
         return;
     }
     std::vector<OpenPlan::Launch> launches;
@@ -397,9 +401,9 @@ void Opener::run_action(const core::Config::Action& action,
         if (action.terminal) {
             std::optional<std::vector<std::string>> wrapped = in_terminal(line, *environment_);
             if (!wrapped) {
-                report_(std::format("No terminal to run {} in: set terminal.program in "
-                                    "config.toml",
-                                    action.name),
+                report_(core::trf("No terminal to run {} in: set terminal.program in "
+                                  "config.toml",
+                                  action.name),
                         true);
                 return;
             }
@@ -412,10 +416,11 @@ void Opener::run_action(const core::Config::Action& action,
                             .files = files.size(),
                             .env = {}});
     }
-    report_(files.size() == 1
-                ? std::format("{}: {}…", action.name, files.front().filename().string())
-                : std::format("{}: {} items…", action.name, files.size()),
-            false);
+    report_(
+        files.size() == 1
+            ? std::format("{}: {}…", action.name, files.front().filename().string())
+            : core::trnf("{}: {} item…", "{}: {} items…", files.size(), action.name, files.size()),
+        false);
     launch(std::move(launches));
 }
 
@@ -426,7 +431,8 @@ void Opener::run_script(const fs::Script& script, std::vector<std::filesystem::p
     argv.insert(argv.end(), std::make_move_iterator(arguments.begin()),
                 std::make_move_iterator(arguments.end()));
     const std::string name = script.path.filename().string();
-    std::string said = std::format("{}: {} items…", name, files.size());
+    std::string said =
+        core::trnf("{}: {} item…", "{}: {} items…", files.size(), name, files.size());
     if (files.empty()) {
         said = std::format("{}…", name);
     } else if (files.size() == 1) {
@@ -457,12 +463,12 @@ void Opener::start_one(const OpenPlan::Launch& launch, const std::string& token)
                 return;
             }
             report_(exit.signal != 0
-                        ? std::format("{} was stopped by signal {}", name, exit.signal)
-                        : std::format("{} quit at once with status {}", name, exit.status),
+                        ? core::trf("{} was stopped by signal {}", name, exit.signal)
+                        : core::trf("{} quit at once with status {}", name, exit.status),
                     true);
         });
     if (error) {
-        report_(std::format("Could not start {}: {}", launch.app_name, error.message()), true);
+        report_(core::trf("Could not start {}: {}", launch.app_name, error.message()), true);
     }
 }
 

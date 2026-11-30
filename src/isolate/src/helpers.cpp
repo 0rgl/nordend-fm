@@ -26,6 +26,7 @@
 #include <utility>
 #include <vector>
 
+#include "nordend/core/i18n.hpp"
 #include "nordend/core/log.hpp"
 #include "protocol.hpp"
 
@@ -321,12 +322,12 @@ Helpers::Outcome Helpers::exchange(Helper helper, std::span<const std::byte> req
         break;
     }
     if (ready == 0) {
-        why = "the preview helper took longer than " + std::to_string(timeout.count()) + " ms";
+        why = core::trf("the preview helper took longer than {} ms", timeout.count());
         return Outcome::failed;
     }
     std::optional<protocol::Packet> packet = protocol::receive_packet(helper.socket);
     if (!packet) {
-        why = "the preview helper stopped";
+        why = core::translatable("the preview helper stopped");
         return Outcome::failed;
     }
     std::uint32_t magic = 0;
@@ -349,16 +350,16 @@ bool Helpers::run(std::span<const std::byte> request, std::span<const int> fds,
     const auto ms = [](Clock::time_point from, Clock::time_point to) {
         return std::chrono::duration<double, std::milli>(to - from).count();
     };
-    why = "the preview helper could not start";
+    why = core::translatable("the preview helper could not start");
     // Twice at most: a helper that had just left gets the request again in a new one.
     for (int attempt = 0; attempt < 2; ++attempt) {
         const Clock::time_point asked = Clock::now();
         const std::optional<Helper> helper = take();
         const Clock::time_point taken = Clock::now();
         if (!helper) {
-            why = options_.program.empty()
-                      ? "nordend-preview not found"
-                      : "the preview helper could not start: " + options_.program.string();
+            why = options_.program.empty() ? core::translatable("nordend-preview not found")
+                                           : core::trf("the preview helper could not start: {}",
+                                                       options_.program.string());
             return false;
         }
         protocol::Packet reply;
@@ -383,7 +384,7 @@ bool Helpers::run(std::span<const std::byte> request, std::span<const int> fds,
         }
         const int status = discard(*helper);
         if (WIFEXITED(status) && WEXITSTATUS(status) == protocol::kSandboxFailedExit) {
-            why = "the preview helper could not set up its sandbox";
+            why = core::translatable("the preview helper could not set up its sandbox");
             return false;
         }
         if (outcome == Outcome::failed) {
@@ -454,13 +455,13 @@ picture::Loaded Helpers::load(const picture::LoadRequest& request) {
         std::uint32_t magic = 0;
         std::memcpy(&magic, reply.bytes.data(), sizeof(magic));
         if (magic != protocol::kResponseMagic || reply.length < sizeof(response)) {
-            why = "the preview helper said something else";
+            why = core::translatable("the preview helper said something else");
             return false;
         }
         std::memcpy(&response, reply.bytes.data(), sizeof(response));
         if (reply.length != sizeof(response) + response.detail_length ||
             response.failure > static_cast<std::uint8_t>(picture::Failure::unavailable)) {
-            why = "the preview helper said something else";
+            why = core::translatable("the preview helper said something else");
             return false;
         }
         result.failure = static_cast<picture::Failure>(response.failure);
@@ -476,7 +477,7 @@ picture::Loaded Helpers::load(const picture::LoadRequest& request) {
                                                 request.max_width, request.max_height)
                                   : std::nullopt;
             if (!pixels) {
-                why = "the preview helper's pixels are wrong";
+                why = core::translatable("the preview helper's pixels are wrong");
                 return false;
             }
             result.image = std::move(*pixels);
@@ -505,7 +506,7 @@ picture::PhotoInfo Helpers::photo_info(const std::filesystem::path& path) {
         std::optional<picture::PhotoInfo> decoded =
             protocol::decode_info(std::span{reply.bytes}.first(reply.length));
         if (!decoded) {
-            why = "the preview helper said something else";
+            why = core::translatable("the preview helper said something else");
             return false;
         }
         info = std::move(*decoded);
@@ -529,7 +530,7 @@ text::Loaded Helpers::load_text(const text::LoadRequest& request) {
     const auto accept = [&](protocol::Packet& reply, std::string& why) {
         protocol::TextResponse response;
         if (reply.length < sizeof(response)) {
-            why = "the preview helper said something else";
+            why = core::translatable("the preview helper said something else");
             return false;
         }
         std::memcpy(&response, reply.bytes.data(), sizeof(response));
@@ -539,7 +540,7 @@ text::Loaded Helpers::load_text(const text::LoadRequest& request) {
             response.encoding > static_cast<std::uint8_t>(text::Encoding::cp1252) ||
             response.truncated > 1 || response.crlf > 1 || response.tail > 1 ||
             (response.lines > 0 && response.failure != 0)) {
-            why = "the preview helper said something else";
+            why = core::translatable("the preview helper said something else");
             return false;
         }
         const auto* chars =
@@ -568,7 +569,7 @@ text::Loaded Helpers::load_text(const text::LoadRequest& request) {
             if (!payload || !protocol::decode_text_payload(
                                 *payload, response.lines, response.bytes, response.spans,
                                 !result.text.language.empty(), request.limits, result.text)) {
-                why = "the preview helper's text is wrong";
+                why = core::translatable("the preview helper's text is wrong");
                 return false;
             }
         }
@@ -631,7 +632,7 @@ archive::Listing Helpers::list_archive(const std::filesystem::path& path,
     const auto accept = [&](protocol::Packet& reply, std::string& why) {
         protocol::ArchiveListResponse response;
         if (reply.length < sizeof(response)) {
-            why = "the preview helper said something else";
+            why = core::translatable("the preview helper said something else");
             return false;
         }
         std::memcpy(&response, reply.bytes.data(), sizeof(response));
@@ -641,7 +642,7 @@ archive::Listing Helpers::list_archive(const std::filesystem::path& path,
             response.format > static_cast<std::uint8_t>(archive::Format::gzip) ||
             response.payload_bytes > protocol::kMaxArchivePayload ||
             (response.entries > 0) != (reply.fds[0] >= 0)) {
-            why = "the preview helper said something else";
+            why = core::translatable("the preview helper said something else");
             return false;
         }
         result.failure = static_cast<archive::Failure>(response.failure);
@@ -656,7 +657,7 @@ archive::Listing Helpers::list_archive(const std::filesystem::path& path,
                 payload ? protocol::decode_archive_payload(*payload, response.entries, limits)
                         : std::nullopt;
             if (!entries) {
-                why = "the preview helper's list is wrong";
+                why = core::translatable("the preview helper's list is wrong");
                 return false;
             }
             result.entries = std::move(*entries);
@@ -681,7 +682,7 @@ bool accept_read(const protocol::Packet& reply, std::uint64_t max_bytes, archive
                  std::string& why) {
     protocol::ArchiveReadResponse response;
     if (reply.length < sizeof(response)) {
-        why = "the preview helper said something else";
+        why = core::translatable("the preview helper said something else");
         return false;
     }
     std::memcpy(&response, reply.bytes.data(), sizeof(response));
@@ -689,7 +690,7 @@ bool accept_read(const protocol::Packet& reply, std::uint64_t max_bytes, archive
         reply.length != sizeof(response) + response.detail_length ||
         response.failure > static_cast<std::uint8_t>(archive::Failure::unreadable) ||
         response.bytes > max_bytes) {
-        why = "the preview helper said something else";
+        why = core::translatable("the preview helper said something else");
         return false;
     }
     result.failure = static_cast<archive::Failure>(response.failure);
@@ -737,7 +738,7 @@ public:
         const std::array<int, 2> fds{file_, out};
         const std::chrono::milliseconds timeout =
             archive_timeout(helpers_->options_.timeout, file_, std::min(entry.size, max_bytes));
-        std::string why = "the preview helper could not start";
+        std::string why = core::translatable("the preview helper could not start");
         // Twice at most: a helper that had just left gets the request again in a new one.
         for (int attempt = 0; attempt < 2; ++attempt) {
             if (!helper_) {
@@ -816,7 +817,7 @@ archive::Read Helpers::read_archive_entry(const std::filesystem::path& path, arc
     if (::fstat(out, &written) != 0 ||
         (S_ISREG(written.st_mode) && static_cast<std::uint64_t>(written.st_size) != result.bytes)) {
         return {.failure = archive::Failure::unreadable,
-                .detail = "not the size the archive says",
+                .detail = core::translatable("not the size the archive says"),
                 .bytes = 0};
     }
     return result;

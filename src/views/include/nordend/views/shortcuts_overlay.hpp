@@ -1,6 +1,7 @@
 #pragma once
 
 #include <functional>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -15,6 +16,10 @@ namespace nordend::views {
 
 // The groups the overlay shows, column by column: a shortcut in another group would not be shown.
 [[nodiscard]] std::vector<std::string_view> overlay_groups();
+
+// The groups' headings in capitals, Unicode's (Nordend keeps the C locale, whose case mapping
+// stops at ASCII): "Skróty" is "SKRÓTY". text is UTF-8, as msgfmt checks the catalogs.
+[[nodiscard]] std::string upper_case(std::string_view text);
 
 // Every keyboard shortcut (shortcuts()), by group, on a card over the window. F1, "?", the
 // status bar's "?" open it; those, Escape or a click close it. When the window is too low for

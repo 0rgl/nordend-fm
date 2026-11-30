@@ -12,6 +12,7 @@
 #include <utility>
 #include <vector>
 
+#include "nordend/core/i18n.hpp"
 #include "readers.hpp"
 
 namespace nordend::formats::archive::detail {
@@ -109,21 +110,21 @@ void parse_pax(std::string_view data, Pending& pending) {
     while (!data.empty()) {
         const std::size_t space = data.find(' ');
         if (space == std::string_view::npos) {
-            damaged("an extended header is broken");
+            damaged(core::translatable("an extended header is broken"));
         }
         const std::optional<std::int64_t> length = decimal(data.substr(0, space), false);
         if (!length || *length <= static_cast<std::int64_t>(space) + 1 ||
             static_cast<std::uint64_t>(*length) > data.size()) {
-            damaged("an extended header is broken");
+            damaged(core::translatable("an extended header is broken"));
         }
         const std::string_view record = data.substr(0, static_cast<std::size_t>(*length));
         if (record.back() != '\n') {
-            damaged("an extended header is broken");
+            damaged(core::translatable("an extended header is broken"));
         }
         const std::string_view body = record.substr(space + 1, record.size() - space - 2);
         const std::size_t equals = body.find('=');
         if (equals == std::string_view::npos) {
-            damaged("an extended header is broken");
+            damaged(core::translatable("an extended header is broken"));
         }
         const std::string_view key = body.substr(0, equals);
         const std::string_view value = body.substr(equals + 1);
@@ -134,7 +135,7 @@ void parse_pax(std::string_view data, Pending& pending) {
         } else if (key == "size") {
             const std::optional<std::int64_t> size = decimal(value, false);
             if (!size || *size < 0) {
-                damaged("an extended header is broken");
+                damaged(core::translatable("an extended header is broken"));
             }
             pending.size = static_cast<std::uint64_t>(*size);
         } else if (key == "mtime") {
@@ -148,11 +149,11 @@ void parse_pax(std::string_view data, Pending& pending) {
 
 std::vector<std::uint8_t> read_meta(Stream& stream, std::uint64_t size) {
     if (size > kMaxMeta) {
-        damaged("an extended header is too long");
+        damaged(core::translatable("an extended header is too long"));
     }
     std::vector<std::uint8_t> data(static_cast<std::size_t>(size));
     if (!stream.read_exactly(data)) {
-        damaged("an extended header is cut short");
+        damaged(core::translatable("an extended header is cut short"));
     }
     return data;
 }
@@ -161,7 +162,7 @@ std::uint64_t padding(std::uint64_t size) { return (kBlock - (size % kBlock)) % 
 
 void skip(Stream& stream, std::uint64_t count) {
     if (!stream.skip(count)) {
-        damaged("an entry is cut short");
+        damaged(core::translatable("an entry is cut short"));
     }
 }
 
@@ -197,13 +198,13 @@ void list_tar(Stream& stream, const Limits& limits, Listing& listing) {
             return;  // the end
         }
         if (!looks_like_tar(header)) {
-            damaged("a header is broken");
+            damaged(core::translatable("a header is broken"));
         }
         const std::span<const std::uint8_t> h{header};
         const char flag = static_cast<char>(header[156]);
         const std::optional<std::uint64_t> stated_size = number(h.subspan(124, 12));
         if (!stated_size) {
-            damaged("a header is broken");
+            damaged(core::translatable("a header is broken"));
         }
         std::uint64_t size = *stated_size;
         if (flag == 'x' || flag == 'g' || flag == 'L' || flag == 'K') {
@@ -286,14 +287,15 @@ void list_tar(Stream& stream, const Limits& limits, Listing& listing) {
         }
         pending = {};
         if (entry.path.empty()) {
-            damaged("an entry has no name");
+            damaged(core::translatable("an entry has no name"));
         }
         if (entry.path.size() > limits.max_path_bytes ||
             entry.link.size() > limits.max_path_bytes) {
-            throw Problem{Failure::too_large, "an entry's name is too long"};
+            throw Problem{Failure::too_large, core::translatable("an entry's name is too long")};
         }
         if (listing.entries.size() >= limits.max_entries) {
-            throw Problem{Failure::too_large, "it has more entries than Nordend lists"};
+            throw Problem{Failure::too_large,
+                          core::translatable("it has more entries than Nordend lists")};
         }
         entry.locator = stream.offset();
         if (data) {
@@ -302,7 +304,7 @@ void list_tar(Stream& stream, const Limits& limits, Listing& listing) {
                 entry.packed = size;
             }
             if (size > UINT64_MAX - kBlock) {
-                damaged("a header is broken");
+                damaged(core::translatable("a header is broken"));
             }
             skip(stream, size + padding(size));
         }

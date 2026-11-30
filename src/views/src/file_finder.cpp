@@ -1,9 +1,9 @@
 #include "nordend/views/file_finder.hpp"
 
 #include <algorithm>
-#include <format>
 #include <utility>
 
+#include "nordend/core/i18n.hpp"
 #include "nordend/views/fuzzy.hpp"
 
 namespace nordend::views {
@@ -195,12 +195,12 @@ void FileFinder::fill_nearest() {
 
 std::string FileFinder::status() const {
     if (scanning_) {
-        return std::format("Searching… {} items", count(entries_));
+        return core::trnf("Searching… {} item", "Searching… {} items", entries_, count(entries_));
     }
     if (walked_.truncated) {
-        return std::format("Stopped at {} items", count(entries_));
+        return core::trnf("Stopped at {} item", "Stopped at {} items", entries_, count(entries_));
     }
-    return std::format("{} items", count(entries_));
+    return core::trnf("{} item", "{} items", entries_, count(entries_));
 }
 
 std::size_t FileFinder::bytes() const noexcept {

@@ -3,6 +3,8 @@
 #include <mutex>
 #include <utility>
 
+#include "nordend/core/i18n.hpp"
+
 namespace nordend::archive {
 
 std::string_view format_name(Format format) {
@@ -28,7 +30,7 @@ Lister current_lister;          // guarded by engine_mutex
 EntryReader current_reader;     // guarded by engine_mutex
 SequenceOpener current_opener;  // guarded by engine_mutex
 
-constexpr const char* kNoEngine = "no engine reads archives";
+constexpr const char* kNoEngine = core::translatable("no engine reads archives");
 
 }  // namespace
 

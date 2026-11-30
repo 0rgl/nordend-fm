@@ -2,12 +2,12 @@
 
 #include <algorithm>
 #include <cmath>
-#include <format>
 #include <iterator>
 #include <string_view>
 #include <utility>
 #include <xkbcommon/xkbcommon-keysyms.h>
 
+#include "nordend/core/i18n.hpp"
 #include "nordend/fs/trash.hpp"
 
 namespace nordend::views {
@@ -31,11 +31,11 @@ constexpr float kIndent = 14.0F;
 std::string_view title_of(fs::Place::Section section) {
     switch (section) {
         case fs::Place::Section::places:
-            return "PLACES";
+            return core::tr("PLACES");
         case fs::Place::Section::bookmarks:
-            return "BOOKMARKS";
+            return core::tr("BOOKMARKS");
         case fs::Place::Section::devices:
-            return "DEVICES";
+            return core::tr("DEVICES");
     }
     return {};
 }
@@ -58,6 +58,11 @@ bool inside(const std::filesystem::path& path, const std::filesystem::path& fold
 bool has_tree(const fs::Place& place) { return !place.path.empty() && !fs::is_trash(place.path); }
 
 }  // namespace
+
+std::string place_label(const fs::Place& place) {
+    return place.key.empty() || place.label.empty() ? place.label
+                                                    : std::string{core::tr(place.label.c_str())};
+}
 
 std::optional<std::size_t> place_holding(std::span<const fs::Place> places,
                                          const std::filesystem::path& path) {
@@ -312,7 +317,7 @@ void Sidebar::draw(ui::Renderer& renderer, const ui::Rect& bounds, const theme::
         const float left = shift(row);
         if (row.more > 0) {
             renderer.draw_text(
-                std::format("{} more folder{}", row.more, row.more == 1 ? "" : "s"),
+                core::trnf("{} more folder", "{} more folders", row.more, row.more),
                 bounds.x + kTextLeft + left, y + 8.0F, kTextSize, palette.on_surface_variant,
                 std::max(1.0F, bounds.width - kTextLeft - left - kInset - 4.0F), ui::Ellipsis::end);
             continue;
@@ -384,8 +389,8 @@ void Sidebar::draw(ui::Renderer& renderer, const ui::Rect& bounds, const theme::
                          .caret = palette.on_surface});
             continue;
         }
-        renderer.draw_text(own ? place.label : row.folder.filename().string(),
-                           bounds.x + kTextLeft + left, y + 8.0F, kTextSize, text,
+        const std::string name = own ? place_label(place) : row.folder.filename().string();
+        renderer.draw_text(name, bounds.x + kTextLeft + left, y + 8.0F, kTextSize, text,
                            std::max(1.0F, text_room), ui::Ellipsis::middle);
     }
     if (bookmark_drop_) {

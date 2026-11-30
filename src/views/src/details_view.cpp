@@ -13,6 +13,7 @@
 
 #include "draw_helpers.hpp"
 #include "item_style.hpp"
+#include "nordend/core/i18n.hpp"
 #include "nordend/fs/icon.hpp"
 #include "nordend/ui/text_field.hpp"
 #include "nordend/views/format.hpp"
@@ -32,7 +33,9 @@ constexpr float kDividerGrab = 4.0F;  // either side of a divider, for the point
 constexpr float kItemSlack = 8.0F;    // past the end of a name, still the entry (a press drags it)
 // The least a column can be made: the name keeps room for a short file name.
 constexpr std::array<float, 4> kMinWidths{160.0F, 64.0F, 96.0F, 80.0F};
-constexpr std::array<std::string_view, 4> kTitles{"Name", "Size", "Modified", "Type"};
+constexpr std::array<const char*, 4> kTitles{core::translatable("Name"), core::translatable("Size"),
+                                             core::translatable("Modified"),
+                                             core::translatable("Type")};
 
 constexpr std::size_t index(Field field) { return static_cast<std::size_t>(field); }
 
@@ -333,7 +336,7 @@ void DetailsView::draw(ui::Renderer& renderer, const ui::Rect& bounds,
         const float width = layout_.width.at(i);
         const bool sorted = sort_key(field) == order.key;
         const ui::Color color = sorted ? palette.on_surface : palette.on_surface_variant;
-        const std::string_view title = kTitles.at(i);
+        const std::string_view title = core::tr(kTitles.at(i));
         const float title_width = text_width(renderer, title, kTitleSize);
         const float text_y = header_.y + ((kHeaderHeight - kTitleSize) / 2.0F) - 2.0F;
         // Sizes are numbers: right-aligned, title included.
@@ -447,7 +450,7 @@ void DetailsView::draw(ui::Renderer& renderer, const ui::Rect& bounds,
         draw_centered(renderer, model.error().message(), rows_, rows_.y + 24.0F, size_.text,
                       palette.error);
     } else if (entries.empty() && !model.loading()) {
-        draw_centered(renderer, "Empty folder", rows_, rows_.y + 24.0F, size_.text,
+        draw_centered(renderer, core::tr("Empty folder"), rows_, rows_.y + 24.0F, size_.text,
                       palette.on_surface_variant);
     }
 

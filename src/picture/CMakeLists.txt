@@ -22,3 +22,4 @@ add_library(nordend_picture
 add_library(nordend::picture ALIAS nordend_picture)
 target_include_directories(nordend_picture PUBLIC include)
 target_link_libraries(nordend_picture PRIVATE nordend_wuffs PkgConfig::ZLIB nordend::warnings)
+target_include_directories(nordend_picture PRIVATE ${PROJECT_SOURCE_DIR}/src/core/include)

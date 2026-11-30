@@ -1,0 +1,100 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <span>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+// Batch renaming (#20): the new names of several entries of a folder, made from rules and checked
+// before anything moves.
+namespace nordend::fs {
+
+// What names are searched for: plain text or a regular expression (PCRE2, Perl's syntax), compiled
+// once. A name that is not valid UTF-8 is searched too. Matching is bounded: a pattern that would
+// backtrack for ages on a name gives up on that name. Immutable: safe to share between threads.
+class NamePattern {
+public:
+    static constexpr std::size_t kMaxLength = 1000;  // bytes
+
+    struct Options {
+        bool regex{false};
+        bool ignore_case{false};
+    };
+
+    // An empty pattern matches nothing. error() says why one cannot be used.
+    [[nodiscard]] static NamePattern compile(std::string_view pattern, Options options);
+
+    [[nodiscard]] const std::string& error() const noexcept { return error_; }
+
+    struct Replaced {
+        std::string text;
+        std::string problem;  // why nothing could be replaced; empty when text is the result
+    };
+
+    // text with every match replaced. The replacement is taken as it is for plain text; for a
+    // regular expression $1, ${1} or ${name} insert a group and $$ a dollar.
+    [[nodiscard]] Replaced replace(std::string_view text, std::string_view replacement) const;
+
+    struct Compiled;
+
+private:
+    std::shared_ptr<const Compiled> compiled_;
+    std::string error_;
+    bool regex_{false};
+};
+
+struct RenameRules {
+    enum class Part : std::uint8_t { name, extension, both };
+
+    // Find and replace, first: in the name without its extension, the extension (without its dot)
+    // or both. A folder's whole name is its name.
+    std::string find;  // empty: nothing is replaced
+    std::string replace;
+    bool regex{false};
+    bool ignore_case{false};
+    Part part{Part::name};
+
+    // Then numbering, in the items' order: the name without its extension becomes the template,
+    // "{n}" the number and "{name}" the name so far ("{name} {n}", "bug-report_{n}"). Start and
+    // step are kept within a billion either way, padding (zeros) within 9 digits.
+    std::string numbering;  // empty: no numbers
+    std::int64_t start{1};
+    std::int64_t step{1};
+    int padding{0};
+};
+
+struct RenameItem {
+    std::string name;
+    bool folder{false};  // its whole name is the name: no extension, no sidecars
+};
+
+struct PlannedRename {
+    std::string from;
+    std::string to;  // from when it stays
+    // Its darktable sidecars and their new names: they follow it (sidecar_renames).
+    std::vector<std::pair<std::string, std::string>> sidecars;
+    std::string problem;  // why it cannot be renamed so; empty when it can
+};
+
+struct RenamePlan {
+    std::vector<PlannedRename> items;  // in the order given, sidecars of another item left out
+    std::string error;                 // the rules cannot be used (a bad pattern): items is empty
+
+    // Something changes, and nothing is in the way.
+    [[nodiscard]] bool ready() const;
+};
+
+// The new names of items, all entries of one folder, after rules. entries: every name in the
+// folder, the items' among them. A new name is a problem when it cannot name an entry
+// (name_problem) or leaves only an extension, when an entry that stays keeps it or another item or
+// sidecar takes it too, or when the pattern gave up on the name. A name freed by another rename
+// counts as free: chains and swaps pass, and applying them takes temporary names. A photo that
+// gets a new name takes its sidecars along, also selected ones, which are left out of items.
+[[nodiscard]] RenamePlan plan_renames(std::span<const RenameItem> items, const RenameRules& rules,
+                                      std::span<const std::string> entries);
+
+}  // namespace nordend::fs

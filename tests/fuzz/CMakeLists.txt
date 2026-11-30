@@ -33,3 +33,8 @@ target_link_options(nordend-fuzz-text PRIVATE -fsanitize=fuzzer)
 add_executable(nordend-fuzz-archive fuzz_archive.cpp)
 target_link_libraries(nordend-fuzz-archive PRIVATE nordend::formats::archive nordend::warnings)
 target_link_options(nordend-fuzz-archive PRIVATE -fsanitize=fuzzer)
+
+# Batch renaming (#20): patterns, replacements and numbering against a folder's names.
+add_executable(nordend-fuzz-rename fuzz_rename.cpp)
+target_link_libraries(nordend-fuzz-rename PRIVATE nordend::fs nordend::warnings)
+target_link_options(nordend-fuzz-rename PRIVATE -fsanitize=fuzzer)

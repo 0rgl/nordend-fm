@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Nordend\n"
 "Report-Msgid-Bugs-To: https://github.com/0rgl/nordend-fm/issues\n"
-"POT-Creation-Date: 2026-11-30 19:30+0100\n"
+"POT-Creation-Date: 2026-11-30 20:00+0100\n"
 "PO-Revision-Date: 2026-11-30 12:00+0100\n"
 "Last-Translator: Nordend\n"
 "Language-Team: Nordend\n"
@@ -427,6 +427,39 @@ msgstr "Atrybuty Gita"
 msgid "it could not be read"
 msgstr "nie udało się go odczytać"
 
+#: src/fs/src/batch_rename.cpp:70
+#, c++-format
+msgid "The pattern is too long ({} bytes at most)"
+msgstr "Wzorzec jest za długi (najwyżej {} bajtów)"
+
+#: src/fs/src/batch_rename.cpp:91
+#, c++-format
+msgid "The pattern is not valid at character {}: {}"
+msgstr "Wzorzec jest nieprawidłowy przy znaku {}: {}"
+
+#: src/fs/src/batch_rename.cpp:128
+msgid "The pattern takes too long on this name"
+msgstr "Wzorzec przetwarza tę nazwę zbyt długo"
+
+#: src/fs/src/batch_rename.cpp:134
+#, c++-format
+msgid "The replacement is not valid: {}"
+msgstr "Zamiennik jest nieprawidłowy: {}"
+
+#: src/fs/src/batch_rename.cpp:242 src/fs/src/operations.cpp:131
+msgid "A name cannot be empty"
+msgstr "Nazwa nie może być pusta"
+
+#: src/fs/src/batch_rename.cpp:275 src/fs/src/operations.cpp:473
+#: src/fs/src/operations.cpp:481
+#, c++-format
+msgid "{} already exists"
+msgstr "{} już istnieje"
+
+#: src/fs/src/batch_rename.cpp:278
+msgid "Another item would get this name"
+msgstr "Inny element dostałby tę samą nazwę"
+
 #: src/fs/src/compress.cpp:132
 #, c++-format
 msgid "the archive could not be written: {}"
@@ -569,38 +602,29 @@ msgstr "Dowiązanie do {}"
 msgid "{}: a folder has its name; a link does not replace a folder"
 msgstr "{}: katalog ma tę nazwę; dowiązanie nie zastępuje katalogu"
 
-#: src/fs/src/operations.cpp:139
-msgid "A name cannot be empty"
-msgstr "Nazwa nie może być pusta"
-
-#: src/fs/src/operations.cpp:142
+#: src/fs/src/operations.cpp:134
 msgid "A name cannot be . or .."
 msgstr "Nazwą nie może być . ani .."
 
-#: src/fs/src/operations.cpp:145
+#: src/fs/src/operations.cpp:137
 msgid "A name cannot contain /"
 msgstr "Nazwa nie może zawierać /"
 
-#: src/fs/src/operations.cpp:148
+#: src/fs/src/operations.cpp:140
 msgid "A name cannot contain a NUL character"
 msgstr "Nazwa nie może zawierać znaku NUL"
 
-#: src/fs/src/operations.cpp:151
+#: src/fs/src/operations.cpp:143
 #, c++-format
 msgid "The name is too long ({} bytes at most)"
 msgstr "Nazwa jest za długa (najwyżej {} bajtów)"
 
-#: src/fs/src/operations.cpp:465 src/fs/src/operations.cpp:493
+#: src/fs/src/operations.cpp:457 src/fs/src/operations.cpp:485
 #, c++-format
 msgid "Cannot rename {}: {}"
 msgstr "Nie można zmienić nazwy {}: {}"
 
-#: src/fs/src/operations.cpp:481 src/fs/src/operations.cpp:489
-#, c++-format
-msgid "{} already exists"
-msgstr "{} już istnieje"
-
-#: src/fs/src/operations.cpp:501
+#: src/fs/src/operations.cpp:493
 #, c++-format
 msgid "Renamed, but {} could not follow: {}"
 msgstr "Zmieniono nazwę, ale {} nie dało się dopasować: {}"

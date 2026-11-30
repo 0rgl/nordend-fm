@@ -1,0 +1,52 @@
+// Fuzzes batch renaming (#20) the way the panel runs it: the first byte picks the options, then
+// the pattern, the replacement, the numbering and the folder's names, split by NUL bytes. A new
+// name the plan lets through must be one name_problem() takes.
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "nordend/fs/batch_rename.hpp"
+#include "nordend/fs/operations.hpp"
+
+extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
+    if (size == 0) {
+        return 0;
+    }
+    const auto flags = data[0];
+    std::string_view rest{reinterpret_cast<const char*>(data + 1), size - 1};
+    std::vector<std::string> fields;
+    while (!rest.empty() && fields.size() < 64) {
+        const std::size_t end = rest.find('\0');
+        fields.emplace_back(rest.substr(0, end));
+        rest.remove_prefix(end == std::string_view::npos ? rest.size() : end + 1);
+    }
+    fields.resize(std::max<std::size_t>(fields.size(), 3));
+
+    nordend::fs::RenameRules rules;
+    rules.find = fields[0];
+    rules.replace = fields[1];
+    rules.numbering = fields[2];
+    rules.regex = (flags & 1U) != 0;
+    rules.ignore_case = (flags & 2U) != 0;
+    rules.part = static_cast<nordend::fs::RenameRules::Part>((flags >> 2U) % 3U);
+    rules.padding = (flags >> 4U) % 10U;
+    rules.start = static_cast<std::int8_t>(flags);
+
+    std::vector<std::string> entries(fields.begin() + 3, fields.end());
+    std::vector<nordend::fs::RenameItem> items;
+    for (std::size_t i = 0; i < entries.size(); ++i) {
+        if (i % 3 != 2) {  // some entries stay out of the selection
+            items.push_back({.name = entries[i], .folder = i % 5 == 4});
+        }
+    }
+    const nordend::fs::RenamePlan plan = nordend::fs::plan_renames(items, rules, entries);
+    for (const nordend::fs::PlannedRename& item : plan.items) {
+        if (item.problem.empty() && item.to != item.from && nordend::fs::name_problem(item.to)) {
+            __builtin_trap();
+        }
+    }
+    return 0;
+}

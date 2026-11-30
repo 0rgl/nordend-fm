@@ -1,0 +1,333 @@
+#include <algorithm>
+#include <chrono>
+#include <filesystem>
+#include <fstream>
+#include <functional>
+#include <memory>
+#include <stdexcept>
+#include <string>
+#include <utility>
+#include <vector>
+#include <xkbcommon/xkbcommon-keysyms.h>
+
+#include <doctest/doctest.h>
+
+#include "nordend/core/event_loop.hpp"
+#include "nordend/core/worker_pool.hpp"
+#include "nordend/fs/directory_watcher.hpp"
+#include "nordend/fs/mime.hpp"
+#include "nordend/theme/palette.hpp"
+#include "nordend/ui/icons.hpp"
+#include "nordend/ui/offscreen.hpp"
+#include "nordend/ui/renderer.hpp"
+#include "nordend/ui/text.hpp"
+#include "nordend/views/browser.hpp"
+#include "temp_dir.hpp"
+
+using nordend::core::EventLoop;
+using nordend::test::TempDir;
+using nordend::ui::KeyEvent;
+using nordend::ui::Modifiers;
+using nordend::views::Browser;
+using nordend::views::Folder;
+using nordend::views::RenamePanel;
+using namespace std::chrono_literals;
+namespace fs = std::filesystem;
+
+namespace {
+
+using Names = std::vector<std::string>;
+
+constexpr std::int32_t kWidth = 1000;
+constexpr std::int32_t kHeight = 760;
+
+bool run_until(EventLoop& loop, const std::function<bool()>& done) {
+    bool ok = false;
+    const auto poll = loop.add_timer(1ms, 1ms, [&] {
+        if (done()) {
+            ok = true;
+            loop.quit(0);
+        }
+    });
+    const auto watchdog = loop.add_timer(5s, 0ms, [&loop] { loop.quit(1); });
+    loop.run();
+    loop.remove(poll);
+    loop.remove(watchdog);
+    return ok;
+}
+
+KeyEvent key(xkb_keysym_t keysym, Modifiers modifiers = {}, std::string text = {}) {
+    KeyEvent event;
+    event.keysym = keysym;
+    event.modifiers = modifiers;
+    event.text = std::move(text);
+    return event;
+}
+
+Names listing(const fs::path& directory) {
+    Names names;
+    for (const fs::directory_entry& entry : fs::directory_iterator{directory}) {
+        names.push_back(entry.path().filename().string());
+    }
+    std::ranges::sort(names);
+    return names;
+}
+
+const Modifiers kAlt{.alt = true};
+const Modifiers kCtrl{.ctrl = true};
+
+// photos/{IMG_1.jpg, IMG_2.jpg, P1.ORF, P1.ORF.xmp, notes.txt}, shown in the details view.
+struct Fixture {
+    TempDir dir;
+    fs::path photos = dir.path / "photos";
+    EventLoop loop;
+    nordend::core::WorkerPool pool{loop, 2};
+    nordend::fs::DirectoryWatcher watcher{loop};
+    Browser browser{loop,    pool,
+                    watcher, nordend::fs::MimeDatabase::load(),
+                    [] {},   [](nordend::ui::CursorShape /*shape*/) {}};
+    std::shared_ptr<Folder> shown;
+
+    Fixture() {
+        fs::create_directories(photos);
+        for (const char* name : {"IMG_1.jpg", "IMG_2.jpg", "P1.ORF", "P1.ORF.xmp", "notes.txt"}) {
+            std::ofstream{photos / name} << name;
+        }
+        browser.set_home_trash(dir.path / "Trash");
+        browser.open(photos);
+        browser.set_mode(Browser::Mode::details);
+        REQUIRE(settle());
+        shown = browser.details().folder();
+    }
+
+    bool settle() {
+        return run_until(
+            loop, [this] { return !browser.loading() && !browser.rename_panel().planning(); });
+    }
+
+    void press(const KeyEvent& event) {
+        CHECK(browser.key(event, Browser::Clock::now()));
+        REQUIRE(settle());
+    }
+
+    void type(const std::string& text) { press(key(XKB_KEY_NoSymbol, {}, text)); }
+
+    // Selects names and opens the card with F2.
+    void open(const Names& names) {
+        std::vector<std::size_t> rows;
+        for (std::size_t i = 0; i < shown->entries().size(); ++i) {
+            if (std::ranges::find(names, shown->entries()[i].name) != names.end()) {
+                rows.push_back(i);
+            }
+        }
+        REQUIRE(rows.size() == names.size());
+        shown->select_rows(rows, false);
+        press(key(XKB_KEY_F2));
+        REQUIRE(browser.rename_panel().is_open());
+    }
+
+    [[nodiscard]] Names renamed_to() const {
+        Names names;
+        for (const auto& item : browser.rename_panel().plan().items) {
+            names.push_back(item.to);
+        }
+        return names;
+    }
+};
+
+}  // namespace
+
+TEST_CASE("rename panel: F2 with several selected opens it, with one the name editor") {
+    Fixture f;
+    f.shown->select_name("IMG_1.jpg");
+    f.press(key(XKB_KEY_F2));
+    CHECK_FALSE(f.browser.rename_panel().is_open());
+    CHECK(f.browser.name_editor().active());
+    f.press(key(XKB_KEY_Escape));
+
+    f.open({"IMG_1.jpg", "IMG_2.jpg"});
+    CHECK(f.browser.rename_panel().plan().items.size() == 2);
+    CHECK_FALSE(f.browser.rename_panel().ready());  // nothing changes yet
+    f.press(key(XKB_KEY_Escape));
+    CHECK_FALSE(f.browser.rename_panel().is_open());
+    CHECK(listing(f.photos) ==
+          Names{"IMG_1.jpg", "IMG_2.jpg", "P1.ORF", "P1.ORF.xmp", "notes.txt"});
+}
+
+TEST_CASE("rename panel: find and replace as typed, Enter renames, Ctrl+Z undoes") {
+    Fixture f;
+    f.open({"IMG_1.jpg", "IMG_2.jpg", "P1.ORF", "P1.ORF.xmp"});
+    // P1.ORF stays as it is: its selected sidecar is an item of its own.
+    CHECK(f.renamed_to() == Names{"IMG_1.jpg", "IMG_2.jpg", "P1.ORF", "P1.ORF.xmp"});
+    f.type("IMG");
+    f.press(key(XKB_KEY_Tab));
+    f.type("trip");
+    CHECK(f.browser.rename_panel().rules().find == "IMG");
+    CHECK(f.browser.rename_panel().rules().replace == "trip");
+    CHECK(f.renamed_to() == Names{"trip_1.jpg", "trip_2.jpg", "P1.ORF", "P1.ORF.xmp"});
+    CHECK(f.browser.rename_panel().ready());
+    f.press(key(XKB_KEY_Return));
+    CHECK_FALSE(f.browser.rename_panel().is_open());
+    CHECK(listing(f.photos) ==
+          Names{"P1.ORF", "P1.ORF.xmp", "notes.txt", "trip_1.jpg", "trip_2.jpg"});
+
+    f.press(key(XKB_KEY_z, kCtrl));
+    CHECK(listing(f.photos) ==
+          Names{"IMG_1.jpg", "IMG_2.jpg", "P1.ORF", "P1.ORF.xmp", "notes.txt"});
+
+    // A photo that gets a new name takes its selected sidecar along.
+    f.open({"P1.ORF", "P1.ORF.xmp", "notes.txt"});
+    f.press(key(XKB_KEY_a, kCtrl));  // the field's text, all of it
+    f.type("P1");
+    f.press(key(XKB_KEY_Tab));
+    f.press(key(XKB_KEY_a, kCtrl));
+    f.type("Lake");
+    CHECK(f.renamed_to() == Names{"notes.txt", "Lake.ORF"});  // the view's order
+    CHECK(f.browser.rename_panel().plan().items.back().sidecars.size() == 1);
+}
+
+TEST_CASE("rename panel: what is in the way keeps Rename off") {
+    Fixture f;
+    f.open({"IMG_1.jpg", "IMG_2.jpg"});
+    f.type("IMG_\\d");
+    f.press(key(XKB_KEY_r, kAlt));  // a regular expression
+    CHECK(f.browser.rename_panel().rules().regex);
+    f.press(key(XKB_KEY_Tab));
+    f.type("notes");
+    // Both would be "notes.jpg"; Enter does nothing, the card stays.
+    CHECK(f.renamed_to() == Names{"notes.jpg", "notes.jpg"});
+    CHECK_FALSE(f.browser.rename_panel().ready());
+    f.press(key(XKB_KEY_Return));
+    CHECK(f.browser.rename_panel().is_open());
+    CHECK(listing(f.photos) ==
+          Names{"IMG_1.jpg", "IMG_2.jpg", "P1.ORF", "P1.ORF.xmp", "notes.txt"});
+
+    // In the whole name, "notes.txt" is taken by a file that stays.
+    f.press(key(XKB_KEY_b, kAlt));
+    CHECK(f.browser.rename_panel().rules().part == nordend::fs::RenameRules::Part::both);
+    for (const auto& item : f.browser.rename_panel().plan().items) {
+        CHECK_FALSE(item.problem.empty());
+    }
+}
+
+TEST_CASE("rename panel: a hidden file's name is in the way too") {
+    Fixture f;
+    std::ofstream{f.photos / ".trip_1.jpg"} << "hidden";
+    REQUIRE(run_until(f.loop, [&f] {
+        return std::ranges::any_of(f.shown->model().listing().hidden(),
+                                   [](const auto& entry) { return entry.name == ".trip_1.jpg"; });
+    }));
+    f.open({"IMG_1.jpg", "IMG_2.jpg"});
+    f.type("IMG");
+    f.press(key(XKB_KEY_Tab));
+    f.type(".trip");
+    CHECK(f.browser.rename_panel().plan().items.front().problem == ".trip_1.jpg already exists");
+    CHECK_FALSE(f.browser.rename_panel().ready());
+}
+
+TEST_CASE("rename panel: Enter before the plan arrives renames once it does") {
+    Fixture f;
+    f.open({"IMG_1.jpg", "IMG_2.jpg"});
+    const auto now = Browser::Clock::now();
+    f.browser.key(key(XKB_KEY_NoSymbol, {}, "IMG"), now);
+    f.browser.key(key(XKB_KEY_Tab), now);
+    f.browser.key(key(XKB_KEY_NoSymbol, {}, "trip"), now);
+    f.browser.key(key(XKB_KEY_Return), now);
+    REQUIRE(run_until(f.loop, [&f] { return !f.browser.rename_panel().is_open(); }));
+    REQUIRE(f.settle());
+    CHECK(listing(f.photos) ==
+          Names{"P1.ORF", "P1.ORF.xmp", "notes.txt", "trip_1.jpg", "trip_2.jpg"});
+}
+
+TEST_CASE("rename panel: numbering through a template, numbers checked") {
+    Fixture f;
+    f.open({"IMG_2.jpg", "notes.txt", "IMG_1.jpg"});
+    f.press(key(XKB_KEY_Tab));
+    f.press(key(XKB_KEY_Tab));  // to the numbering
+    f.type("bug-report_{n}");
+    f.press(key(XKB_KEY_Tab));
+    f.press(key(XKB_KEY_Tab));
+    f.press(key(XKB_KEY_Tab));  // to the digits
+    f.type("2");
+    // In the view's order, sorted by name.
+    CHECK(f.renamed_to() == Names{"bug-report_01.jpg", "bug-report_02.jpg", "bug-report_03.txt"});
+
+    f.type("x");
+    CHECK(f.browser.rename_panel().plan().error == "“2x” is not a whole number");
+    CHECK_FALSE(f.browser.rename_panel().ready());
+    f.press(key(XKB_KEY_BackSpace));
+    CHECK(f.browser.rename_panel().ready());
+
+    // The numbers go back to the start when the card is opened again; the rules stay.
+    f.press(key(XKB_KEY_Escape));
+    f.press(key(XKB_KEY_F2));
+    CHECK(f.browser.rename_panel().rules().numbering == "bug-report_{n}");
+    CHECK(f.browser.rename_panel().rules().padding == 2);
+}
+
+TEST_CASE("rename panel: drawn, its buttons and fields take clicks") {
+    std::unique_ptr<nordend::ui::Offscreen> gl;
+    try {
+        gl = std::make_unique<nordend::ui::Offscreen>(kWidth, kHeight);
+    } catch (const std::runtime_error& error) {
+        MESSAGE("no offscreen OpenGL: " << error.what());
+        return;
+    }
+    Fixture f;
+    nordend::ui::FontSystem fonts;
+    nordend::ui::Renderer renderer{fonts};
+    nordend::ui::IconSet icons{fonts};
+    const auto draw = [&] {
+        renderer.begin_frame(kWidth, kHeight, 1.0F, {});
+        f.browser.draw(renderer, {0.0F, 0.0F, kWidth, kHeight}, nordend::theme::Palette{}, icons,
+                       Browser::Clock::now());
+        renderer.end_frame();
+    };
+    f.open({"IMG_1.jpg", "IMG_2.jpg"});
+    f.type("IMG");
+    draw();
+    const RenamePanel& panel = f.browser.rename_panel();
+    CHECK(panel.field().bounds().width > 100.0F);
+
+    // A click in the second field gives it the keyboard.
+    float y = 0.0F;
+    for (; y < kHeight && !panel.editable_at(500.0F, y); y += 2.0F) {
+    }
+    for (y += 2.0F; y < kHeight && panel.editable_at(500.0F, y); y += 2.0F) {
+    }
+    for (; y < kHeight && !panel.editable_at(500.0F, y); y += 2.0F) {
+    }
+    const auto click = [&](float x, float at) {
+        for (const auto kind :
+             {nordend::ui::PointerEvent::Kind::motion, nordend::ui::PointerEvent::Kind::press,
+              nordend::ui::PointerEvent::Kind::release}) {
+            f.browser.pointer({.kind = kind,
+                               .x = x,
+                               .y = at,
+                               .button = nordend::ui::PointerButton::left,
+                               .click_count = 1},
+                              Browser::Clock::now());
+        }
+        REQUIRE(f.settle());
+        draw();
+    };
+    click(500.0F, y + 4.0F);
+    f.type("trip");
+    CHECK(panel.rules().replace == "trip");
+    draw();
+
+    // Rename, at the card's bottom right.
+    float x = kWidth;
+    float bottom = kHeight;
+    bool found = false;
+    for (bottom = kHeight; bottom > 0.0F && !found; bottom -= 2.0F) {
+        for (x = kWidth; x > kWidth / 2.0F && !found; x -= 4.0F) {
+            found = panel.clickable_at(x, bottom);
+        }
+    }
+    REQUIRE(found);
+    click(x - 8.0F, bottom);
+    CHECK_FALSE(panel.is_open());
+    CHECK(listing(f.photos) ==
+          Names{"P1.ORF", "P1.ORF.xmp", "notes.txt", "trip_1.jpg", "trip_2.jpg"});
+}

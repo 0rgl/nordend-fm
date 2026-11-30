@@ -4,6 +4,42 @@ Work log, newest first. Each entry: what was done, decisions, measurements, open
 
 ---
 
+## 2026-11-30 — Batch renaming, third part: the card (#20)
+
+**Done**
+- F2, "Rename…" in the context menu and Rename in Ctrl+K open `views::RenamePanel` when more
+  than one entry is selected; one still renames in place. The menu's and Ctrl+K's Rename were
+  offered for one entry only. The card: Find and Replace, with `.*` (Alt+R) and `Aa` (Alt+C,
+  case matched by default); In Name, Extension or Both (Alt+N, Alt+E, Alt+B); Number, a
+  template with `{n}` and `{name}` that Before, After and Only fill in; Start, Step and
+  Digits. Below, every old name beside its new one, the new one in the accent, what is in the
+  way under it in red, "+1 sidecar" at the right; then "5 to rename · 1 problem", Cancel and
+  Rename, which is off until something changes and nothing is in the way. Tab and Shift+Tab go
+  from field to field, Enter renames, Escape closes, Page Up and Page Down or the wheel scroll
+  the list. Ctrl+C, Ctrl+X, Ctrl+V and Ctrl+Z work in its fields as in every other.
+- The plan is made again on a worker at each change (`plan_renames()` from #140), only the last
+  one asked for shown, so a long selection never holds the window up; a Start, Step or Digits
+  that is not a whole number says so in the list instead. Rename hands the changes to
+  `Browser::rename_entries()` from #141.
+- The items are in the view's order, so the numbers follow the sorting. The rules stay for the
+  next time, as Thunar's bulk renamer keeps them.
+- From the review: the card is drawn under the transfer's question and the delete confirmation,
+  which take the keys first, so what is seen is what answers. Rename acts on the folder the card
+  was opened for, even if another one is shown meanwhile ("Show in Folder" over D-Bus). The
+  hidden entries count against the new names too (`Listing::hidden()`), so `.trip_1.jpg` is
+  said before anything moves. The selection is looked up in a set: Ctrl+A in 50 000 photos and
+  F2 would otherwise compare 1.25·10^9 names on the loop thread. In an archive or the trash the
+  card does not open and says why. An Enter typed before the plan for the last key arrives
+  renames once it does, if it can; a plan no longer wanted is cancelled before it starts; a
+  touchpad's or a fine wheel's fractions of a row add up.
+- Its labels have the context "batch rename" for the translators ("Name" and "Replace" mean
+  other things elsewhere); 24 new texts in the eight catalogs. The entry #141 left obsolete in
+  them is gone.
+- Drawn with `nordend-snapshot --keys` in the test container: the card, a conflict under its row
+  and a sidecar's count.
+
+---
+
 ## 2026-11-30 — The tests' private bus, ready when it is
 
 **Done**

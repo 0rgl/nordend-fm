@@ -139,7 +139,7 @@ std::vector<PaletteItem> Browser::palette_items() {
     if (editable && can_paste()) {
         command(Command::paste, "paste", core::tr("Paste"));
     }
-    if (editable && names.size() == 1) {
+    if (editable && !names.empty()) {
         command(Command::rename, "rename", core::tr("Rename…"));
     }
     if (folder) {

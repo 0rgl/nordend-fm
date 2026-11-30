@@ -42,6 +42,7 @@ add_library(nordend_views
     src/tab_bar.cpp
     src/title_bar.cpp
     src/quick_look.cpp
+    src/rename_panel.cpp
     src/text_selection.cpp
     src/thumbnails.cpp
     src/type_ahead.cpp

@@ -54,7 +54,8 @@ jobs:
       - name: Translation template up to date
         run: |
           sh scripts/update-po.sh
-          git diff --exit-code -I '^"POT-Creation-Date:' -- po/
+          # Source line numbers (#:) differ between gettext versions: only the texts count.
+          git diff --exit-code -I '^"POT-Creation-Date:' -I '^#: ' -- po/
 
   test:
     name: ${{ matrix.name }}

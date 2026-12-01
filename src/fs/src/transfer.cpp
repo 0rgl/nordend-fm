@@ -15,12 +15,14 @@
 #include <optional>
 #include <ranges>
 #include <set>
+#include <string_view>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
 #include <sys/syscall.h>
 #include <system_error>
 #include <thread>
 #include <unistd.h>
+#include <unordered_set>
 #include <utility>
 
 #include "nordend/core/i18n.hpp"
@@ -795,6 +797,7 @@ std::vector<Group> Engine::group(const std::filesystem::path& source,
                                  const std::vector<std::string>& names,
                                  const std::vector<std::string>& listing,
                                  const std::string& where) {
+    const SidecarIndex sidecars{listing};
     std::vector<Group> groups;
     for (const std::string& name : names) {
         Group group{.name = name, .info = {}, .sidecars = {}};
@@ -805,15 +808,16 @@ std::vector<Group> Engine::group(const std::filesystem::path& source,
         }
         group.info = *info;
         if (S_ISREG(info->st_mode)) {
-            group.sidecars = sidecars_of(listing, name);
+            group.sidecars = sidecars.of(name);
         }
         groups.push_back(std::move(group));
     }
-    std::erase_if(groups, [&groups](const Group& item) {
-        return std::ranges::any_of(groups, [&item](const Group& other) {
-            return std::ranges::find(other.sidecars, item.name) != other.sidecars.end();
-        });
-    });
+    std::unordered_set<std::string_view> following;
+    for (const Group& group : groups) {
+        following.insert(group.sidecars.begin(), group.sidecars.end());
+    }
+    std::erase_if(groups,
+                  [&following](const Group& item) { return following.contains(item.name); });
     return groups;
 }
 

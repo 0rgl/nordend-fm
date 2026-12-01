@@ -409,6 +409,10 @@ TEST_CASE("transfer: conflicts are asked; replace, skip, keep both, cancel") {
     CHECK(result.placed == Names{"notes 2.txt", "P1 2.ORF"});
     CHECK(read_file(t.to / "P1 2.ORF.xmp") == "P1.ORF.xmp");  // the sidecars follow the new name
     CHECK(read_file(t.to / "P1 2_01.ORF.xmp") == "P1_01.ORF.xmp");
+    std::ofstream{t.from / "backup.tar.gz"} << "new";
+    std::ofstream{t.to / "backup.tar.gz"} << "old";
+    result = t.run(TransferKind::copy, {"backup.tar.gz"}, both.callbacks());
+    CHECK(result.placed == Names{"backup 2.tar.gz"});  // the number before the whole extension
 
     Answer replace{.resolution = Resolution::replace};
     result = t.run(TransferKind::copy, {"notes.txt", "P1.ORF"}, replace.callbacks());

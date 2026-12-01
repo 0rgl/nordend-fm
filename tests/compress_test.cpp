@@ -157,6 +157,7 @@ TEST_CASE("compress: names proposed for an archive") {
     CHECK(archive_name_for({"photo.jpg"}, false, true) == "photo.tar.gz");
     CHECK(archive_name_for({"v1.2 notes"}, true, false) == "v1.2 notes.zip");
     CHECK(archive_name_for({".bashrc"}, false, false) == ".bashrc.zip");
+    CHECK(archive_name_for({"backup.tar.xz"}, false, false) == "backup.zip");
     CHECK(archive_name_for({"a", "b"}, false, true) == "Archive.tar.gz");
 }
 

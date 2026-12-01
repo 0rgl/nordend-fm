@@ -234,7 +234,9 @@ README's [What's next](../README.md#whats-next).
 - **Rename in place** (F2): the name becomes a field where it is, in all three views, with the
   name selected but not its extension. Typing works with accents and compose. Enter keeps the
   name, Escape gives up, and a click elsewhere keeps it. A change of case alone ("a.JPG" to
-  "a.jpg") works on FAT and exFAT too. The usual editing keys work, including
+  "a.jpg") works on FAT and exFAT too. `.tar.gz`, `.tar.xz`, `.tar.zst`, `.tar.bz2` and the other
+  compressed tars count as one extension, here and wherever Nordend numbers a name ("backup
+  2.tar.gz" for keep both, a new link or an archive). The usual editing keys work, including
   words with Ctrl+arrows and selection with Shift; Ctrl+C and Ctrl+X copy and cut the selected
   text, Ctrl+V pastes the clipboard's text (its first line); Ctrl+Z undoes and Ctrl+Shift+Z redoes
   (a word typed, characters deleted one after another, a cut or a paste is one step; up to 100).

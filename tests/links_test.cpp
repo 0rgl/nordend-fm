@@ -122,6 +122,8 @@ TEST_CASE(
     CHECK(link_name("P1.ORF", false, false) == "P1.ORF");
     CHECK(link_name("P1.ORF", false, false, 2) == "P1 2.ORF");
     CHECK(link_name("Trip", true, false, 2) == "Trip 2");
+    CHECK(link_name("backup.tar.gz", false, true, 2) == "Link to backup 2.tar.gz");
+    CHECK(link_name("backup.tar.gz", false, false, 2) == "backup 2.tar.gz");
 }
 
 TEST_CASE("links: in the items' own folder each is \"Link to X\", absolute, numbered when taken") {

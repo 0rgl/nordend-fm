@@ -323,6 +323,33 @@ TEST_CASE("plan_one_name: numbers only among items sharing an extension, case as
             "Trip", Names{"d", "e"})) == Pairs{{"d", "Trip 1"}, {"e", "Trip 2"}});
 }
 
+TEST_CASE("plan_one_name and plan_renames: .tar.gz and the like are one extension") {
+    using Pairs = std::vector<std::pair<std::string, std::string>>;
+    const Names entries{"a.tar.gz", "b.TAR.GZ", "c.gz", "d.tar"};
+    CHECK(renames(plan_one_name(files({"a.tar.gz", "b.TAR.GZ", "c.gz", "d.tar"}), "Trip",
+                                entries)) == Pairs{{"a.tar.gz", "Trip 1.tar.gz"},
+                                                   {"b.TAR.GZ", "Trip 2.TAR.GZ"},
+                                                   {"c.gz", "Trip.gz"},
+                                                   {"d.tar", "Trip.tar"}});
+    RenameRules rules;
+    rules.find = "gz";
+    rules.replace = "zst";
+    rules.part = RenameRules::Part::extension;
+    CHECK(renames(plan_renames(files({"a.tar.gz"}), rules, entries)) ==
+          Pairs{{"a.tar.gz", "a.tar.zst"}});
+    // Taken out of it, a part leaves no empty one behind.
+    rules.replace = "";
+    CHECK(renames(plan_renames(files({"a.tar.gz"}), rules, entries)) ==
+          Pairs{{"a.tar.gz", "a.tar"}});
+    rules.find = "tar";
+    CHECK(renames(plan_renames(files({"a.tar.gz"}), rules, entries)) ==
+          Pairs{{"a.tar.gz", "a.gz"}});
+    rules = {};
+    rules.numbering = "{name} {n}";
+    CHECK(renames(plan_renames(files({"a.tar.gz", "c.gz"}), rules, entries)) ==
+          Pairs{{"a.tar.gz", "a 1.tar.gz"}, {"c.gz", "c 2.gz"}});
+}
+
 TEST_CASE("plan_one_name: names taken by entries that stay are skipped, freed ones are not") {
     using Pairs = std::vector<std::pair<std::string, std::string>>;
     const Names entries{"a.jpg",    "b.jpg",      "c.jpg", "trip 2.jpg",

@@ -9,10 +9,19 @@
 #include <sys/stat.h>
 #include <utility>
 
+#include "nordend/fs/operations.hpp"
+
 namespace nordend::fs {
 
-// "photo.ORF" -> {"photo", ".ORF"}; no dot (or only a leading one) -> {name, ""}.
+// "photo.ORF" -> {"photo", ".ORF"}, "backup.tar.gz" -> {"backup", ".tar.gz"} (extension_start);
+// no dot (or only a leading one) -> {name, ""}.
 inline std::pair<std::string_view, std::string_view> split_extension(std::string_view name) {
+    const std::size_t start = extension_start(name);
+    return {name.substr(0, start), name.substr(start)};
+}
+
+// At the last dot alone, as darktable names a photo's sidecars: "a.tar.gz" -> {"a.tar", ".gz"}.
+inline std::pair<std::string_view, std::string_view> split_last_extension(std::string_view name) {
     const std::size_t dot = name.rfind('.');
     if (dot == std::string_view::npos || dot == 0) {
         return {name, {}};

@@ -220,13 +220,11 @@ void sync_directory(const std::filesystem::path& directory) {
     }
 }
 
-// "P1.ORF" -> "P1 2.ORF"; a folder or a name without extension: "Trip 2".
+// "P1.ORF" -> "P1 2.ORF", "x.tar.gz" -> "x 2.tar.gz"; a folder or a name without extension:
+// "Trip 2".
 std::string numbered(const std::string& name, bool folder, int number) {
-    const std::size_t dot = name.rfind('.');
-    if (folder || dot == std::string::npos || dot == 0) {
-        return std::format("{} {}", name, number);
-    }
-    return std::format("{} {}{}", name.substr(0, dot), number, name.substr(dot));
+    const std::size_t start = folder ? name.size() : extension_start(name);
+    return std::format("{} {}{}", name.substr(0, start), number, name.substr(start));
 }
 
 // One top-level item and the sidecars that travel with it.

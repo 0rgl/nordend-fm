@@ -6,6 +6,7 @@
 
 #include "draw_helpers.hpp"
 #include "nordend/core/i18n.hpp"
+#include "nordend/fs/operations.hpp"
 
 namespace nordend::views {
 namespace {
@@ -67,10 +68,9 @@ void PickBar::set_save(std::optional<std::string> name) {
 }
 
 void PickBar::set_name(std::string name) {
-    // "photo.jpg": "photo" selected, so typing replaces the name and keeps the extension; a
-    // name starting with its only dot (".bashrc") is all stem.
-    const std::size_t dot = name.rfind('.');
-    const std::size_t stem = dot == std::string::npos || dot == 0 ? name.size() : dot;
+    // "photo.jpg": "photo" selected, so typing replaces the name and keeps the extension
+    // (".tar.gz" too); a name starting with its only dot (".bashrc") is all stem.
+    const std::size_t stem = fs::extension_start(name);
     field_.set_text(std::move(name));
     field_.select(0, stem);
     redraw_();

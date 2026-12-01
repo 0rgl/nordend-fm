@@ -201,6 +201,31 @@ std::optional<std::string> name_problem(std::string_view name) {
     return std::nullopt;
 }
 
+std::size_t extension_start(std::string_view name) noexcept {
+    const std::size_t dot = name.rfind('.');
+    if (dot == std::string_view::npos || dot == 0) {
+        return name.size();
+    }
+    constexpr std::string_view tar = ".tar";
+    constexpr std::array<std::string_view, 11> compressors{
+        "gz", "bz2", "xz", "zst", "zstd", "lz", "lz4", "lzma", "lzo", "lrz", "z"};
+    const auto same = [](std::string_view a, std::string_view b) {
+        return std::ranges::equal(a, b, [](char x, char y) {
+            const auto lower = [](char c) {
+                return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
+            };
+            return lower(x) == lower(y);
+        });
+    };
+    if (dot > tar.size() && same(name.substr(dot - tar.size(), tar.size()), tar) &&
+        std::ranges::any_of(compressors, [&](std::string_view suffix) {
+            return same(name.substr(dot + 1), suffix);
+        })) {
+        return dot - tar.size();
+    }
+    return dot;
+}
+
 std::string default_name(std::string_view translated, std::string_view english) {
     return std::string{name_problem(translated) ? english : translated};
 }
@@ -443,7 +468,7 @@ std::vector<std::string> sidecars_of(std::span<const std::string> names, std::st
     if (name.ends_with(xmp)) {
         return sidecars;
     }
-    const auto [stem, extension] = split_extension(name);
+    const auto [stem, extension] = split_last_extension(name);
     for (const std::string& candidate : names) {
         const std::string_view view{candidate};
         if (!view.ends_with(xmp)) {
@@ -479,8 +504,8 @@ std::string sidecar_name(std::string_view sidecar, std::string_view from, std::s
         return std::string{to} + std::string{xmp};
     }
     // A duplicate: the number between the stem and the extension stays.
-    const auto [stem, extension] = split_extension(from);
-    const auto [new_stem, new_extension] = split_extension(to);
+    const auto [stem, extension] = split_last_extension(from);
+    const auto [new_stem, new_extension] = split_last_extension(to);
     const std::string_view number = sidecar.substr(
         stem.size() + 1, sidecar.size() - xmp.size() - extension.size() - stem.size() - 1);
     return std::string{new_stem} + "_" + std::string{number} + std::string{new_extension} +

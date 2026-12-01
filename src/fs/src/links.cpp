@@ -124,11 +124,8 @@ std::string link_name(std::string_view name, bool folder, bool own_folder, int n
     if (number <= 1) {
         return base;
     }
-    const std::size_t dot = name.rfind('.');
-    if (folder || dot == std::string_view::npos || dot == 0) {
-        return std::format("{} {}", base, number);
-    }
-    const std::size_t at = base.size() - (name.size() - dot);  // the item's extension
+    const std::size_t start = folder ? name.size() : extension_start(name);
+    const std::size_t at = base.size() - (name.size() - start);  // the item's extension
     return std::format("{} {}{}", base.substr(0, at), number, base.substr(at));
 }
 

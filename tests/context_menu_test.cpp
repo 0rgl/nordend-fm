@@ -636,7 +636,7 @@ TEST_CASE("new file: numbered names, a template's contents, nothing left on fail
     CHECK(empty.name == "New File 2");
     CHECK(read_file(dir.path / "New File") == "old");
     CHECK(nordend::fs::make_file(dir.path, "a.tar.gz").name == "a.tar.gz");
-    CHECK(nordend::fs::make_file(dir.path, "a.tar.gz").name == "a.tar 2.gz");
+    CHECK(nordend::fs::make_file(dir.path, "a.tar.gz").name == "a 2.tar.gz");
     const nordend::fs::MadeFile missing =
         nordend::fs::make_file(dir.path, "x.txt", dir.path / "no template");
     CHECK(missing.error == std::errc::no_such_file_or_directory);

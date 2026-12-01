@@ -263,6 +263,29 @@ TEST_CASE("F2 with several: numbers taken by entries that stay are skipped") {
           Names{"P1.ORF", "P1.ORF.xmp", "Trip 1.jpg", "Trip 2.jpg", "Trip 3.jpg", "notes.txt"});
 }
 
+TEST_CASE("F2: .tar.gz and the like are one extension, for one entry and several") {
+    Fixture f;
+    nordend::views::NameEditor& editor = f.browser.name_editor();
+    for (const char* name : {"backup.tar.gz", "old.TAR.XZ"}) {
+        std::ofstream{f.photos / name} << name;
+    }
+    REQUIRE(run_until(f.loop, [&] { return f.shown->entries().size() == 7; }));
+    f.select({"backup.tar.gz"});
+    f.press(key(XKB_KEY_F2));
+    REQUIRE(editor.active());
+    CHECK(editor.field().selected_text() == "backup");
+    f.press(key(XKB_KEY_Escape));
+
+    f.select({"backup.tar.gz", "old.TAR.XZ", "notes.txt"});
+    f.press(key(XKB_KEY_F2));
+    CHECK(editor.field().text() == "backup");
+    f.type("Trip");
+    f.press(key(XKB_KEY_Return));
+    REQUIRE(run_until(f.loop, [&] { return !editor.active(); }));
+    CHECK(listing(f.photos) == Names{"IMG_1.jpg", "IMG_2.jpg", "P1.ORF", "P1.ORF.xmp",
+                                     "Trip.TAR.XZ", "Trip.tar.gz", "Trip.txt"});
+}
+
 TEST_CASE("F2: a rename's outcome goes to its own field, not to one opened after it") {
     Fixture f;
     nordend::views::NameEditor& editor = f.browser.name_editor();

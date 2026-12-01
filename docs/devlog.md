@@ -4,6 +4,29 @@ Work log, newest first. Each entry: what was done, decisions, measurements, open
 
 ---
 
+## 2026-12-01 — 0.13.5
+
+**Measured** (Release, in a `void-glibc-full` container with Void's GCC 14.2.1, as the README's
+numbers): nordend 5.92 MiB (4.91 stripped; 0.13.0: 5.71 / 4.73), nordend-preview 1.24 (1.11),
+nordend-portal 0.44 (0.35). nordend now loads `libpcre2-8` (18 libraries). In a Fedora 45
+container the library keeps 0.16 MB in memory after the start and 0.39 MB once the batch card
+has matched a regular expression, clean pages of its file, shared with every other program that
+uses PCRE2. nordend-portal lists it too (9) without using it: `nordend_fs` is a static library,
+CMake passes its `libpcre2-8` on to every program linked with it, and without `-Wl,--as-needed`
+the linker keeps the entry. The Fedora packages are built with that flag and do not have it;
+adding it to the CMake build is left for later. About 75 600 lines of C++20 and 33 800 of tests, 852 test cases, green
+in the four builds.
+
+**Fuzzed**: `nordend-fuzz-rename` for 30 minutes on its corpus from #140, 12.2 million runs,
+nothing found. The parsers the other targets cover did not change since 0.13.0.
+
+**Closed without a change**: the status bar redrawn when a row is hovered (Open since 0.11.0)
+did not show in `nordend-snapshot` (a pointer moved over the rows, the damage of each frame
+printed) at scales 1, 1.5 and 2 in the details view, the grid and the columns: only the band of
+rows under the pointer changes.
+
+---
+
 ## 2026-12-01 — F2 changes only the case of a name on FAT and exFAT
 
 **Done**

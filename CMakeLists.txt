@@ -80,6 +80,10 @@ if(NORDEND_HARDENING)
     add_link_options(-Wl,-z,relro -Wl,-z,now)
 endif()
 
+# Only the shared libraries a program calls are loaded with it: CMake passes a static library's
+# dependencies on to every program linked with it (nordend_fs's libpcre2-8 to nordend-portal).
+add_link_options(-Wl,--as-needed)
+
 option(NORDEND_CLANG_TIDY "Run clang-tidy while building the nordend targets" OFF)
 if(NORDEND_CLANG_TIDY)
     find_program(NORDEND_CLANG_TIDY_EXE NAMES clang-tidy REQUIRED)

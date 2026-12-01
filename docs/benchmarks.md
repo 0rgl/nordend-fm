@@ -603,6 +603,23 @@ types; its program looked up next to the binary), timed with `steady_clock` arou
 throwaway program linked against the build's libraries, 200 runs, warm cache: median 54 µs, min
 53 µs, max 170-220 µs (the first runs). Nordend does it once at start-up.
 
+## Libraries only where used (`-Wl,--as-needed`)
+
+### 2026-12-01
+
+The same Release build (GCC 16, Fedora 45) before and after the flag; direct libraries from
+`readelf -d` (NEEDED), loaded ones from following NEEDED through `/usr/lib64` (no program run):
+
+| Program | Direct, before | Direct, after | Loaded, before | Loaded, after |
+|---|---:|---:|---:|---:|
+| nordend | 18 | 17 | 28 | 28 |
+| nordend-portal | 9 | 4 | 10 | 7 |
+| nordend-preview | 8 | 8 | 15 | 15 |
+
+nordend-portal no longer loads `libpcre2-8`, `libtomlplusplus` and `libz`, which only reached it
+through the static `nordend_fs` and `nordend_core`. nordend drops `libsystemd` from its own
+list, but `libsdbus-c++` still loads it.
+
 ## The preview helper without exiv2 (ROADMAP 2e-5)
 
 ### 2026-11-08

@@ -4,6 +4,18 @@ Work log, newest first. Each entry: what was done, decisions, measurements, open
 
 ---
 
+## 2026-12-01 — Libraries only where used
+
+**Done**
+- `-Wl,--as-needed` for every target: a shared library becomes a program's dependency only
+  when the program calls it. CMake passes a static library's link interface on to everything
+  linked with it, so nordend-portal listed `libpcre2-8` (from `nordend_fs`, #140),
+  `libtomlplusplus` and `libz` without using them. It now loads 7 libraries instead of 10;
+  nordend and nordend-preview load as many as before (benchmarks, "Libraries only where
+  used"). The Fedora packages were built with the flag already.
+
+---
+
 ## 2026-12-01 — F2 on several entries: one name in place
 
 **Done**

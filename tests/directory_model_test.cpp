@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdio>
+#include <fcntl.h>
 #include <filesystem>
 #include <functional>
 #include <string>
@@ -13,6 +15,7 @@
 #include "nordend/core/worker_pool.hpp"
 #include "nordend/fs/directory_watcher.hpp"
 #include "nordend/fs/mime.hpp"
+#include "nordend/fs/operations.hpp"
 #include "temp_dir.hpp"
 
 using nordend::core::EventLoop;
@@ -171,6 +174,80 @@ TEST_CASE("model: renames inside the directory, and moves in and out") {
     std::filesystem::rename(f.dir.path / "elsewhere" / "moved.txt", f.dir.path / "back.txt");
     f.settle([&] { return find(f.model, "back.txt") != nullptr; });
     CHECK(f.all(&ModelChange::added) == std::vector<std::string>{"back.txt"});
+}
+
+TEST_CASE("model: a change of case leaves one entry, also where case does not count") {
+    Fixture f;
+    f.dir.write("P1.JPG", "x");
+    f.open();
+    REQUIRE_FALSE(nordend::fs::rename_entry(f.dir.path, "P1.JPG", "P1.jpg").error);
+    f.settle([&] { return find(f.model, "P1.jpg") != nullptr; });
+    CHECK(names(f.model) == std::vector<std::string>{"P1.jpg"});
+    REQUIRE(f.changes.size() == 1);
+    CHECK(f.changes[0].renamed ==
+          std::vector<std::pair<std::string, std::string>>{{"P1.JPG", "P1.jpg"}});
+
+    // Back and forth before the listing is read again.
+    f.changes.clear();
+    REQUIRE_FALSE(nordend::fs::rename_entry(f.dir.path, "P1.jpg", "P1.JPG").error);
+    REQUIRE_FALSE(nordend::fs::rename_entry(f.dir.path, "P1.JPG", "P1.jpg").error);
+    REQUIRE_FALSE(nordend::fs::rename_entry(f.dir.path, "P1.jpg", "P1.JPG").error);
+    f.settle([&] { return find(f.model, "P1.JPG") != nullptr; });
+    CHECK(names(f.model) == std::vector<std::string>{"P1.JPG"});
+}
+
+TEST_CASE("model: a rename through a name between is one rename") {
+    Fixture f;
+    f.dir.write("a.txt", "x");
+    f.open();
+    std::filesystem::rename(f.dir.path / "a.txt", f.dir.path / ".between");
+    std::filesystem::rename(f.dir.path / ".between", f.dir.path / "b.txt");
+    f.settle([&] { return find(f.model, "b.txt") != nullptr; });
+    REQUIRE(f.changes.size() == 1);
+    CHECK(f.changes[0].renamed ==
+          std::vector<std::pair<std::string, std::string>>{{"a.txt", "b.txt"}});
+    CHECK(f.changes[0].added.empty());
+    CHECK(f.changes[0].removed.empty());
+
+    // One name between used twice: two renames.
+    f.dir.write("e.txt", "e");
+    f.settle([&] { return find(f.model, "e.txt") != nullptr; });
+    f.changes.clear();
+    std::filesystem::rename(f.dir.path / "b.txt", f.dir.path / ".between");
+    std::filesystem::rename(f.dir.path / ".between", f.dir.path / "b2.txt");
+    std::filesystem::rename(f.dir.path / "e.txt", f.dir.path / ".between");
+    std::filesystem::rename(f.dir.path / ".between", f.dir.path / "e2.txt");
+    f.settle([&] { return find(f.model, "e2.txt") != nullptr; });
+    REQUIRE(f.changes.size() == 1);
+    std::vector<std::pair<std::string, std::string>> renamed = f.changes[0].renamed;
+    std::ranges::sort(renamed);
+    CHECK(renamed == std::vector<std::pair<std::string, std::string>>{{"b.txt", "b2.txt"},
+                                                                      {"e.txt", "e2.txt"}});
+    std::filesystem::rename(f.dir.path / "b2.txt", f.dir.path / "b.txt");
+    f.settle([&] { return find(f.model, "b.txt") != nullptr; });
+
+    // Deleted on the way: what goes on is another file.
+    f.changes.clear();
+    std::filesystem::rename(f.dir.path / "b.txt", f.dir.path / ".between");
+    std::filesystem::remove(f.dir.path / ".between");
+    f.dir.write(".between", "y");
+    std::filesystem::rename(f.dir.path / ".between", f.dir.path / "c.txt");
+    f.settle(
+        [&] { return find(f.model, "c.txt") != nullptr && find(f.model, "b.txt") == nullptr; });
+    CHECK(std::ranges::all_of(f.changes, [](const ModelChange& c) { return c.renamed.empty(); }));
+    CHECK(f.all(&ModelChange::removed) == std::vector<std::string>{"b.txt"});
+    CHECK(f.all(&ModelChange::added) == std::vector<std::string>{"c.txt"});
+
+    // Two names swapped at once (mv --exchange): both stay.
+    f.dir.write("d.txt", "d");
+    f.settle([&] { return find(f.model, "d.txt") != nullptr; });
+    f.changes.clear();
+    if (renameat2(AT_FDCWD, (f.dir.path / "c.txt").c_str(), AT_FDCWD,
+                  (f.dir.path / "d.txt").c_str(), RENAME_EXCHANGE) == 0) {
+        f.settle([&] { return !f.changes.empty(); });
+        CHECK(names(f.model) == std::vector<std::string>{"c.txt", "d.txt", "e2.txt"});
+        CHECK(f.all(&ModelChange::removed).empty());
+    }
 }
 
 TEST_CASE("model: a burst of 500 files arrives in a few notifications") {

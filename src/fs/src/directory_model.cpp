@@ -1,8 +1,11 @@
 #include "nordend/fs/directory_model.hpp"
 
 #include <algorithm>
+#include <cerrno>
+#include <dirent.h>
 #include <format>
 #include <initializer_list>
+#include <memory>
 #include <optional>
 #include <string_view>
 #include <unordered_set>
@@ -25,6 +28,47 @@ ModelChange loaded_change() {
     ModelChange change;
     change.loaded = true;
     return change;
+}
+
+struct DirCloser {
+    void operator()(DIR* dir) const noexcept { closedir(dir); }
+};
+
+// Names moved away and still found: gone unless the listing has them as they are spelled. Where
+// case does not count (FAT, exFAT, casefold) "A.JPG" finds the file renamed "a.jpg"; after a swap
+// (mv --exchange) both names are there.
+void drop_unlisted(const std::filesystem::path& path, const std::vector<std::string>& names,
+                   const std::unordered_set<std::string>& moved_away,
+                   std::vector<std::optional<Entry>>& entries) {
+    std::unordered_set<std::string> unlisted;
+    for (std::size_t i = 0; i < names.size(); ++i) {
+        if (entries[i] && moved_away.contains(names[i])) {
+            unlisted.insert(names[i]);
+        }
+    }
+    if (unlisted.empty()) {
+        return;
+    }
+    const std::unique_ptr<DIR, DirCloser> dir{opendir(path.c_str())};
+    if (!dir) {
+        return;  // cannot tell: as found
+    }
+    while (!unlisted.empty()) {
+        errno = 0;
+        const dirent* entry = readdir(dir.get());
+        if (entry == nullptr) {
+            if (errno != 0) {
+                return;  // read in part: as found
+            }
+            break;
+        }
+        unlisted.erase(entry->d_name);
+    }
+    for (std::size_t i = 0; i < names.size(); ++i) {
+        if (unlisted.contains(names[i])) {
+            entries[i].reset();
+        }
+    }
 }
 
 }  // namespace
@@ -132,6 +176,7 @@ void DirectoryModel::stop() {
     dirty_.clear();
     moved_from_.clear();
     renames_.clear();
+    moved_away_.clear();
     for (const auto& [dir, id] : trash_watches_) {
         watcher_.unwatch(id);
     }
@@ -378,6 +423,7 @@ void DirectoryModel::on_events(const std::vector<DirectoryEvent>& events) {
                 dirty_.clear();
                 moved_from_.clear();
                 renames_.clear();
+                moved_away_.clear();
                 listing_.clear();
                 names_.clear();
                 notify(reset_change());
@@ -385,17 +431,23 @@ void DirectoryModel::on_events(const std::vector<DirectoryEvent>& events) {
                 return;
             case Kind::moved_from:
                 moved_from_[event.cookie] = event.name;
+                moved_away_.insert(event.name);
                 dirty_.insert(event.name);
                 break;
             case Kind::moved_to:
-                if (const auto it = moved_from_.find(event.cookie); it != moved_from_.end()) {
-                    renames_.emplace_back(it->second, event.name);
-                    moved_from_.erase(it);
+            case Kind::created:
+            case Kind::deleted: {
+                // Another file there now, or none: a rename to this name goes no further.
+                renames_.erase(event.name);
+                moved_away_.erase(event.name);
+                const auto from = moved_from_.find(event.cookie);
+                if (event.kind == Kind::moved_to && from != moved_from_.end()) {
+                    add_rename(from->second, event.name);
+                    moved_from_.erase(from);
                 }
                 dirty_.insert(event.name);
                 break;
-            case Kind::created:
-            case Kind::deleted:
+            }
             case Kind::changed:
                 dirty_.insert(event.name);
                 break;
@@ -403,6 +455,21 @@ void DirectoryModel::on_events(const std::vector<DirectoryEvent>& events) {
     }
     if (!loading_) {
         schedule_refresh();
+    }
+}
+
+void DirectoryModel::add_rename(const std::string& from, const std::string& to) {
+    // A file renamed again from where a rename put it: one rename (a change of case through a
+    // hidden name). Back to where it came from (a swap): none.
+    const auto before = renames_.find(from);
+    if (before == renames_.end()) {
+        renames_[to] = from;
+        return;
+    }
+    std::string origin = std::move(before->second);
+    renames_.erase(before);
+    if (origin != to) {
+        renames_[to] = std::move(origin);
     }
 }
 
@@ -421,15 +488,24 @@ void DirectoryModel::refresh() {
         return;
     }
     std::vector<std::string> names(dirty_.begin(), dirty_.end());
-    std::vector<std::pair<std::string, std::string>> renames = std::move(renames_);
+    std::vector<std::pair<std::string, std::string>> renames;
+    renames.reserve(renames_.size());
+    for (auto& [to, from] : renames_) {
+        renames.emplace_back(std::move(from), to);
+    }
+    std::unordered_set<std::string> moved_away = std::move(moved_away_);
     dirty_.clear();
     renames_.clear();
+    moved_away_.clear();
     moved_from_.clear();  // a move away whose pair never came: just a removal
     refresh_running_ = true;
     refresh_job_ = pool_.submit(
         core::Priority::visible,
-        [path = path_, names, options = options_](const core::CancelToken& /*token*/) {
-            return read_entries(path, names, options);
+        [path = path_, names, moved_away = std::move(moved_away),
+         options = options_](const core::CancelToken& /*token*/) {
+            std::vector<std::optional<Entry>> entries = read_entries(path, names, options);
+            drop_unlisted(path, names, moved_away, entries);
+            return entries;
         },
         [this, names, renames = std::move(renames)](std::vector<std::optional<Entry>> entries) {
             refresh_running_ = false;

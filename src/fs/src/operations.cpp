@@ -10,6 +10,7 @@
 #include <format>
 #include <poll.h>
 #include <random>
+#include <span>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -41,6 +42,61 @@ std::error_code rename_noreplace(const std::filesystem::path& from,
         return std::make_error_code(std::errc::file_exists);
     }
     return std::rename(from.c_str(), to.c_str()) == 0 ? std::error_code{} : last_error();
+}
+
+// The folder's names; none, and error set, when it cannot be read to the end.
+std::vector<std::string> listing(const std::filesystem::path& directory, std::error_code& error) {
+    std::vector<std::string> names;
+    for (std::filesystem::directory_iterator it{directory, error}, end; !error && it != end;
+         it.increment(error)) {
+        names.push_back(it->path().filename().string());
+    }
+    if (error) {
+        names.clear();
+    }
+    return names;
+}
+
+// to is from in another case, where case does not count: the same file, and not in the folder's
+// listing as spelled. names: that listing, read here when still empty; a folder that cannot be
+// listed (it has from at least) tells nothing.
+bool case_change(const std::filesystem::path& directory, std::vector<std::string>& names,
+                 const std::string& from, const std::string& to) {
+    if (!only_case_differs(from, to) ||
+        !same_file(AT_FDCWD, (directory / from).c_str(), (directory / to).c_str())) {
+        return false;
+    }
+    std::error_code unread;
+    if (names.empty()) {
+        names = listing(directory, unread);
+    }
+    return !unread && std::ranges::find(names, to) == names.end();
+}
+
+// rename_noreplace() of directory/from to directory/to, which also changes only the case of a name
+// where case does not count (FAT, exFAT, casefold): there to finds from itself, so it goes through
+// a hidden name. Should the way back from it fail, stranded says where the entry is.
+std::error_code rename_or_recase(const std::filesystem::path& directory,
+                                 std::vector<std::string>& names, const std::string& from,
+                                 const std::string& to, std::string& stranded) {
+    std::error_code error = rename_noreplace(directory / from, directory / to);
+    if (error != std::errc::file_exists || !case_change(directory, names, from, to)) {
+        return error;
+    }
+    std::random_device random;
+    std::string hidden;
+    for (int attempt = 0; attempt < 16 && error == std::errc::file_exists; ++attempt) {
+        hidden = hidden_name(random);
+        error = rename_noreplace(directory / from, directory / hidden);
+    }
+    if (error) {
+        return error;
+    }
+    error = rename_noreplace(directory / hidden, directory / to);
+    if (error && rename_noreplace(directory / hidden, directory / from)) {
+        stranded = core::trf("“{}” could not be named “{}” again", hidden, from);
+    }
+    return error;
 }
 
 // A hidden file written in a directory, until it takes its name: gone unless published.
@@ -458,17 +514,17 @@ Renamed rename_entry(const std::filesystem::path& directory, const std::string& 
         return result;
     }
 
+    std::vector<std::string> names;  // the folder's listing, for sidecars or a change of case
     std::vector<std::pair<std::string, std::string>> sidecars;
     if (S_ISREG(info.st_mode)) {
-        std::vector<std::string> names;
-        std::error_code ignored;
-        for (const std::filesystem::directory_entry& entry :
-             std::filesystem::directory_iterator{directory, ignored}) {
-            names.push_back(entry.path().filename().string());
+        names = listing(directory, result.error);
+        if (result.error) {  // its sidecars cannot be told
+            result.problem = core::trf("Cannot rename {}: {}", from, result.error.message());
+            return result;
         }
         sidecars = sidecar_renames(names, from, to);
         for (const auto& [old_name, new_name] : sidecars) {
-            if (taken(directory / new_name)) {
+            if (taken(directory / new_name) && !case_change(directory, names, old_name, new_name)) {
                 result.error = std::make_error_code(std::errc::file_exists);
                 result.problem = core::trf("{} already exists", new_name);
                 return result;
@@ -476,21 +532,27 @@ Renamed rename_entry(const std::filesystem::path& directory, const std::string& 
         }
     }
 
-    result.error = rename_noreplace(directory / from, directory / to);
-    if (result.error == std::errc::file_exists) {
-        result.problem = core::trf("{} already exists", to);
-        return result;
-    }
+    std::string stranded;
+    result.error = rename_or_recase(directory, names, from, to, stranded);
     if (result.error) {
-        result.problem = core::trf("Cannot rename {}: {}", from, result.error.message());
+        result.problem = result.error == std::errc::file_exists
+                             ? core::trf("{} already exists", to)
+                             : core::trf("Cannot rename {}: {}", from, result.error.message());
+        if (!stranded.empty()) {
+            result.problem = core::trf("{}; {}", result.problem, stranded);
+        }
         return result;
     }
     for (const auto& [old_name, new_name] : sidecars) {
+        std::string left;
         if (const std::error_code error =
-                rename_noreplace(directory / old_name, directory / new_name)) {
+                rename_or_recase(directory, names, old_name, new_name, left)) {
             if (result.problem.empty()) {
                 result.problem =
                     core::trf("Renamed, but {} could not follow: {}", old_name, error.message());
+            }
+            if (!left.empty()) {
+                result.problem = core::trf("{}; {}", result.problem, left);
             }
             continue;
         }

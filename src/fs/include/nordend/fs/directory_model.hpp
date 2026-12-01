@@ -128,6 +128,8 @@ private:
     void fail_with(std::error_code error, std::string problem);
     void apply_trash(TrashListing listing);
     void on_events(const std::vector<DirectoryEvent>& events);
+    // A rename of from to to, joined to the one that brought the file to from.
+    void add_rename(const std::string& from, const std::string& to);
     void schedule_refresh();
     void refresh();
     void apply(const std::vector<std::string>& names, std::vector<std::optional<Entry>> entries,
@@ -158,7 +160,11 @@ private:
     // Changes seen and not applied yet.
     std::unordered_set<std::string> dirty_;
     std::unordered_map<std::uint32_t, std::string> moved_from_;  // cookie -> old name
-    std::vector<std::pair<std::string, std::string>> renames_;
+    std::unordered_map<std::string, std::string> renames_;       // new name -> old name
+    // Names whose last event since the refresh moved them away: still found, they are checked
+    // in the listing, as where case does not count (FAT, exFAT, casefold) "A.JPG" finds the file
+    // renamed "a.jpg".
+    std::unordered_set<std::string> moved_away_;
 
     bool trash_{false};
     std::unordered_map<std::string, TrashedItem> trashed_;  // by name, as listed

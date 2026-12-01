@@ -195,6 +195,38 @@ TEST_CASE("operations: rename never replaces, and takes the sidecars along") {
     CHECK(renamed.error == std::errc::no_such_file_or_directory);
 }
 
+TEST_CASE("operations: a change of case only, also where case does not count") {
+    TempDir dir;
+    static_cast<void>(dir.write("P1.JPG", "photo"));
+    static_cast<void>(dir.write("P1.JPG.xmp", "edits"));
+
+    const ops::Renamed renamed = ops::rename_entry(dir.path, "P1.JPG", "P1.jpg");
+    CHECK_FALSE(renamed.error);
+    CHECK(renamed.sidecars == 1);
+    CHECK(listing(dir.path) == std::vector<std::string>{"P1.jpg", "P1.jpg.xmp"});
+
+    // Beyond ASCII too.
+    static_cast<void>(dir.write("Ärger.txt", "text"));
+    CHECK_FALSE(ops::rename_entry(dir.path, "Ärger.txt", "ärger.txt").error);
+    CHECK(fs::exists(dir.path / "ärger.txt"));
+    fs::remove(dir.path / "ärger.txt");
+
+    // A file with another link elsewhere changes case all the same.
+    fs::create_hard_link(dir.path / "P1.jpg", dir.path / "backup.jpg");
+    CHECK_FALSE(ops::rename_entry(dir.path, "P1.jpg", "P1.JPG").error);
+    CHECK(listing(dir.path) == std::vector<std::string>{"P1.JPG", "P1.JPG.xmp", "backup.jpg"});
+    fs::remove(dir.path / "backup.jpg");
+    REQUIRE_FALSE(ops::rename_entry(dir.path, "P1.JPG", "P1.jpg").error);
+
+    // Where case counts, two names can be one file (a hard link): neither is taken away.
+    std::error_code linked;
+    fs::create_hard_link(dir.path / "P1.jpg", dir.path / "P1.JPG", linked);
+    if (!linked) {
+        CHECK(ops::rename_entry(dir.path, "P1.jpg", "P1.JPG").error == std::errc::file_exists);
+        CHECK(listing(dir.path) == std::vector<std::string>{"P1.JPG", "P1.jpg", "P1.jpg.xmp"});
+    }
+}
+
 TEST_CASE("operations: a folder without write permission says so") {
     if (geteuid() == 0) {
         return;  // root writes anywhere

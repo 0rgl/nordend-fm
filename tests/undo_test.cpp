@@ -152,6 +152,28 @@ TEST_CASE("undo: a rename, sidecars along; redo; then nothing left to undo") {
     CHECK(listing(f.photos) == Names{"P1.ORF", "P1.ORF.xmp", "P2.ORF"});
 }
 
+TEST_CASE("undo: a change of case, the cursor along") {
+    Fixture f;
+    const std::shared_ptr<Folder> shown = f.show(f.photos, "P1.ORF");
+    const auto cursor_on = [&](const std::string& name) {
+        return run_until(f.loop, [&] {
+            return shown->cursor_entry() != nullptr && shown->cursor_entry()->name == name;
+        });
+    };
+    CHECK(f.press(key(XKB_KEY_F2)));
+    REQUIRE(f.browser.name_editor().active());
+    CHECK(f.press(key(XKB_KEY_a, kCtrl)));
+    CHECK(f.press(key(XKB_KEY_NoSymbol, {}, "P1.orf")));
+    f.run(key(XKB_KEY_Return));
+    REQUIRE(run_until(f.loop, [&] { return !f.browser.name_editor().active(); }));
+    CHECK(listing(f.photos) == Names{"P1.orf", "P1.orf.xmp", "P2.ORF"});
+    CHECK(cursor_on("P1.orf"));
+
+    f.run(key(XKB_KEY_z, kCtrl));
+    CHECK(listing(f.photos) == Names{"P1.ORF", "P1.ORF.xmp", "P2.ORF"});
+    CHECK(cursor_on("P1.ORF"));
+}
+
 TEST_CASE("undo: a batch rename goes back in one step, sidecars along; redo") {
     Fixture f;
     f.show(f.photos, "");

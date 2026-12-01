@@ -12,7 +12,7 @@
 %bcond check 1
 
 Name:           nordend
-Version:        0.13.0
+Version:        0.13.5
 Release:        1%{?dist}
 Summary:        Native Wayland file manager
 
@@ -130,6 +130,12 @@ test -x %{_vpath_builddir}/tests/nordend-tests
 %{zsh_completions_dir}/_nordend
 
 %changelog
+* Tue Dec 01 2026 0rgl <30941756+0rgl@users.noreply.github.com> - 0.13.5-1
+- Pictures and text dropped from other programs saved as files; several
+  entries renamed at once (find and replace, regular expressions,
+  numbering); Ctrl+Z keeps what was done while undoing; F2 changes only
+  the case of a name on FAT and exFAT
+
 * Mon Nov 30 2026 0rgl <30941756+0rgl@users.noreply.github.com> - 0.13.0-1
 - Nordend in Polish, German, French, Spanish, Portuguese, Italian, Swedish
   and Russian; shortcuts on non-Latin layouts; the menu's Paste for files

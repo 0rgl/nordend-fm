@@ -129,6 +129,10 @@ public:
     // stays where it is.
     void select_band(const std::vector<std::string>& base, std::span<const std::size_t> rows);
 
+    // The cursor goes to the entry called name and the anchor for Shift to the one called anchor,
+    // the selection staying as it is, without scrolling (a rubber band let go).
+    void place_cursor(const std::string& name, const std::string& anchor);
+
     // Moves the cursor by delta entries (to the first entry when there is none).
     void move_cursor(std::ptrdiff_t delta, SelectMode mode = SelectMode::replace);
 

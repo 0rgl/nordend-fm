@@ -87,11 +87,13 @@ README's [What's next](../README.md#whats-next).
 - **Selection as you expect it:** click, Ctrl+click and Shift+click; Shift+arrows for a range,
   Ctrl+arrows and Ctrl+Space to pick here and there, Ctrl+A for all, Ctrl+Shift+I for the others
   (the selection inverted, hidden files left out; 0rgl's issue #36), Escape for one again.
-- **Rubber band:** a drag from empty space (below the entries, a row away from its icon and
-  name, a cell away from them in the grid) draws a rectangle that selects what it touches; with
-  Ctrl it adds to the selection. Past the top or bottom of the list it scrolls, faster the
-  farther the pointer; in the column view it stays in its column. A drag from an icon or a name
-  still moves the files, and a click anywhere on a row still selects it.
+- **Rubber band:** a drag from empty space (below the entries, a row away from its icon and name,
+  a cell away from them in the grid) draws a rectangle that selects what it touches; with Ctrl it
+  adds to the selection. Let go, it leaves the cursor on the corner it ended at, nearest the
+  pointer, and Shift+click goes on from the corner it started at. Past the top or bottom of the
+  list it scrolls, faster the farther the pointer; in the column view it stays in its column. A
+  drag from an icon or a name still moves the files, and a click anywhere on a row still selects
+  it.
 - **The selection follows its files:** cursor and selection are kept by name, so they stay on a
   file that another program renames or that moves in the order.
 - **Every shortcut on one card:** F1 or "?" lists them all, from the same table the code runs on,
@@ -237,7 +239,8 @@ README's [What's next](../README.md#whats-next).
   text, Ctrl+V pastes the clipboard's text (its first line); Ctrl+Z undoes and Ctrl+Shift+Z redoes
   (a word typed, characters deleted one after another, a cut or a paste is one step; up to 100).
   With the pointer, a drag or Shift+click selects and a double click selects the whole name. The
-  same goes for every text field: a bookmark's label, Ctrl+K and the file chooser's name.
+  same goes for every text field: a bookmark's label, Ctrl+K and the file chooser's name. F2
+  edits the selected entry, wherever the cursor is.
 - **Batch renaming** (F2, "Rename…" in the menu and Ctrl+K with several selected), as in
   Thunar and Dolphin: a card with the rules and every old name beside its new one, made again as
   you type. Find and replace, as plain text or a regular expression (PCRE2, `$1` and `${name}`

@@ -4,6 +4,32 @@ Work log, newest first. Each entry: what was done, decisions, measurements, open
 
 ---
 
+## 2026-12-01 — A band leaves the cursor on what it selected
+
+**Done**
+- A band drawn from empty space left no cursor: the press there takes it away
+  (`set_cursor(nullopt)`) and the band only selected. F2, Enter, Open, Open With and Open in
+  Terminal look at the cursor, so after such a band F2 and Enter did nothing, the menu had no
+  Open With and the terminal opened in the folder around. When the button comes up, the cursor
+  now goes to the corner of what the band touched on the pointer's side, without scrolling,
+  and the anchor for Shift+click to the opposite corner: in the lists the last or first entry,
+  in the grid one of the rectangle's four corners (by the grid's column count, the last row
+  maybe short). The corners are kept by name as the band moves and the cursor goes there once,
+  at let-go, only while the selection is still what the band last made it (Escape or Ctrl+A
+  pressed after the last motion keeps its own; a motion after it selects again): not while the
+  band grows (in the columns view a folder under the cursor alone opens its column, a listing
+  and a watch at every step), not when a press or the pointer leaving ends the band, not when
+  a key moved the cursor meanwhile, and not when the folder is no longer shown.
+- F2 takes the selected entry, the cursor's only when nothing is selected: a cursor left on
+  another entry (Ctrl+click on the selected one) renamed that one. It moves the cursor there
+  when it is elsewhere, the selection as it was, so the field is in sight. With several
+  selected it opens the batch card as before, also without a cursor.
+- Tests: the cursor after a band in the three views, Shift+click after it, a band that ends
+  with the pointer leaving, F2 after a band in the grid, and F2 with the cursor on an entry
+  that is not selected.
+
+---
+
 ## 2026-12-01 — 0.13.5
 
 **Measured** (Release, in a `void-glibc-full` container with Void's GCC 14.2.1, as the README's

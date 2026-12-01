@@ -8,8 +8,10 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 #include "nordend/core/config.hpp"
@@ -835,7 +837,8 @@ private:
     [[nodiscard]] std::optional<BandLane> band_lane(const Folder& folder) const;
     void start_band(float x, float y);
     void update_band();
-    void end_band();
+    // let_go: the button came up, and the cursor goes where the band ended.
+    void end_band(bool let_go = false);
     void scroll_band();
     void draw_band(ui::Renderer& renderer, const theme::Palette& palette) const;
     void stop_auto_scroll();
@@ -1198,10 +1201,21 @@ private:
         std::vector<std::string> base;  // selected before, kept (Ctrl)
         float x{0.0F};                  // the pointer, in the window
         float y{0.0F};
+        // The cursor's entry and the anchor's once it is let go, from what it touches now.
+        std::pair<std::string, std::string> corners;
+        std::size_t selected{0};    // entries selected after it last changed them
+        std::string cursor_before;  // the cursor's entry when it started; none: empty
     };
 
     std::optional<Band> band_;
     core::EventLoop::SourceId band_timer_{0};
+    // The corners of the rows touched (indices into folder's entries) on the pointer's side and
+    // the opposite one, by name.
+    [[nodiscard]] std::pair<std::string, std::string> band_corners(
+        const Folder& folder, std::span<const std::size_t> touched, bool down, bool right) const;
+    // A band let go: the cursor to the corner it ended at, unless something else changed the
+    // cursor or the selection meanwhile.
+    void place_band_cursor(const Band& band);
 
     // Nordend's drag.
     struct Drag {

@@ -235,6 +235,23 @@ void Folder::select_band(const std::vector<std::string>& base, std::span<const s
     selection_changed();
 }
 
+void Folder::place_cursor(const std::string& name, const std::string& anchor) {
+    const std::vector<fs::Entry>& list = entries();
+    const auto it = std::ranges::find(list, name, &fs::Entry::name);
+    if (it == list.end()) {
+        return;
+    }
+    press_pending_ = false;
+    anchor_ = anchor;
+    if (cursor_name_ == name) {
+        return;
+    }
+    cursor_expected_ = false;
+    cursor_index_ = static_cast<std::size_t>(it - list.begin());
+    cursor_name_ = name;
+    selection_changed();
+}
+
 void Folder::release_press() {
     if (press_pending_) {
         press_pending_ = false;

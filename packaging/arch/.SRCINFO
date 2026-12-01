@@ -1,6 +1,6 @@
 pkgbase = nordend
 	pkgdesc = Fast, native file manager for Wayland, made for photographers
-	pkgver = 0.13.5
+	pkgver = 0.13.6
 	pkgrel = 1
 	url = https://github.com/0rgl/nordend-fm
 	arch = x86_64
@@ -33,7 +33,7 @@ pkgbase = nordend
 	depends = zlib
 	optdepends = udisks2: disks in the sidebar, mounted and ejected
 	optdepends = xdg-desktop-portal: the desktop colours, and Nordend as the file chooser
-	source = nordend-0.13.5.tar.gz::https://github.com/0rgl/nordend-fm/archive/v0.13.5.tar.gz
-	b2sums = 202f8e8ee51fed3f8d626927292bf0cdc79687c7c3782ea8e413f0ba224b65aba873318a758c83c2b1b0bf43458af2ae32f5ba1fb00e6117ddcab88ba114eb57
+	source = nordend-0.13.6.tar.gz::https://github.com/0rgl/nordend-fm/archive/v0.13.6.tar.gz
+	b2sums = 0c322a17c3385a42cf88f1107292a11db2150e5e504a348d359572dd913e5a20d4f5bf6a29c851d6d9cb69c980ce3b0cd42d156d473b7ba9e3912a55365cd9ee
 
 pkgname = nordend

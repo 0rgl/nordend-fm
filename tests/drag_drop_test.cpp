@@ -1282,6 +1282,100 @@ TEST_CASE("band: from empty space, or beside a name, selects what it touches; Ct
     }
 }
 
+TEST_CASE("band: from empty space, the cursor ends on the entry touched nearest the pointer") {
+    Fixture f;
+    if (!f.gl) {
+        return;
+    }
+    for (const Browser::Mode mode :
+         {Browser::Mode::columns, Browser::Mode::details, Browser::Mode::grid}) {
+        CAPTURE(static_cast<int>(mode));
+        f.show(f.photos, mode);
+        // Up from below the lists' entries, down from above the grid's cells: P1.ORF.xmp is the
+        // nearest either way.
+        const auto xmp = f.point_of(f.photos, "P1.ORF.xmp");
+        f.band(f.point_of(f.photos, ""), xmp);
+        std::shared_ptr<nordend::views::Folder> folder = f.browser.columns().focused_folder();
+        if (mode == Browser::Mode::grid) {
+            folder = f.browser.grid().folder();
+        } else if (mode == Browser::Mode::details) {
+            folder = f.browser.details().folder();
+        }
+        REQUIRE(folder);
+        REQUIRE(folder->path() == f.photos);
+        CHECK(folder->cursor_entry() == nullptr);  // not while the band grows
+        f.pointer(PointerEvent::Kind::release, xmp);
+        REQUIRE(folder->cursor_entry() != nullptr);
+        CHECK(folder->cursor_entry()->name == "P1.ORF.xmp");
+        f.draw();
+        if (mode == Browser::Mode::details) {
+            // Shift+click goes on from the band's other end, P2.ORF.
+            const auto first = f.point_of(f.photos, "P1.ORF");
+            f.pointer(PointerEvent::Kind::press, first, 1, {.shift = true});
+            f.pointer(PointerEvent::Kind::release, first, 1, {.shift = true});
+            CHECK(f.selected(f.photos) == Names{"P1.ORF", "P1.ORF.xmp", "P2.ORF"});
+            f.draw();
+
+            // Escape while the band is held: what it chose stays, and no cursor comes.
+            f.band(f.point_of(f.photos, ""), xmp);
+            CHECK(f.browser.key(key(XKB_KEY_Escape), Browser::Clock::now()));
+            f.pointer(PointerEvent::Kind::release, xmp);
+            CHECK(folder->cursor_entry() == nullptr);
+            CHECK(folder->selected_count() == 0);
+            f.draw();
+
+            // A band that ends without the button coming up (the pointer leaves) leaves no cursor:
+            // the press on empty space took it.
+            f.band(f.point_of(f.photos, ""), xmp);
+            f.pointer(PointerEvent::Kind::leave, xmp);
+            CHECK_FALSE(f.browser.banding());
+            CHECK(folder->cursor_entry() == nullptr);
+            f.draw();
+        }
+        if (mode == Browser::Mode::grid) {
+            // F2 edits it, the selection as it was.
+            REQUIRE(f.selected(f.photos) == Names{"P1.ORF.xmp"});
+            CHECK(f.browser.key(key(XKB_KEY_F2), Browser::Clock::now()));
+            REQUIRE(f.browser.name_editor().active());
+            CHECK(f.browser.name_editor().field().text() == "P1.ORF.xmp");
+            CHECK(f.selected(f.photos) == Names{"P1.ORF.xmp"});
+        }
+    }
+}
+
+TEST_CASE("band: in the grid, the cursor goes to the corner the band ended at") {
+    Fixture f;
+    if (!f.gl) {
+        return;
+    }
+    const fs::path many = f.root / "many";
+    fs::create_directories(many);
+    for (int i = 0; i < 40; ++i) {
+        std::ofstream{many / std::format("photo-{:02}.jpg", i)} << i;
+    }
+    f.show(many, Browser::Mode::grid);
+    const std::shared_ptr<nordend::views::Folder> folder = f.browser.grid().folder();
+    const std::size_t columns = f.browser.grid().columns();
+    REQUIRE(columns > 1);
+    REQUIRE((3 * columns) + 2 <= 40);
+    const auto name = [](std::size_t i) { return std::format("photo-{:02}.jpg", i); };
+    // From the top row's last cell down and to the left, onto the third row's first.
+    const auto from = f.beside(many, name(columns - 1));
+    const auto to = f.point_of(many, name(2 * columns));
+    f.band(from, to);
+    f.pointer(PointerEvent::Kind::release, to);
+    CHECK(folder->selected_count() == 3 * columns);
+    REQUIRE(folder->cursor_entry() != nullptr);
+    CHECK(folder->cursor_entry()->name == name(2 * columns));
+    f.draw();
+
+    // Shift+click goes on from the top right corner.
+    const auto last = f.point_of(many, name((3 * columns) + 1));
+    f.pointer(PointerEvent::Kind::press, last, 1, {.shift = true});
+    f.pointer(PointerEvent::Kind::release, last, 1, {.shift = true});
+    CHECK(folder->selected_count() == (3 * columns) + 1 - (columns - 1) + 1);
+}
+
 TEST_CASE("band: beyond the bottom of the list, it scrolls and selects as it goes") {
     Fixture f;
     if (!f.gl) {

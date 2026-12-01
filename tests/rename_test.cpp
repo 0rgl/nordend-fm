@@ -571,6 +571,27 @@ TEST_CASE("browser: Ctrl+Shift+N makes a folder and edits its name") {
     }
 }
 
+TEST_CASE("browser: F2 edits the selected entry, not the cursor's left on another") {
+    BrowserFixture f;
+    f.browser.open(f.root);
+    f.browser.set_mode(Browser::Mode::details);
+    REQUIRE(f.settle());
+    // Ctrl+clicks can leave the cursor on an entry no longer selected.
+    f.folder()->select_name("notes.txt");
+    const auto& list = f.folder()->entries();
+    const auto alpha = std::ranges::find(list, "alpha", &ops::Entry::name);
+    REQUIRE(alpha != list.end());
+    f.folder()->set_cursor(static_cast<std::size_t>(alpha - list.begin()),
+                           nordend::views::SelectMode::keep);
+    REQUIRE(f.cursor() == "alpha");
+
+    CHECK(f.press(key(XKB_KEY_F2)));
+    REQUIRE(f.browser.name_editor().active());
+    CHECK(f.browser.name_editor().field().text() == "notes.txt");
+    CHECK(f.cursor() == "notes.txt");
+    CHECK(f.folder()->selected_names() == std::vector<std::string>{"notes.txt"});
+}
+
 TEST_CASE(
     "browser: F2 with nothing under the cursor, and in the sidebar off a bookmark, does "
     "nothing") {

@@ -2295,13 +2295,27 @@ Browser::~Browser() {
 
 void Browser::start_rename() {
     const std::shared_ptr<Folder> folder = current_folder();
-    const fs::Entry* const entry = folder ? folder->cursor_entry() : nullptr;
-    if (entry == nullptr) {
+    if (!folder) {
         return;
     }
     const std::vector<std::string> names = targets(*folder);
+    if (names.empty()) {
+        return;
+    }
     if (names.size() < 2) {
-        editor_.start(folder, entry->name, entry->is_directory());
+        // The selected entry, wherever the cursor is: the cursor goes to it, so the field is in
+        // sight.
+        const std::vector<fs::Entry>& list = folder->entries();
+        const auto entry = std::ranges::find(list, names.front(), &fs::Entry::name);
+        if (entry == list.end()) {
+            return;
+        }
+        const auto index = static_cast<std::size_t>(entry - list.begin());
+        const bool directory = entry->is_directory();
+        if (folder->cursor() != index) {
+            folder->set_cursor(index, SelectMode::keep);
+        }
+        editor_.start(folder, names.front(), directory);
         return;
     }
     if (folder->is_archive()) {
@@ -3983,7 +3997,7 @@ void Browser::dispatch_pointer(const ui::PointerEvent& event, Clock::time_point 
             band_press_->folder->release_press();
             band_press_.reset();
         }
-        end_band();
+        end_band(true);
     }
 }
 
@@ -4018,7 +4032,13 @@ void Browser::start_band(float x, float y) {
                  .anchor_y = press.y - lane->area.y + lane->offset,
                  .base = std::move(base),
                  .x = x,
-                 .y = y};
+                 .y = y,
+                 .corners = {},
+                 .selected = 0,
+                 .cursor_before = {}};
+    if (const fs::Entry* const cursor = band_->folder->cursor_entry()) {
+        band_->cursor_before = cursor->name;
+    }
     update_band();
 }
 
@@ -4050,6 +4070,10 @@ void Browser::update_band() {
             break;
     }
     band.folder->select_band(band.base, touched);
+    band.selected = band.folder->selected_count();
+    band.corners = band_corners(*band.folder, touched,
+                                y > band.anchor_y || (y == band.anchor_y && x >= band.anchor_x),
+                                x >= band.anchor_x);
     redraw_();
     // Beyond the top or the bottom of the list, it scrolls on its own.
     const bool beyond = band.y < area.y || band.y >= area.bottom();
@@ -4088,13 +4112,63 @@ void Browser::scroll_band() {
     update_band();
 }
 
-void Browser::end_band() {
+void Browser::end_band(bool let_go) {
+    if (let_go && band_) {
+        place_band_cursor(*band_);
+    }
     loop_.remove(band_timer_);
     band_timer_ = 0;
     if (band_) {
         band_.reset();
         redraw_();
     }
+}
+
+std::pair<std::string, std::string> Browser::band_corners(const Folder& folder,
+                                                          std::span<const std::size_t> touched,
+                                                          bool down, bool right) const {
+    const std::vector<fs::Entry>& list = folder.entries();
+    if (touched.empty()) {
+        return {};
+    }
+    // What a band touches is a rectangle of cells, row by row (one column in the lists, the last
+    // row maybe short): the cursor goes to its corner on the pointer's side, the anchor for
+    // Shift+click to the opposite one.
+    const std::size_t columns =
+        pane().mode == Mode::grid ? std::max<std::size_t>(pane().grid.columns(), 1) : 1;
+    const auto [first, last] = std::ranges::minmax(touched);
+    std::size_t left = columns - 1;
+    std::size_t right_column = 0;
+    for (const std::size_t row : touched) {
+        left = std::min(left, row % columns);
+        right_column = std::max(right_column, row % columns);
+    }
+    const auto corner = [&](bool bottom, bool at_right) {
+        return std::min(
+            (((bottom ? last : first) / columns) * columns) + (at_right ? right_column : left),
+            last);
+    };
+    const std::size_t cursor = corner(down, right);
+    const std::size_t anchor = corner(!down, !right);
+    if (cursor >= list.size() || anchor >= list.size()) {
+        return {};
+    }
+    return {list[cursor].name, list[anchor].name};
+}
+
+void Browser::place_band_cursor(const Band& band) {
+    const auto& [cursor, anchor] = band.corners;
+    const fs::Entry* const now = band.folder->cursor_entry();
+    const std::optional<BandLane> lane = band_lane(*band.folder);
+    // Not when a key moved the cursor or changed the selection meanwhile, nor in a folder no
+    // longer shown.
+    if (cursor.empty() || (now != nullptr ? now->name : std::string{}) != band.cursor_before ||
+        band.folder->selected_count() != band.selected || !band.folder->is_selected(cursor) ||
+        !band.folder->is_selected(anchor) || !lane || lane->area.width <= 0.0F ||
+        lane->area.height <= 0.0F) {
+        return;
+    }
+    band.folder->place_cursor(cursor, anchor);
 }
 
 void Browser::draw_band(ui::Renderer& renderer, const theme::Palette& palette) const {

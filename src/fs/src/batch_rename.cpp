@@ -6,6 +6,8 @@
 #include <dirent.h>
 #include <fcntl.h>
 #include <format>
+#include <functional>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <optional>
@@ -15,6 +17,7 @@
 #include <string_view>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <unordered_map>
 #include <unordered_set>
 
 #define PCRE2_CODE_UNIT_WIDTH 8
@@ -153,6 +156,61 @@ std::vector<std::string> list(int dir, std::error_code& error) {
     error = errno != 0 ? last_error() : std::error_code{};
     closedir(stream);
     return names;
+}
+
+// Marks what is in the way of items, until nothing new is: a blocked item keeps its name and its
+// sidecars theirs, which may block another one.
+void block(std::vector<PlannedRename>& items, std::span<const std::string> entries) {
+    const std::set<std::string_view> present(entries.begin(), entries.end());
+    for (bool changed = true; changed;) {
+        changed = false;
+        std::set<std::string_view> leaving;
+        std::map<std::string_view, int> taken;
+        for (const PlannedRename& planned : items) {
+            if (planned.problem.empty() && planned.to != planned.from) {
+                leaving.insert(planned.from);
+                ++taken[planned.to];
+                for (const auto& [from, to] : planned.sidecars) {
+                    leaving.insert(from);
+                    ++taken[to];
+                }
+            }
+        }
+        const auto blocked = [&](const std::string& name) -> std::string {
+            if (const std::optional<std::string> why = name_problem(name)) {
+                return *why;
+            }
+            if (present.contains(name) && !leaving.contains(name)) {
+                return core::trf("{} already exists", name);
+            }
+            if (taken[name] > 1) {
+                return core::tr("Another item would get this name");
+            }
+            return {};
+        };
+        for (PlannedRename& planned : items) {
+            if (!planned.problem.empty() || planned.to == planned.from) {
+                continue;
+            }
+            planned.problem = blocked(planned.to);
+            for (const auto& [from, to] : planned.sidecars) {
+                if (planned.problem.empty()) {
+                    planned.problem = blocked(to);
+                }
+            }
+            changed = changed || !planned.problem.empty();
+        }
+    }
+}
+
+std::string folded(std::string_view text) {
+    std::string lower{text};
+    for (char& c : lower) {
+        if (c >= 'A' && c <= 'Z') {
+            c = static_cast<char>(c - 'A' + 'a');
+        }
+    }
+    return lower;
 }
 
 }  // namespace
@@ -376,48 +434,176 @@ RenamePlan plan_renames(std::span<const RenameItem> items, const RenameRules& ru
         }
         plan.items.push_back(std::move(planned));
     }
-    // What is in the way, until nothing new is: a blocked item keeps its name and its sidecars
-    // theirs, which may block another one.
-    const std::set<std::string_view> present(entries.begin(), entries.end());
-    for (bool changed = true; changed;) {
-        changed = false;
-        std::set<std::string_view> leaving;
-        std::map<std::string_view, int> taken;
-        for (const PlannedRename& planned : plan.items) {
-            if (planned.problem.empty() && planned.to != planned.from) {
-                leaving.insert(planned.from);
-                ++taken[planned.to];
-                for (const auto& [from, to] : planned.sidecars) {
-                    leaving.insert(from);
-                    ++taken[to];
-                }
-            }
-        }
-        const auto blocked = [&](const std::string& name) -> std::string {
-            if (const std::optional<std::string> why = name_problem(name)) {
-                return *why;
-            }
-            if (present.contains(name) && !leaving.contains(name)) {
-                return core::trf("{} already exists", name);
-            }
-            if (taken[name] > 1) {
-                return core::tr("Another item would get this name");
-            }
-            return {};
-        };
-        for (PlannedRename& planned : plan.items) {
-            if (!planned.problem.empty() || planned.to == planned.from) {
-                continue;
-            }
-            planned.problem = blocked(planned.to);
-            for (const auto& [from, to] : planned.sidecars) {
-                if (planned.problem.empty()) {
-                    planned.problem = blocked(to);
-                }
-            }
-            changed = changed || !planned.problem.empty();
+    block(plan.items, entries);
+    return plan;
+}
+
+RenamePlan plan_one_name(std::span<const RenameItem> items, std::string_view name,
+                         std::span<const std::string> entries) {
+    std::unordered_set<std::string_view> selected;
+    for (const RenameItem& item : items) {
+        selected.insert(item.name);
+    }
+    std::vector<std::vector<std::string>> sidecars(items.size());
+    std::set<std::string, std::less<>> followers;
+    for (std::size_t i = 0; i < items.size(); ++i) {
+        if (!items[i].folder) {
+            sidecars[i] = sidecars_of(entries, items[i].name);
+            std::ranges::copy_if(
+                sidecars[i], std::inserter(followers, followers.end()),
+                [&](const std::string& sidecar) { return selected.contains(sidecar); });
         }
     }
+    const auto extension = [](const RenameItem& item) {
+        return item.folder ? std::string_view{} : split_extension(item.name).second;
+    };
+    // Names of entries that go, folded: one of them spelled otherwise is in the way where case
+    // does not count, until it goes, which rename_batch() does not wait for.
+    std::set<std::string_view> leaving;
+    std::unordered_map<std::string, std::vector<std::string_view>> leaving_folded;
+    std::map<std::string, int> sharing;  // items to each extension, folded
+    for (std::size_t i = 0; i < items.size(); ++i) {
+        if (!followers.contains(items[i].name)) {
+            leaving.insert(items[i].name);
+            leaving.insert(sidecars[i].begin(), sidecars[i].end());
+            ++sharing[folded(extension(items[i]))];
+        }
+    }
+    for (const std::string_view gone : leaving) {
+        leaving_folded[folded(gone)].push_back(gone);
+    }
+    // Names that stay in the folder, then those given: what darktable sidecars go with.
+    std::unordered_set<std::string> present;
+    for (const std::string& entry : entries) {
+        if (!leaving.contains(entry)) {
+            present.insert(entry);
+        }
+    }
+    // The photos, folded, whose darktable sidecar a file called xmp is, as sidecars_of() has it:
+    // "a.jpg.xmp" a.jpg's; a duplicate's "a_01.jpg.xmp" a.jpg's too, unless "a_01.jpg" is there.
+    const auto owners = [&present](std::string_view xmp) {
+        std::vector<std::string> found;
+        if (!xmp.ends_with(".xmp")) {
+            return found;
+        }
+        const std::string_view photo = xmp.substr(0, xmp.size() - 4);
+        found.push_back(folded(photo));
+        const auto [stem, suffix] = split_extension(photo);
+        if (const std::size_t mark = stem.rfind('_');
+            !suffix.empty() && !present.contains(std::string{photo}) &&
+            mark != std::string_view::npos && stem.size() - mark > 2 &&
+            std::ranges::all_of(stem.substr(mark + 1),
+                                [](char c) { return c >= '0' && c <= '9'; })) {
+            found.push_back(folded(std::format("{}{}", stem.substr(0, mark), suffix)));
+        }
+        return found;
+    };
+    // Entries that stay, folded, and the names whose sidecars are there: anything given such a
+    // name, a folder too (sidecars_of() reads the names), would change whose sidecar is whose.
+    std::unordered_set<std::string> staying;
+    std::unordered_set<std::string> owned;
+    for (const std::string& entry : entries) {
+        if (!leaving.contains(entry)) {
+            staying.insert(folded(entry));
+            for (std::string& owner : owners(entry)) {
+                owned.insert(std::move(owner));
+            }
+        }
+    }
+    const auto numbered_name = [&](std::size_t i, int number) {
+        const std::string_view suffix = extension(items[i]);
+        return number == 0 ? std::format("{}{}", name, suffix)
+                           : std::format("{} {}{}", name, number, suffix);
+    };
+    // An item alone with its extension that has the name already keeps it, its sidecars theirs.
+    std::unordered_map<std::string, std::size_t> kept;
+    for (std::size_t i = 0; i < items.size(); ++i) {
+        if (!followers.contains(items[i].name) && sharing[folded(extension(items[i]))] == 1 &&
+            numbered_name(i, 0) == items[i].name) {
+            kept.emplace(folded(items[i].name), i);
+            present.insert(items[i].name);
+            for (const std::string& sidecar : sidecars[i]) {
+                kept.emplace(folded(sidecar), i);
+                present.insert(sidecar);
+            }
+        }
+    }
+
+    RenamePlan plan;
+    std::unordered_set<std::string> given;  // new names so far, sidecars' too, folded
+    std::map<std::string, int> next;        // the number each extension's next item tries first
+    for (std::size_t i = 0; i < items.size(); ++i) {
+        const std::string& from = items[i].name;
+        if (followers.contains(from)) {
+            continue;
+        }
+        const std::string key = folded(extension(items[i]));
+        const auto elsewhere = [&](const std::string& folded_name) {
+            const auto keeper = kept.find(folded_name);
+            return staying.contains(folded_name) || given.contains(folded_name) ||
+                   (keeper != kept.end() && keeper->second != i);
+        };
+        // wanted, the new name of the entry called current: free of anything else, in any case.
+        const auto takes = [&](const std::string& wanted, std::string_view current) {
+            const std::string key_name = folded(wanted);
+            if (elsewhere(key_name) || owned.contains(key_name)) {
+                return false;
+            }
+            const auto it = leaving_folded.find(key_name);
+            return it == leaving_folded.end() ||
+                   std::ranges::all_of(it->second, [&](std::string_view held) {
+                       return held == wanted || held == current;
+                   });
+        };
+        // Named like a sidecar, it is the sidecar only of what it goes with: photo, when given.
+        const auto belongs = [&](const std::string& xmp, std::string_view photo) {
+            const std::string mine = folded(photo);
+            return std::ranges::all_of(owners(xmp), [&](const std::string& owner) {
+                return owner == mine || !elsewhere(owner);
+            });
+        };
+        const auto free = [&](const std::string& candidate) {
+            return takes(candidate, from) && belongs(candidate, {}) &&
+                   std::ranges::all_of(sidecars[i], [&](const std::string& sidecar) {
+                       const std::string moved = sidecar_name(sidecar, from, candidate);
+                       return takes(moved, sidecar) && belongs(moved, candidate);
+                   });
+        };
+        const auto keeper = kept.find(folded(from));
+        const bool keeps = keeper != kept.end() && keeper->second == i;
+        int number = sharing[key] > 1 ? std::max(next[key], 1) : 0;  // 0: no number
+        while (!keeps && !free(numbered_name(i, number))) {
+            number = std::max(number + 1, 2);
+        }
+        next[key] = number + 1;
+        PlannedRename planned{
+            .from = from, .to = numbered_name(i, number), .sidecars = {}, .problem = {}};
+        const auto give = [&](const std::string& to) {
+            given.insert(folded(to));
+            present.insert(to);
+            for (std::string& owner : owners(to)) {
+                owned.insert(std::move(owner));
+            }
+        };
+        give(planned.to);
+        for (const std::string& sidecar : sidecars[i]) {
+            given.insert(folded(sidecar_name(sidecar, from, planned.to)));
+            present.insert(sidecar_name(sidecar, from, planned.to));
+        }
+        if (planned.to != from) {
+            if (name.empty()) {
+                planned.problem = core::tr("A name cannot be empty");
+            } else if (const std::optional<std::string> why = name_problem(planned.to)) {
+                planned.problem = *why;
+            } else {
+                for (const std::string& sidecar : sidecars[i]) {
+                    planned.sidecars.emplace_back(sidecar, sidecar_name(sidecar, from, planned.to));
+                }
+            }
+        }
+        plan.items.push_back(std::move(planned));
+    }
+    block(plan.items, entries);
     return plan;
 }
 

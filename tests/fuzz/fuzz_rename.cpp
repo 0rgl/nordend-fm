@@ -1,6 +1,7 @@
 // Fuzzes batch renaming (#20) the way the panel runs it: the first byte picks the options, then
 // the pattern, the replacement, the numbering and the folder's names, split by NUL bytes. A new
-// name the plan lets through must be one name_problem() takes.
+// name the plan lets through must be one name_problem() takes. The pattern also goes as the one
+// name F2 gives several items (plan_one_name), under the same check.
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
@@ -42,10 +43,49 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
             items.push_back({.name = entries[i], .folder = i % 5 == 4});
         }
     }
-    const nordend::fs::RenamePlan plan = nordend::fs::plan_renames(items, rules, entries);
-    for (const nordend::fs::PlannedRename& item : plan.items) {
-        if (item.problem.empty() && item.to != item.from && nordend::fs::name_problem(item.to)) {
-            __builtin_trap();
+    // One name: in a plan ready to go, no new name meets another name of the folder, ASCII case
+    // aside (FAT would refuse it).
+    const nordend::fs::RenamePlan one = nordend::fs::plan_one_name(items, fields[0], entries);
+    if (one.ready()) {
+        const auto folded = [](std::string text) {
+            for (char& c : text) {
+                if (c >= 'A' && c <= 'Z') {
+                    c = static_cast<char>(c - 'A' + 'a');
+                }
+            }
+            return text;
+        };
+        std::vector<std::string> moved;
+        std::vector<std::string> made;
+        for (const nordend::fs::PlannedRename& item : one.items) {
+            if (item.to != item.from) {
+                moved.push_back(item.from);
+                made.push_back(folded(item.to));
+                for (const auto& [from, to] : item.sidecars) {
+                    moved.push_back(from);
+                    made.push_back(folded(to));
+                }
+            }
+        }
+        std::vector<std::string> final_names = made;
+        for (const std::string& entry : entries) {
+            if (std::ranges::find(moved, entry) == moved.end()) {
+                final_names.push_back(folded(entry));
+            }
+        }
+        for (const std::string& name : made) {
+            if (std::ranges::count(final_names, name) > 1) {
+                __builtin_trap();
+            }
+        }
+    }
+    for (const nordend::fs::RenamePlan& plan :
+         {nordend::fs::plan_renames(items, rules, entries), one}) {
+        for (const nordend::fs::PlannedRename& item : plan.items) {
+            if (item.problem.empty() && item.to != item.from &&
+                nordend::fs::name_problem(item.to)) {
+                __builtin_trap();
+            }
         }
     }
     return 0;

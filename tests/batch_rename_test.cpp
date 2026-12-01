@@ -17,6 +17,7 @@
 using nordend::fs::BatchRenamed;
 using nordend::fs::NameChange;
 using nordend::fs::NamePattern;
+using nordend::fs::plan_one_name;
 using nordend::fs::plan_renames;
 using nordend::fs::rename_batch;
 using nordend::fs::RenameItem;
@@ -299,6 +300,146 @@ TEST_CASE("plan_renames: darktable sidecars follow their photo, also when select
     CHECK(renames(plan_renames(files({"P1.ORF", "P1.ORF.xmp"}), rules, entries)) ==
           std::vector<std::pair<std::string, std::string>>{{"P1.ORF", "P1.ORF"},
                                                            {"P1.ORF.xmp", "P1.ORF.XMP"}});
+}
+
+TEST_CASE("plan_one_name: numbers only among items sharing an extension, case aside") {
+    using Pairs = std::vector<std::pair<std::string, std::string>>;
+    const Names entries{"a.jpg", "b.JPG", "c.png", "d", "notes.txt"};
+    const std::vector<RenameItem> items{{.name = "a.jpg", .folder = false},
+                                        {.name = "b.JPG", .folder = false},
+                                        {.name = "c.png", .folder = false},
+                                        {.name = "d", .folder = true}};
+    const RenamePlan plan = plan_one_name(items, "Trip", entries);
+    CHECK(renames(plan) == Pairs{{"a.jpg", "Trip 1.jpg"},
+                                 {"b.JPG", "Trip 2.JPG"},
+                                 {"c.png", "Trip.png"},
+                                 {"d", "Trip"}});
+    CHECK(plan.ready());
+
+    // A folder and a file without an extension share one: both numbered.
+    CHECK(
+        renames(plan_one_name(
+            std::vector<RenameItem>{{.name = "d", .folder = true}, {.name = "e", .folder = false}},
+            "Trip", Names{"d", "e"})) == Pairs{{"d", "Trip 1"}, {"e", "Trip 2"}});
+}
+
+TEST_CASE("plan_one_name: names taken by entries that stay are skipped, freed ones are not") {
+    using Pairs = std::vector<std::pair<std::string, std::string>>;
+    const Names entries{"a.jpg",    "b.jpg",      "c.jpg", "trip 2.jpg",
+                        "Trip.png", "Trip 2.png", "x.png", "Trip 1.jpg"};
+    // "Trip 1.jpg" is selected: its name is free for the first; "trip 2.jpg" stays, in another
+    // case, so 2 is skipped.
+    CHECK(renames(plan_one_name(files({"a.jpg", "Trip 1.jpg", "b.jpg", "x.png"}), "Trip",
+                                entries)) == Pairs{{"a.jpg", "Trip 1.jpg"},
+                                                   {"Trip 1.jpg", "Trip 3.jpg"},
+                                                   {"b.jpg", "Trip 4.jpg"},
+                                                   {"x.png", "Trip 3.png"}});
+    // One that already has the name keeps it.
+    const RenamePlan same = plan_one_name(files({"Trip.png", "c.jpg"}), "Trip", entries);
+    CHECK(renames(same) == Pairs{{"Trip.png", "Trip.png"}, {"c.jpg", "Trip.jpg"}});
+    CHECK(same.ready());
+}
+
+TEST_CASE("plan_one_name: sidecars follow their photo and count for its number") {
+    const Names entries{"P1.ORF", "P1.ORF.xmp", "P2.ORF", "Trip 1.ORF.xmp", "notes.txt"};
+    const RenamePlan plan =
+        plan_one_name(files({"P1.ORF", "P1.ORF.xmp", "P2.ORF"}), "Trip", entries);
+    REQUIRE(plan.items.size() == 2);  // the selected sidecar follows instead
+    // "Trip 1.ORF" is free, but its sidecar's name is not.
+    CHECK(plan.items[0].to == "Trip 2.ORF");
+    CHECK(plan.items[0].sidecars ==
+          std::vector<std::pair<std::string, std::string>>{{"P1.ORF.xmp", "Trip 2.ORF.xmp"}});
+    CHECK(plan.items[1].to == "Trip 3.ORF");
+    CHECK(plan.ready());
+}
+
+TEST_CASE(
+    "plan_one_name: no name another item gets, or holds in another case, or a stray sidecar's") {
+    using Pairs = std::vector<std::pair<std::string, std::string>>;
+    // "TRIP 2.jpg" goes, but where case does not count it would stand in the way of "Trip 2.jpg"
+    // until it did: skipped. Its own change of case is fine.
+    CHECK(renames(plan_one_name(files({"TRIP 2.jpg", "a.jpg", "b.jpg"}), "Trip",
+                                Names{"TRIP 2.jpg", "a.jpg", "b.jpg"})) ==
+          Pairs{{"TRIP 2.jpg", "Trip 1.jpg"}, {"a.jpg", "Trip 3.jpg"}, {"b.jpg", "Trip 4.jpg"}});
+    CHECK(
+        renames(plan_one_name(files({"TRIP.jpg", "c.png"}), "Trip", Names{"TRIP.jpg", "c.png"})) ==
+        Pairs{{"TRIP.jpg", "Trip.jpg"}, {"c.png", "Trip.png"}});
+
+    // a takes "Trip" and its sidecar "Trip.xmp": c.XMP, alone with its extension, cannot.
+    const RenamePlan sidecar =
+        plan_one_name(files({"a", "c.XMP"}), "Trip", Names{"a", "a.xmp", "c.XMP"});
+    CHECK(renames(sidecar) == Pairs{{"a", "Trip"}, {"c.XMP", "Trip 2.XMP"}});
+    CHECK(sidecar.ready());
+
+    // A sidecar left in the folder, its photo's or a duplicate's: a photo without sidecars of
+    // its own would take it.
+    CHECK(
+        renames(plan_one_name(files({"P2.ORF", "P3.ORF"}), "Trip",
+                              Names{"P2.ORF", "P3.ORF", "Trip 1.ORF.xmp", "Trip 3_01.ORF.xmp"})) ==
+        Pairs{{"P2.ORF", "Trip 2.ORF"}, {"P3.ORF", "Trip 4.ORF"}});
+}
+
+TEST_CASE("plan_one_name: a duplicate sidecar never lands on another file's") {
+    // "Trip_01.ORF.xmp" would be Trip_01.ORF's, which stays: Trip.ORF cannot take it along.
+    const RenamePlan plan = plan_one_name(files({"P.ORF", "a.jpg"}), "Trip",
+                                          Names{"P.ORF", "P_01.ORF.xmp", "Trip_01.ORF", "a.jpg"});
+    REQUIRE(plan.items.size() == 2);
+    CHECK(plan.items[0].to == "Trip 2.ORF");
+    CHECK(plan.items[0].sidecars ==
+          std::vector<std::pair<std::string, std::string>>{{"P_01.ORF.xmp", "Trip 2_01.ORF.xmp"}});
+    CHECK(plan.ready());
+
+    // An item's own other sidecar in another case is in the way too, until it goes.
+    const RenamePlan own =
+        plan_one_name(files({"P.ORF"}), "p_01", Names{"P.ORF", "P.ORF.xmp", "P_01.ORF.xmp"});
+    REQUIRE(own.items.size() == 1);
+    CHECK(own.items[0].to == "p_01 2.ORF");
+}
+
+TEST_CASE("plan_one_name: a file named like a sidecar never becomes another file's") {
+    using Pairs = std::vector<std::pair<std::string, std::string>>;
+    // e takes "Trip": c.xmp would be its sidecar as "Trip.xmp", in either order.
+    CHECK(renames(plan_one_name(files({"e", "c.xmp"}), "Trip", Names{"e", "c.xmp"})) ==
+          Pairs{{"e", "Trip"}, {"c.xmp", "Trip 2.xmp"}});
+    CHECK(renames(plan_one_name(files({"c.xmp", "e"}), "Trip", Names{"c.xmp", "e"})) ==
+          Pairs{{"c.xmp", "Trip.xmp"}, {"e", "Trip 2"}});
+    // A file that stays: the same.
+    CHECK(renames(plan_one_name(files({"c.xmp"}), "Trip", Names{"Trip", "c.xmp"})) ==
+          Pairs{{"c.xmp", "Trip 2.xmp"}});
+}
+
+TEST_CASE("plan_one_name: whose sidecar is whose stays as it was") {
+    using Pairs = std::vector<std::pair<std::string, std::string>>;
+    // c.xmp as "P_01.ORF.xmp" would be a duplicate sidecar of P.ORF, which stays.
+    CHECK(renames(plan_one_name(files({"c.xmp", "a.jpg"}), "P_01.ORF",
+                                Names{"c.xmp", "a.jpg", "P.ORF"})) ==
+          Pairs{{"c.xmp", "P_01.ORF 2.xmp"}, {"a.jpg", "P_01.ORF.jpg"}});
+    // A folder named "IMG_01.CR2" would take IMG_01.CR2.xmp away from IMG.CR2.
+    const std::vector<RenameItem> folder{{.name = "d", .folder = true}};
+    CHECK(renames(plan_one_name(folder, "IMG_01.CR2", Names{"d", "IMG.CR2", "IMG_01.CR2.xmp"})) ==
+          Pairs{{"d", "IMG_01.CR2 2"}});
+    // A hidden file called ".xmp" has no extension: no sidecar rules.
+    CHECK(renames(plan_one_name(files({".xmp", "e"}), "Trip", Names{".xmp", "e", "Tr"})) ==
+          Pairs{{".xmp", "Trip 1"}, {"e", "Trip 2"}});
+    // A folder that has the name keeps it, a sidecar of that name left there or not.
+    const std::vector<RenameItem> trip{{.name = "Trip", .folder = true},
+                                       {.name = "a.jpg", .folder = false}};
+    CHECK(renames(plan_one_name(trip, "Trip", Names{"Trip", "Trip.xmp", "a.jpg"})) ==
+          Pairs{{"Trip", "Trip"}, {"a.jpg", "Trip.jpg"}});
+    // Trip keeps its name and its sidecar theirs: c.xmp does not take it.
+    CHECK(renames(plan_one_name(files({"c.xmp", "Trip", "Trip.xmp"}), "Trip",
+                                Names{"c.xmp", "Trip", "Trip.xmp"})) ==
+          Pairs{{"c.xmp", "Trip 2.xmp"}, {"Trip", "Trip"}});
+}
+
+TEST_CASE("plan_one_name: a name that cannot be one is a problem for every item") {
+    const Names entries{"a.jpg", "b.png"};
+    CHECK(problems(plan_one_name(files({"a.jpg", "b.png"}), "", entries)) ==
+          Names{"A name cannot be empty", "A name cannot be empty"});
+    CHECK(problems(plan_one_name(files({"a.jpg", "b.png"}), "x/y", entries)) ==
+          Names{"A name cannot contain /", "A name cannot contain /"});
+    CHECK_FALSE(plan_one_name(files({"a.jpg", "b.png"}), std::string(260, 'x'), entries).ready());
+    CHECK(plan_one_name(files({}), "Trip", entries).items.empty());
 }
 
 TEST_CASE("rename_batch: swaps and chains, in any order") {

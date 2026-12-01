@@ -369,8 +369,15 @@ RenamePlan plan_renames(std::span<const RenameItem> items, const RenameRules& ru
                     break;
                 case RenameRules::Part::extension:
                     if (!extension.empty()) {
+                        // "tar.gz" with "gz" taken out is "tar", not "tar.": no empty parts.
                         replaced = pattern.replace(extension.substr(1), rules.replace);
-                        draft.extension = replaced.text.empty() ? "" : "." + replaced.text;
+                        draft.extension.clear();
+                        for (const auto part : std::views::split(replaced.text, '.')) {
+                            if (!part.empty()) {
+                                draft.extension.append(".").append(
+                                    std::string_view{part.begin(), part.end()});
+                            }
+                        }
                     }
                     break;
                 case RenameRules::Part::both: {
@@ -488,7 +495,7 @@ RenamePlan plan_one_name(std::span<const RenameItem> items, std::string_view nam
         }
         const std::string_view photo = xmp.substr(0, xmp.size() - 4);
         found.push_back(folded(photo));
-        const auto [stem, suffix] = split_extension(photo);
+        const auto [stem, suffix] = split_last_extension(photo);
         if (const std::size_t mark = stem.rfind('_');
             !suffix.empty() && !present.contains(std::string{photo}) &&
             mark != std::string_view::npos && stem.size() - mark > 2 &&

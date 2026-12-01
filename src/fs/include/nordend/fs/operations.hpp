@@ -21,6 +21,12 @@ namespace nordend::fs {
 // Why name cannot name an entry ("A name cannot contain /"); nullopt when it can.
 [[nodiscard]] std::optional<std::string> name_problem(std::string_view name);
 
+// Where name's extension starts: at its last dot, or at ".tar" before a compressor's (".tar.gz",
+// ".tar.bz2", ".tar.xz", ".tar.zst", ".tar.zstd", ".tar.lz", ".tar.lz4", ".tar.lzma", ".tar.lzo",
+// ".tar.lrz", ".tar.Z"),
+// ASCII case aside. name.size() when it has none: no dot, or only a leading one (".bashrc").
+[[nodiscard]] std::size_t extension_start(std::string_view name) noexcept;
+
 // A default name in the user's language ("New Folder", "Archive"): english when the catalog's
 // translation could not name an entry here (a /, "..", nothing), so no catalog leads elsewhere.
 [[nodiscard]] std::string default_name(std::string_view translated, std::string_view english);

@@ -721,10 +721,7 @@ private:
     void publish() {
         // "Trip 2.tar.gz", "Trip 2.zip": the number before the whole ending.
         const std::string& wanted = request_.archive_name;
-        std::size_t dot = wanted.ends_with(".tar.gz") ? wanted.size() - 7 : wanted.rfind('.');
-        if (dot == std::string::npos || dot == 0) {
-            dot = wanted.size();
-        }
+        const std::size_t dot = extension_start(wanted);
         std::string name = wanted;
         for (int attempt = 0; attempt < 1000; ++attempt) {
             if (attempt > 0) {
@@ -770,9 +767,7 @@ std::string archive_name_for(const std::vector<std::string>& names, bool first_i
     if (names.size() == 1) {
         stem = names.front();
         if (!first_is_folder) {
-            if (const std::size_t dot = stem.rfind('.'); dot != std::string::npos && dot > 0) {
-                stem.resize(dot);
-            }
+            stem.resize(extension_start(stem));
         }
     }
     return stem + (tar_gz ? ".tar.gz" : ".zip");

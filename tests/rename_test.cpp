@@ -119,6 +119,21 @@ TEST_CASE("operations: names that cannot be") {
     CHECK(ops::name_problem(std::string(255, 'x')) == std::nullopt);
 }
 
+TEST_CASE("operations: an extension starts at the last dot, or at .tar before a compressor's") {
+    CHECK(ops::extension_start("photo.ORF") == 5);
+    CHECK(ops::extension_start("backup.tar.gz") == 6);
+    CHECK(ops::extension_start("backup.TAR.ZST") == 6);
+    CHECK(ops::extension_start("x.tar.Z") == 1);
+    CHECK(ops::extension_start("x.tar.lrz") == 1);
+    CHECK(ops::extension_start("notes.tar") == 5);
+    CHECK(ops::extension_start("song.mp3.gz") == 8);  // after .tar only
+    CHECK(ops::extension_start("guitar.gz") == 6);
+    CHECK(ops::extension_start("a.tar.gzip") == 5);
+    CHECK(ops::extension_start(".tar.gz") == 4);  // a hidden file's name
+    CHECK(ops::extension_start(".bashrc") == 7);
+    CHECK(ops::extension_start("notes") == 5);
+}
+
 TEST_CASE("operations: a default name from a catalog never leads out of the folder") {
     CHECK(ops::default_name("Nowy katalog", "New Folder") == "Nowy katalog");
     CHECK(ops::default_name("Nowy/katalog", "New Folder") == "New Folder");

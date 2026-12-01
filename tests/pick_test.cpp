@@ -442,6 +442,16 @@ TEST_CASE("pick: an application's choices, listed and checked, come back with th
           std::vector<std::pair<std::string, std::string>>{{"encoding", "utf8"}, {"ro", "true"}});
 }
 
+TEST_CASE("pick: saving keeps a .tar.gz whole when the name is typed over") {
+    Fixture f;
+    Browser::Pick options;
+    options.save = true;
+    options.name = "backup.tar.gz";
+    f.pick(options);
+    f.type("old");
+    CHECK(f.browser.pick_bar().name() == "old.tar.gz");
+}
+
 TEST_CASE("pick: saving several files, into the folder chosen, asked once for those there") {
     Fixture f;
     Browser::Pick options;

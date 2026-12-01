@@ -4,6 +4,32 @@ Work log, newest first. Each entry: what was done, decisions, measurements, open
 
 ---
 
+## 2026-12-01 — .tar.gz and the like as one extension
+
+**Done**
+- `extension_start()`: a name's extension starts at its last dot, or at the ".tar" before a
+  compressor's (gz, bz2, xz, zst, zstd, lz, lz4, lzma, lzo, lrz, Z), ASCII case aside, as Thunar
+  and Dolphin take `.tar.gz` for one. Only `.tar` pairs count, so "song.mp3.gz" keeps ".gz" alone,
+  and a hidden ".tar.gz" is a name with ".gz".
+- Every place that keeps an extension or numbers a name before it takes it: F2's field selects
+  "backup" in "backup.tar.gz", for several entries too; `plan_one_name()` groups and numbers by
+  it ("Trip 1.tar.gz"), `plan_renames()` replaces in it (the extension part is "tar.gz") and
+  numbers before it; keep both ("backup 2.tar.gz"), a new file from a template, a link's number,
+  Compress (which had its own check for `.tar.gz` only) and its proposed name ("backup.zip" for
+  "backup.tar.xz"), and the file chooser's name field when saving.
+- darktable sidecars still go by the last dot, as darktable names them.
+- The batch card's extension part of "a.tar.gz" is "tar.gz": "gz" taken out leaves "a.tar", and
+  no empty part is left behind ("a.gz" when "tar" goes).
+
+**Open**
+- "Compress to .tar.gz" on one `backup.tar.gz` proposes its own name, so the archive comes out
+  as "backup 2.tar.gz", which looks like a copy of the original.
+- `link_name()` numbers before the extension by its length from the end, so a translation of
+  "Link to {}" that does not end with the name would put the number in the wrong place (every
+  catalog ends with it today).
+
+---
+
 ## 2026-12-01 — F2: Enter on an unchanged name, and each field its own outcome
 
 **Done**

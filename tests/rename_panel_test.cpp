@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <chrono>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <functional>
@@ -209,7 +210,7 @@ TEST_CASE("F2 with several: one name in place, numbers by extension, one Ctrl+Z"
     }));
 }
 
-TEST_CASE("F2 with several: Escape and an unchanged name rename nothing; taken numbers skipped") {
+TEST_CASE("F2 with several: Escape renames nothing, an unchanged name goes to the others") {
     Fixture f;
     nordend::views::NameEditor& editor = f.browser.name_editor();
     f.select({"IMG_1.jpg", "IMG_2.jpg"});
@@ -217,11 +218,38 @@ TEST_CASE("F2 with several: Escape and an unchanged name rename nothing; taken n
     f.type("Trip");
     f.press(key(XKB_KEY_Escape));
     CHECK_FALSE(editor.active());
-    f.press(key(XKB_KEY_F2));
-    f.press(key(XKB_KEY_Return));
-    CHECK_FALSE(editor.active());
     CHECK(listing(f.photos) ==
           Names{"IMG_1.jpg", "IMG_2.jpg", "P1.ORF", "P1.ORF.xmp", "notes.txt"});
+
+    // A click elsewhere or another tab only closes the field.
+    f.press(key(XKB_KEY_F2));
+    editor.confirm();
+    CHECK_FALSE(editor.active());
+    f.press(key(XKB_KEY_F2));
+    f.browser.new_tab();
+    CHECK_FALSE(editor.active());
+    f.browser.close_tab(f.browser.active_tab());
+    REQUIRE(f.settle());
+    CHECK(listing(f.photos) ==
+          Names{"IMG_1.jpg", "IMG_2.jpg", "P1.ORF", "P1.ORF.xmp", "notes.txt"});
+
+    // Enter: the first keeps its name, the other takes it with a number.
+    f.select({"IMG_1.jpg", "IMG_2.jpg"});
+    f.press(key(XKB_KEY_F2));
+    f.press(key(XKB_KEY_Return));
+    REQUIRE(run_until(f.loop, [&] { return !editor.active(); }));
+    CHECK(listing(f.photos) ==
+          Names{"IMG_1 2.jpg", "IMG_1.jpg", "P1.ORF", "P1.ORF.xmp", "notes.txt"});
+    f.press(key(XKB_KEY_z, kCtrl));
+    REQUIRE(run_until(f.loop, [&] {
+        return listing(f.photos) ==
+               Names{"IMG_1.jpg", "IMG_2.jpg", "P1.ORF", "P1.ORF.xmp", "notes.txt"};
+    }));
+}
+
+TEST_CASE("F2 with several: numbers taken by entries that stay are skipped") {
+    Fixture f;
+    nordend::views::NameEditor& editor = f.browser.name_editor();
 
     // "Trip 1.jpg" stays: its number is skipped.
     std::ofstream{f.photos / "Trip 1.jpg"} << "x";
@@ -233,6 +261,33 @@ TEST_CASE("F2 with several: Escape and an unchanged name rename nothing; taken n
     REQUIRE(run_until(f.loop, [&] { return !editor.active(); }));
     CHECK(listing(f.photos) ==
           Names{"P1.ORF", "P1.ORF.xmp", "Trip 1.jpg", "Trip 2.jpg", "Trip 3.jpg", "notes.txt"});
+}
+
+TEST_CASE("F2: a rename's outcome goes to its own field, not to one opened after it") {
+    Fixture f;
+    nordend::views::NameEditor& editor = f.browser.name_editor();
+    f.select({"notes.txt"});
+    f.press(key(XKB_KEY_F2));
+    f.press(key(XKB_KEY_a, kCtrl));
+    f.type("IMG_1.jpg");  // taken: this one fails
+    REQUIRE(f.browser.key(key(XKB_KEY_Return), Browser::Clock::now()));
+    REQUIRE(editor.busy());
+    const std::uint64_t first = editor.session();
+
+    // Opened again meanwhile, as from the menu, and confirmed.
+    f.select({"IMG_2.jpg"});
+    f.browser.start_rename();
+    REQUIRE(editor.active());
+    CHECK_FALSE(editor.busy());
+    CHECK(editor.field().text() == "IMG_2.jpg");
+    REQUIRE(f.browser.key(key(XKB_KEY_NoSymbol, {}, "Trip"), Browser::Clock::now()));
+    REQUIRE(f.browser.key(key(XKB_KEY_Return), Browser::Clock::now()));
+    REQUIRE(editor.busy());
+    editor.finished(first, false);  // the first field's outcome leaves this one waiting
+    CHECK(editor.busy());
+
+    REQUIRE(run_until(f.loop, [&] { return !editor.active(); }));
+    CHECK(listing(f.photos) == Names{"IMG_1.jpg", "P1.ORF", "P1.ORF.xmp", "Trip.jpg", "notes.txt"});
 }
 
 TEST_CASE("rename panel: find and replace as typed, Enter renames, Ctrl+Z undoes") {

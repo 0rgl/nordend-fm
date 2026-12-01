@@ -439,7 +439,7 @@ RenamePlan plan_renames(std::span<const RenameItem> items, const RenameRules& ru
 }
 
 RenamePlan plan_one_name(std::span<const RenameItem> items, std::string_view name,
-                         std::span<const std::string> entries) {
+                         std::span<const std::string> entries, std::string_view keep) {
     std::unordered_set<std::string_view> selected;
     for (const RenameItem& item : items) {
         selected.insert(item.name);
@@ -515,26 +515,48 @@ RenamePlan plan_one_name(std::span<const RenameItem> items, std::string_view nam
         return number == 0 ? std::format("{}{}", name, suffix)
                            : std::format("{} {}{}", name, number, suffix);
     };
-    // An item alone with its extension that has the name already keeps it, its sidecars theirs.
+    // The item to keep must be one that has the name and is not a sidecar following its photo;
+    // else nothing changes.
+    if (!keep.empty() &&
+        std::ranges::none_of(std::views::iota(std::size_t{0}, items.size()), [&](std::size_t i) {
+            return items[i].name == keep && !followers.contains(keep) &&
+                   numbered_name(i, 0) == keep;
+        })) {
+        RenamePlan unchanged;
+        for (const RenameItem& item : items) {
+            if (!followers.contains(item.name)) {
+                unchanged.items.push_back(
+                    {.from = item.name, .to = item.name, .sidecars = {}, .problem = {}});
+            }
+        }
+        return unchanged;
+    }
+    // An item that has the name already and keeps it, its sidecars theirs: one alone with its
+    // extension, and the one to keep.
     std::unordered_map<std::string, std::size_t> kept;
+    std::map<std::string, int> next;  // the number each extension's next item tries first
     for (std::size_t i = 0; i < items.size(); ++i) {
-        if (!followers.contains(items[i].name) && sharing[folded(extension(items[i]))] == 1 &&
-            numbered_name(i, 0) == items[i].name) {
-            kept.emplace(folded(items[i].name), i);
-            present.insert(items[i].name);
-            for (std::string& owner : owners(items[i].name)) {
-                owned.insert(std::move(owner));
-            }
-            for (const std::string& sidecar : sidecars[i]) {
-                kept.emplace(folded(sidecar), i);
-                present.insert(sidecar);
-            }
+        const bool keeper = !keep.empty() && items[i].name == keep;
+        if (followers.contains(items[i].name) || numbered_name(i, 0) != items[i].name ||
+            (!keeper && sharing[folded(extension(items[i]))] != 1)) {
+            continue;
+        }
+        if (keeper) {
+            next[folded(extension(items[i]))] = 2;
+        }
+        kept.emplace(folded(items[i].name), i);
+        present.insert(items[i].name);
+        for (std::string& owner : owners(items[i].name)) {
+            owned.insert(std::move(owner));
+        }
+        for (const std::string& sidecar : sidecars[i]) {
+            kept.emplace(folded(sidecar), i);
+            present.insert(sidecar);
         }
     }
 
     RenamePlan plan;
     std::unordered_set<std::string> given;  // new names so far, sidecars' too, folded
-    std::map<std::string, int> next;        // the number each extension's next item tries first
     for (std::size_t i = 0; i < items.size(); ++i) {
         const std::string& from = items[i].name;
         if (followers.contains(from)) {
@@ -585,9 +607,11 @@ RenamePlan plan_one_name(std::span<const RenameItem> items, std::string_view nam
         while (!keeps && !free(numbered_name(i, number))) {
             number = std::max(number + 1, 2);
         }
-        next[key] = number + 1;
+        if (!keeps) {
+            next[key] = number + 1;
+        }
         PlannedRename planned{.from = from,
-                              .to = attached ? from : numbered_name(i, number),
+                              .to = keeps ? from : numbered_name(i, number),
                               .sidecars = {},
                               .problem = {}};
         const auto give = [&](const std::string& to) {

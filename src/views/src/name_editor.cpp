@@ -18,6 +18,7 @@ void NameEditor::start(std::shared_ptr<Folder> folder, std::string name, bool di
     folder_ = std::move(folder);
     names_.clear();
     busy_ = false;
+    ++session_;
     slot_ = EditSlot{.folder = folder_.get(), .name = name, .rect = std::nullopt};
     // The name without its extension, as the part one usually changes; a folder's whole name.
     std::size_t end = name.size();
@@ -41,6 +42,7 @@ void NameEditor::start(std::shared_ptr<Folder> folder, std::vector<std::string> 
     }
     folder_ = std::move(folder);
     busy_ = false;
+    ++session_;
     const std::string& first = names.front();
     slot_ = EditSlot{.folder = folder_.get(), .name = first, .rect = std::nullopt};
     const std::size_t dot = first.rfind('.');
@@ -60,7 +62,7 @@ bool NameEditor::key(const ui::KeyEvent& event) {
     }
     const bool plain = !event.modifiers.ctrl && !event.modifiers.alt;
     if (plain && (event.keysym == XKB_KEY_Return || event.keysym == XKB_KEY_KP_Enter)) {
-        confirm();
+        confirm(true);
     } else if (plain && event.keysym == XKB_KEY_Escape) {
         cancel();
     } else if (field_.key(event)) {
@@ -121,12 +123,13 @@ std::string NameEditor::cut() {
     return text;
 }
 
-void NameEditor::confirm() {
+void NameEditor::confirm(bool enter) {
     if (!active() || busy_) {
         return;
     }
     const std::string& name = field_.text();
-    if (name == original_) {
+    const bool unchanged = name == original_;
+    if (unchanged && (names_.empty() || !enter)) {
         close();
         return;
     }
@@ -138,7 +141,7 @@ void NameEditor::confirm() {
     if (names_.empty()) {
         rename_(folder_, slot_.name, name);
     } else {
-        rename_several_(folder_, names_, name);
+        rename_several_(folder_, names_, name, unchanged ? names_.front() : std::string{});
     }
 }
 
@@ -148,8 +151,8 @@ void NameEditor::cancel() {
     }
 }
 
-void NameEditor::finished(bool renamed) {
-    if (!busy_) {
+void NameEditor::finished(std::uint64_t session, bool renamed) {
+    if (session != session_ || !busy_) {
         return;
     }
     busy_ = false;

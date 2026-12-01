@@ -245,8 +245,10 @@ README's [What's next](../README.md#whats-next).
   the field opens on the topmost selected entry with its name, without the extension, all
   selected. The name typed goes to all of them, each keeping its extension. Only entries sharing
   an extension get numbers, in the view's order ("Trip 1.jpg", "Trip 2.jpg", "Trip.png"; `.JPG`
-  and `.jpg` count as one), and a number some other entry already has is skipped. darktable
-  sidecars follow, nothing is ever replaced, and one Ctrl+Z undoes it all.
+  and `.jpg` count as one), and a number some other entry already has is skipped. Enter on the
+  name unchanged gives it to the others: the first keeps it, those sharing its extension become
+  "IMG_1 2.jpg", "IMG_1 3.jpg". darktable sidecars follow, nothing is ever replaced, and one
+  Ctrl+Z undoes it all.
 - **Batch renaming** (Shift+F2, "Batch Rename…" in the menu and Ctrl+K, for one entry or several),
   as in Thunar and Dolphin: a card with the rules and every old name beside its new one, made
   again as you type. Find and replace, as plain text or a regular expression (PCRE2, `$1` and

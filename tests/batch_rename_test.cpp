@@ -448,6 +448,40 @@ TEST_CASE("plan_one_name: a sidecar whose photo stays keeps its name") {
     CHECK(renames(plan_one_name(files({"P1.ORF.xmp", "a.jpg"}), "Trip",
                                 Names{"P1.ORF", "P1.ORF.xmp", "a.jpg"})) ==
           Pairs{{"P1.ORF.xmp", "P1.ORF.xmp"}, {"a.jpg", "Trip.jpg"}});
+    // It takes no number from the others sharing its extension.
+    CHECK(renames(plan_one_name(files({"P1.ORF.xmp", "a.xmp", "b.xmp"}), "Trip",
+                                Names{"P1.ORF", "P1.ORF.xmp", "a.xmp", "b.xmp"})) ==
+          Pairs{{"P1.ORF.xmp", "P1.ORF.xmp"}, {"a.xmp", "Trip 1.xmp"}, {"b.xmp", "Trip 2.xmp"}});
+}
+
+TEST_CASE("plan_one_name: the one to keep keeps its name, the others take it from 2") {
+    using Pairs = std::vector<std::pair<std::string, std::string>>;
+    const Names entries{"IMG_1.jpg", "IMG_2.jpg", "IMG_3.JPG", "IMG_1 3.jpg", "a.png"};
+    // A number an entry that stays has is skipped; one alone with its extension takes the name.
+    CHECK(renames(plan_one_name(files({"IMG_1.jpg", "IMG_2.jpg", "IMG_3.JPG", "a.png"}), "IMG_1",
+                                entries, "IMG_1.jpg")) == Pairs{{"IMG_1.jpg", "IMG_1.jpg"},
+                                                                {"IMG_2.jpg", "IMG_1 2.jpg"},
+                                                                {"IMG_3.JPG", "IMG_1 4.JPG"},
+                                                                {"a.png", "IMG_1.png"}});
+    // Its sidecars stay with it.
+    const RenamePlan photos = plan_one_name(files({"P.ORF", "Q.ORF"}), "P",
+                                            Names{"P.ORF", "P.ORF.xmp", "Q.ORF"}, "P.ORF");
+    CHECK(renames(photos) == Pairs{{"P.ORF", "P.ORF"}, {"Q.ORF", "P 2.ORF"}});
+    CHECK(photos.ready());
+    // Wherever it is in the order: the others are numbered around it.
+    CHECK(renames(plan_one_name(files({"IMG_2.jpg", "IMG_1.jpg"}), "IMG_1",
+                                Names{"IMG_1.jpg", "IMG_2.jpg"}, "IMG_1.jpg")) ==
+          Pairs{{"IMG_2.jpg", "IMG_1 2.jpg"}, {"IMG_1.jpg", "IMG_1.jpg"}});
+    // Nothing else to change: nothing changes.
+    CHECK_FALSE(plan_one_name(files({"IMG_1.jpg", "IMG_1.png"}), "IMG_1",
+                              Names{"IMG_1.jpg", "IMG_1.png"}, "IMG_1.jpg")
+                    .ready());
+    // A sidecar that follows its photo, or a name that is not the item's: nothing changes.
+    CHECK(renames(plan_one_name(files({"a.jpg.xmp", "a.jpg"}), "a.jpg", Names{"a.jpg", "a.jpg.xmp"},
+                                "a.jpg.xmp")) == Pairs{{"a.jpg", "a.jpg"}});
+    CHECK_FALSE(plan_one_name(files({"IMG_1.jpg", "IMG_2.jpg"}), "IMG_1",
+                              Names{"IMG_1.jpg", "IMG_2.jpg"}, "IMG_2.jpg")
+                    .ready());
 }
 
 TEST_CASE("plan_one_name: a name that cannot be one is a problem for every item") {

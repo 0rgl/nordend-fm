@@ -1,7 +1,8 @@
 // Fuzzes batch renaming (#20) the way the panel runs it: the first byte picks the options, then
 // the pattern, the replacement, the numbering and the folder's names, split by NUL bytes. A new
 // name the plan lets through must be one name_problem() takes. The pattern also goes as the one
-// name F2 gives several items (plan_one_name), under the same check.
+// name F2 gives several items (plan_one_name), the first keeping its own or not, under the same
+// check.
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
@@ -43,21 +44,26 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
             items.push_back({.name = entries[i], .folder = i % 5 == 4});
         }
     }
-    // One name: in a plan ready to go, no new name meets another name of the folder, ASCII case
-    // aside (FAT would refuse it).
+    // One name, also with the first item keeping its own: in a plan ready to go, no new name
+    // meets another name of the folder, ASCII case aside (FAT would refuse it).
     const nordend::fs::RenamePlan one = nordend::fs::plan_one_name(items, fields[0], entries);
-    if (one.ready()) {
-        const auto folded = [](std::string text) {
-            for (char& c : text) {
-                if (c >= 'A' && c <= 'Z') {
-                    c = static_cast<char>(c - 'A' + 'a');
-                }
+    const nordend::fs::RenamePlan kept = nordend::fs::plan_one_name(
+        items, fields[0], entries, items.empty() ? std::string_view{} : items.front().name);
+    const auto folded = [](std::string text) {
+        for (char& c : text) {
+            if (c >= 'A' && c <= 'Z') {
+                c = static_cast<char>(c - 'A' + 'a');
             }
-            return text;
-        };
+        }
+        return text;
+    };
+    for (const nordend::fs::RenamePlan* plan : {&one, &kept}) {
+        if (!plan->ready()) {
+            continue;
+        }
         std::vector<std::string> moved;
         std::vector<std::string> made;
-        for (const nordend::fs::PlannedRename& item : one.items) {
+        for (const nordend::fs::PlannedRename& item : plan->items) {
             if (item.to != item.from) {
                 moved.push_back(item.from);
                 made.push_back(folded(item.to));
@@ -80,7 +86,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
         }
     }
     for (const nordend::fs::RenamePlan& plan :
-         {nordend::fs::plan_renames(items, rules, entries), one}) {
+         {nordend::fs::plan_renames(items, rules, entries), one, kept}) {
         for (const nordend::fs::PlannedRename& item : plan.items) {
             if (item.problem.empty() && item.to != item.from &&
                 nordend::fs::name_problem(item.to)) {

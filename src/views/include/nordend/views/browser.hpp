@@ -995,9 +995,10 @@ private:
                 const std::string& to);
     // The same as the public one, in folder: the one the batch rename card was opened for.
     void rename_entries(const std::shared_ptr<Folder>& folder, std::vector<fs::NameChange> changes);
-    // F2's one name for the entries of folder called names, planned and done on a worker.
+    // F2's one name for the entries of folder called names, planned and done on a worker;
+    // keep as plan_one_name()'s.
     void rename_several(const std::shared_ptr<Folder>& folder,
-                        const std::vector<std::string>& names, std::string name);
+                        const std::vector<std::string>& names, std::string name, std::string keep);
     // A batch of renames by the user in folder done (or refused): the view follows the new names.
     void renamed_entries(const std::shared_ptr<Folder>& folder, const fs::BatchRenamed& result);
     // Several entries are renamed here: not in an archive or the trash, which say why.

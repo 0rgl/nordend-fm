@@ -183,7 +183,9 @@ Browser::Browser(core::EventLoop& loop, core::WorkerPool& pool, fs::DirectoryWat
               [this](const std::shared_ptr<Folder>& folder, const std::string& from,
                      const std::string& to) { rename(folder, from, to); },
               [this](const std::shared_ptr<Folder>& folder, std::vector<std::string> names,
-                     std::string name) { rename_several(folder, names, std::move(name)); },
+                     std::string name, std::string keep) {
+                  rename_several(folder, names, std::move(name), std::move(keep));
+              },
               [this](std::string problem) { show_message(std::move(problem), true); }},
       conflict_{redraw},
       confirm_{redraw},
@@ -2848,14 +2850,15 @@ void Browser::rename(const std::shared_ptr<Folder>& folder, const std::string& f
         [directory = folder->path(), from, to](const core::CancelToken& /*token*/) {
             return fs::rename_entry(directory, from, to);
         },
-        [this, alive = alive_, folder, from, to](const fs::Renamed& renamed) {
+        [this, alive = alive_, folder, from, to,
+         session = editor_.session()](const fs::Renamed& renamed) {
             if (!*alive) {
                 return;
             }
             --operations_;
             if (renamed.error) {
                 show_message(renamed.problem, true);
-                editor_.finished(false);
+                editor_.finished(session, false);
                 return;
             }
             // The cursor follows the new name by itself (the watcher reports a rename), unless it
@@ -2880,7 +2883,7 @@ void Browser::rename(const std::shared_ptr<Folder>& folder, const std::string& f
                                         to, renamed.sidecars),
                              false);
             }
-            editor_.finished(true);
+            editor_.finished(session, true);
         });
 }
 
@@ -2910,9 +2913,10 @@ void Browser::rename_entries(const std::shared_ptr<Folder>& folder,
 }
 
 void Browser::rename_several(const std::shared_ptr<Folder>& folder,
-                             const std::vector<std::string>& names, std::string name) {
+                             const std::vector<std::string>& names, std::string name,
+                             std::string keep) {
     if (folder->is_trash() || folder->is_archive()) {
-        editor_.finished(false);
+        editor_.finished(editor_.session(), false);
         return;
     }
 
@@ -2925,9 +2929,9 @@ void Browser::rename_several(const std::shared_ptr<Folder>& folder,
     ++operations_;
     pool_.submit(
         core::Priority::visible,
-        [directory = folder->path(), batch = std::move(batch),
-         name = std::move(name)](const core::CancelToken& /*token*/) {
-            const fs::RenamePlan plan = fs::plan_one_name(batch.items, name, batch.entries);
+        [directory = folder->path(), batch = std::move(batch), name = std::move(name),
+         keep = std::move(keep)](const core::CancelToken& /*token*/) {
+            const fs::RenamePlan plan = fs::plan_one_name(batch.items, name, batch.entries, keep);
             OneNamed done;
             std::vector<fs::NameChange> changes;
             std::unordered_map<std::string_view, std::string_view> after;
@@ -2953,7 +2957,7 @@ void Browser::rename_several(const std::shared_ptr<Folder>& folder,
             }
             return done;
         },
-        [this, alive = alive_, folder](const OneNamed& done) {
+        [this, alive = alive_, folder, session = editor_.session()](const OneNamed& done) {
             if (!*alive) {
                 return;
             }
@@ -2965,7 +2969,7 @@ void Browser::rename_several(const std::shared_ptr<Folder>& folder,
             if (!result.renamed.empty() || !result.problem.empty()) {
                 renamed(folder->path(), result, Purpose::user);
             }
-            editor_.finished(result.problem.empty());
+            editor_.finished(session, result.problem.empty());
         });
 }
 

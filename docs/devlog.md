@@ -4,6 +4,50 @@ Work log, newest first. Each entry: what was done, decisions, measurements, open
 
 ---
 
+## 2026-12-01 — One name for several entries: the plan
+
+**Done**
+- `plan_one_name()` for F2 on several entries (the field comes next): every item keeps its
+  extension and takes the one name typed. Only items sharing an extension get numbers, in the
+  view's order, "Trip 1.jpg", "Trip 2.jpg", while one alone takes the name as it is
+  ("Trip.png"). Extensions are compared with ASCII case aside, so `.JPG` and `.jpg` count as
+  one, as they would collide on FAT; a folder shares "no extension" with files that have none.
+- A number is skipped while an entry that stays has that name, in any case, or a sidecar of
+  the photo would land on one ("Trip 1.ORF.xmp" left over takes P1.ORF to "Trip 2.ORF"). Names
+  of selected entries count as free, so renaming "Trip 1.jpg" again with others is a chain
+  that `rename_batch()` already handles. One alone whose name is taken gets "Trip 2", as keep
+  both does. Selected sidecars of a selected photo follow it instead of being renamed on their
+  own.
+- A name is not free either when an earlier item or its sidecar got it (a file without an
+  extension takes "Trip.xmp" for its sidecar, so a stray `c.XMP` gets "Trip 2.XMP"), when
+  another selected entry going away holds it in another case (`rename_batch()` does not wait
+  for that one, and FAT would refuse the batch), or when an
+  item alone with its extension already has the name and keeps it, with its sidecars.
+- Whose darktable sidecar is whose stays as it was. One rule, the one `sidecars_of()` reads,
+  tells the photos a `.xmp` name goes with ("a.jpg.xmp" a.jpg's, a duplicate's "a_01.jpg.xmp"
+  a.jpg's too unless `a_01.jpg` is there), for the entries that stay and the names given so
+  far. No entry, a folder neither, gets the name of a photo such a sidecar would then go with
+  ("Trip 1.ORF.xmp" left over takes P1.ORF to "Trip 2.ORF"); no file named like a sidecar
+  (`c.xmp`) or sidecar that moves gets a name that would go with another entry ("P_01.ORF.xmp"
+  next to P.ORF, "Trip.xmp" next to a `Trip`). A file called just `.xmp` has no extension and
+  none of this.
+- Case is folded for ASCII letters only. Where an exFAT stick has "ŻAGLE 1.jpg" and the name is
+  "Żagle", the number is not skipped: the rename that meets it fails ("already exists") and
+  the batch puts back what it moved, as for any failed step.
+- What is in the way of a plan (`block()`) is now shared with `plan_renames()`. The fuzz target
+  `nordend-fuzz-rename` runs the new plan on the same input and stops when a plan ready to go
+  gives a name that another name of the folder has, ASCII case aside.
+
+**Open**
+- A folder or other entry named like a photo's duplicate ("a_01.jpg") keeps "a_01.jpg.xmp" from
+  being a.jpg's sidecar; renaming it away, as moving it or sending it to the trash, hands that
+  sidecar to a.jpg. Sidecars go by names everywhere, so this is for all operations at once.
+- The plans count darktable sidecars for a link or any other entry that is not a regular file,
+  as `plan_renames()` did since 0.13.5, while `rename_batch()` moves them only for regular
+  files: the list shows sidecars that stay.
+
+---
+
 ## 2026-12-01 — A band leaves the cursor on what it selected
 
 **Done**

@@ -98,6 +98,16 @@ struct RenamePlan {
 [[nodiscard]] RenamePlan plan_renames(std::span<const RenameItem> items, const RenameRules& rules,
                                       std::span<const std::string> entries);
 
+// One name for several items, all entries of one folder (F2 with several selected): each keeps its
+// extension, a folder's whole name being its name. Items sharing an extension, ASCII case aside
+// (folders with the files that have none), take numbers in the order given, "name 1", "name 2",
+// skipping a number while an entry that stays has that name, or its sidecar's, ASCII case aside,
+// or it would change which photo a darktable sidecar goes with. One alone with its extension
+// takes the name as it is, else "name 2", "name 3" (as keep both). Selected sidecars of a
+// selected photo follow it; problems as in plan_renames.
+[[nodiscard]] RenamePlan plan_one_name(std::span<const RenameItem> items, std::string_view name,
+                                       std::span<const std::string> entries);
+
 struct NameChange {
     std::string from;
     std::string to;

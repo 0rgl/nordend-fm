@@ -263,7 +263,8 @@ method behind it ([Speed](#speed)), and each safety guarantee with how it is kep
   become files); rubber-band selection; the system clipboard
 - Symbolic links from the menu ("Create Link"), never made over anything; undo sends them to the
   trash, never what they lead to
-- Batch renaming: F2 on several files finds and replaces (plain text or a regular expression)
+- Renaming several files at once: F2 gives them one name, numbered only where extensions repeat;
+  Shift+F2 opens batch renaming, which finds and replaces (plain text or a regular expression)
   and numbers them, every new name and every conflict shown before anything moves, undone in
   one step
 - Actions of your own in the context menu (`[[action]]` in `config.toml`, like Thunar's custom

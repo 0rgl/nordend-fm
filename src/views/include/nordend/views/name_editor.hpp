@@ -4,6 +4,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "nordend/fs/entry.hpp"
 #include "nordend/theme/palette.hpp"
@@ -17,7 +18,9 @@
 namespace nordend::views {
 
 // Renaming in place (F2, and a new folder's name): a text field over the entry's name, with the
-// name selected but for its extension. Enter confirms, Escape cancels, a click elsewhere confirms.
+// name selected but for its extension. With several entries the field holds the first one's name
+// without its extension, all selected, and the name confirmed goes to all of them, each keeping its
+// own extension. Enter confirms, Escape cancels, a click elsewhere confirms.
 // A confirmed name that cannot be a name is refused at once and the field stays; a good one is
 // handed to rename and the field waits, keys swallowed, until finished() says how it went: on
 // success it closes, on failure it stays for another try.
@@ -27,13 +30,19 @@ class NameEditor {
 public:
     using Rename =
         std::function<void(std::shared_ptr<Folder> folder, std::string from, std::string to)>;
+    using RenameSeveral = std::function<void(std::shared_ptr<Folder> folder,
+                                             std::vector<std::string> names, std::string name)>;
 
     // problem shows why a name was refused.
-    NameEditor(std::function<void()> redraw, Rename rename,
+    NameEditor(std::function<void()> redraw, Rename rename, RenameSeveral rename_several,
                std::function<void(std::string problem)> problem);
 
     // Edits folder's entry called name; a directory's whole name is selected.
     void start(std::shared_ptr<Folder> folder, std::string name, bool directory);
+
+    // Edits one name for folder's entries called names, the field over the first one, a
+    // directory.
+    void start(std::shared_ptr<Folder> folder, std::vector<std::string> names, bool directory);
 
     [[nodiscard]] bool active() const noexcept { return folder_ != nullptr; }
 
@@ -78,8 +87,11 @@ private:
 
     std::function<void()> redraw_;
     Rename rename_;
+    RenameSeveral rename_several_;
     std::function<void(std::string)> problem_;
     std::shared_ptr<Folder> folder_;
+    std::vector<std::string> names_;  // the entries renamed, when several
+    std::string original_;            // the field's text at the start
     ui::TextField field_;
     EditSlot slot_;
     bool busy_{false};

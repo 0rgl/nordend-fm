@@ -522,6 +522,9 @@ RenamePlan plan_one_name(std::span<const RenameItem> items, std::string_view nam
             numbered_name(i, 0) == items[i].name) {
             kept.emplace(folded(items[i].name), i);
             present.insert(items[i].name);
+            for (std::string& owner : owners(items[i].name)) {
+                owned.insert(std::move(owner));
+            }
             for (const std::string& sidecar : sidecars[i]) {
                 kept.emplace(folded(sidecar), i);
                 present.insert(sidecar);
@@ -562,22 +565,31 @@ RenamePlan plan_one_name(std::span<const RenameItem> items, std::string_view nam
                 return owner == mine || !elsewhere(owner);
             });
         };
+        // A name like a sidecar's has none of its own: an item with sidecars cannot take one.
         const auto free = [&](const std::string& candidate) {
             return takes(candidate, from) && belongs(candidate, {}) &&
+                   (sidecars[i].empty() || !candidate.ends_with(".xmp")) &&
                    std::ranges::all_of(sidecars[i], [&](const std::string& sidecar) {
                        const std::string moved = sidecar_name(sidecar, from, candidate);
                        return takes(moved, sidecar) && belongs(moved, candidate);
                    });
         };
         const auto keeper = kept.find(folded(from));
-        const bool keeps = keeper != kept.end() && keeper->second == i;
+        // A sidecar of a photo that stays keeps its name: renamed, it would leave the photo.
+        const bool attached =
+            !items[i].folder && std::ranges::any_of(owners(from), [&](const std::string& owner) {
+                return staying.contains(owner);
+            });
+        const bool keeps = attached || (keeper != kept.end() && keeper->second == i);
         int number = sharing[key] > 1 ? std::max(next[key], 1) : 0;  // 0: no number
         while (!keeps && !free(numbered_name(i, number))) {
             number = std::max(number + 1, 2);
         }
         next[key] = number + 1;
-        PlannedRename planned{
-            .from = from, .to = numbered_name(i, number), .sidecars = {}, .problem = {}};
+        PlannedRename planned{.from = from,
+                              .to = attached ? from : numbered_name(i, number),
+                              .sidecars = {},
+                              .problem = {}};
         const auto give = [&](const std::string& to) {
             given.insert(folded(to));
             present.insert(to);

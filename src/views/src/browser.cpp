@@ -12,6 +12,7 @@
 #include <sys/statvfs.h>
 #include <system_error>
 #include <unistd.h>
+#include <unordered_map>
 #include <unordered_set>
 #include <utility>
 #include <xkbcommon/xkbcommon-keysyms.h>
@@ -181,6 +182,8 @@ Browser::Browser(core::EventLoop& loop, core::WorkerPool& pool, fs::DirectoryWat
       editor_{redraw,
               [this](const std::shared_ptr<Folder>& folder, const std::string& from,
                      const std::string& to) { rename(folder, from, to); },
+              [this](const std::shared_ptr<Folder>& folder, std::vector<std::string> names,
+                     std::string name) { rename_several(folder, names, std::move(name)); },
               [this](std::string problem) { show_message(std::move(problem), true); }},
       conflict_{redraw},
       confirm_{redraw},
@@ -2298,52 +2301,67 @@ void Browser::start_rename() {
     if (!folder) {
         return;
     }
-    const std::vector<std::string> names = targets(*folder);
-    if (names.empty()) {
+    std::vector<std::string> names = targets(*folder);
+    if (names.empty() || (names.size() > 1 && !renames_several(*folder))) {
         return;
     }
-    if (names.size() < 2) {
-        // The selected entry, wherever the cursor is: the cursor goes to it, so the field is in
-        // sight.
-        const std::vector<fs::Entry>& list = folder->entries();
-        const auto entry = std::ranges::find(list, names.front(), &fs::Entry::name);
-        if (entry == list.end()) {
-            return;
-        }
-        const auto index = static_cast<std::size_t>(entry - list.begin());
-        const bool directory = entry->is_directory();
-        if (folder->cursor() != index) {
-            folder->set_cursor(index, SelectMode::keep);
-        }
-        editor_.start(folder, names.front(), directory);
+    // The topmost selected entry, wherever the cursor is: the cursor goes to it, so the field is
+    // in sight.
+    const std::vector<fs::Entry>& list = folder->entries();
+    const auto entry = std::ranges::find(list, names.front(), &fs::Entry::name);
+    if (entry == list.end()) {
         return;
     }
-    if (folder->is_archive()) {
+    const auto index = static_cast<std::size_t>(entry - list.begin());
+    const bool directory = entry->is_directory();
+    if (folder->cursor() != index) {
+        folder->set_cursor(index, SelectMode::keep);
+    }
+    editor_.start(folder, std::move(names), directory);
+}
+
+bool Browser::renames_several(const Folder& folder) {
+    if (folder.is_archive()) {
         show_message(core::tr(kArchiveReadOnly), false);
-        return;
+        return false;
     }
-    if (folder->is_trash()) {
+    if (folder.is_trash()) {
         show_message(core::tr("The trash only gives back: right click, Restore"), false);
-        return;
+        return false;
     }
-    // Several: the batch rename card, the items in the view's order. Every name of the folder
-    // counts against the new ones, the hidden ones too.
+    return true;
+}
+
+Browser::RenameTargets Browser::rename_targets(const Folder& folder,
+                                               const std::vector<std::string>& names) {
     const std::unordered_set<std::string_view> selected(names.begin(), names.end());
-    const fs::Listing& listing = folder->model().listing();
-    std::vector<fs::RenameItem> items;
-    std::vector<std::string> entries;
-    items.reserve(names.size());
-    entries.reserve(listing.entries().size() + listing.hidden().size());
+    const fs::Listing& listing = folder.model().listing();
+    RenameTargets targets;
+    targets.items.reserve(names.size());
+    targets.entries.reserve(listing.entries().size() + listing.hidden().size());
     for (const fs::Entry& listed : listing.entries()) {
-        entries.push_back(listed.name);
+        targets.entries.push_back(listed.name);
         if (selected.contains(listed.name)) {
-            items.push_back({.name = listed.name, .folder = listed.is_directory()});
+            targets.items.push_back({.name = listed.name, .folder = listed.is_directory()});
         }
     }
     for (const fs::Entry& left_out : listing.hidden()) {
-        entries.push_back(left_out.name);
+        targets.entries.push_back(left_out.name);
     }
-    rename_panel_.open(std::move(items), std::move(entries),
+    return targets;
+}
+
+void Browser::start_batch_rename() {
+    const std::shared_ptr<Folder> folder = current_folder();
+    if (!folder) {
+        return;
+    }
+    const std::vector<std::string> names = targets(*folder);
+    if (names.empty() || !renames_several(*folder)) {
+        return;
+    }
+    RenameTargets batch = rename_targets(*folder, names);
+    rename_panel_.open(std::move(batch.items), std::move(batch.entries),
                        [this, folder](std::vector<fs::NameChange> changes) {
                            rename_entries(folder, std::move(changes));
                        });
@@ -2577,6 +2595,8 @@ std::vector<MenuItem> Browser::entry_menu(const std::shared_ptr<Folder>& folder)
         add("create_link", core::tr("Create Link"), "", [this] { create_links(); });
     }
     add("rename", core::tr("Rename…"), keys_for(Command::rename), [this] { start_rename(); }, true);
+    add("batch_rename", core::tr("Batch Rename…"), keys_for(Command::batch_rename),
+        [this] { start_batch_rename(); });
     add("trash", core::tr("Move to Trash"), keys_for(Command::trash), [this] { trash(); });
     add("erase", core::tr("Delete Permanently…"), keys_for(Command::erase), [this] { erase(); });
     items.push_back(sort_menu());
@@ -2885,16 +2905,81 @@ void Browser::rename_entries(const std::shared_ptr<Folder>& folder,
                 return;
             }
             --operations_;
-            if (result.problem.empty() && current_folder() == folder) {
-                std::vector<std::string> names;
-                names.reserve(result.renamed.size());
-                for (const fs::NameChange& change : result.renamed) {
-                    names.push_back(change.to);
-                }
-                folder->expect_names(names);
-            }
-            renamed(folder->path(), result, Purpose::user);
+            renamed_entries(folder, result);
         });
+}
+
+void Browser::rename_several(const std::shared_ptr<Folder>& folder,
+                             const std::vector<std::string>& names, std::string name) {
+    if (folder->is_trash() || folder->is_archive()) {
+        editor_.finished(false);
+        return;
+    }
+
+    struct OneNamed {
+        fs::BatchRenamed result;
+        std::vector<std::string> names;  // every item's name after, in the view's order
+    };
+
+    RenameTargets batch = rename_targets(*folder, names);
+    ++operations_;
+    pool_.submit(
+        core::Priority::visible,
+        [directory = folder->path(), batch = std::move(batch),
+         name = std::move(name)](const core::CancelToken& /*token*/) {
+            const fs::RenamePlan plan = fs::plan_one_name(batch.items, name, batch.entries);
+            OneNamed done;
+            std::vector<fs::NameChange> changes;
+            std::unordered_map<std::string_view, std::string_view> after;
+            for (const fs::PlannedRename& item : plan.items) {
+                if (!item.problem.empty()) {
+                    done.result.problem = item.problem;
+                    return done;
+                }
+                after.emplace(item.from, item.to);
+                for (const auto& [from, to] : item.sidecars) {
+                    after.emplace(from, to);
+                }
+                if (item.to != item.from) {
+                    changes.push_back({.from = item.from, .to = item.to});
+                }
+            }
+            for (const fs::RenameItem& item : batch.items) {
+                const auto it = after.find(item.name);
+                done.names.emplace_back(it != after.end() ? it->second : item.name);
+            }
+            if (!changes.empty()) {
+                done.result = fs::rename_batch(directory, changes);
+            }
+            return done;
+        },
+        [this, alive = alive_, folder](const OneNamed& done) {
+            if (!*alive) {
+                return;
+            }
+            --operations_;
+            const fs::BatchRenamed& result = done.result;
+            if (result.problem.empty() && !result.renamed.empty() && current_folder() == folder) {
+                folder->expect_names(done.names);  // the kept and the followers too
+            }
+            if (!result.renamed.empty() || !result.problem.empty()) {
+                renamed(folder->path(), result, Purpose::user);
+            }
+            editor_.finished(result.problem.empty());
+        });
+}
+
+void Browser::renamed_entries(const std::shared_ptr<Folder>& folder,
+                              const fs::BatchRenamed& result) {
+    if (result.problem.empty() && current_folder() == folder) {
+        std::vector<std::string> names;
+        names.reserve(result.renamed.size());
+        for (const fs::NameChange& change : result.renamed) {
+            names.push_back(change.to);
+        }
+        folder->expect_names(names);
+    }
+    renamed(folder->path(), result, Purpose::user);
 }
 
 void Browser::renamed(const std::filesystem::path& directory, const fs::BatchRenamed& result,
@@ -5542,6 +5627,7 @@ void Browser::run(Command command, Clock::time_point now) {
     if (const std::shared_ptr<Folder> shown = current_folder(); shown && shown->is_trash()) {
         switch (command) {
             case Command::rename:
+            case Command::batch_rename:
             case Command::new_folder:
             case Command::copy:
             case Command::cut:
@@ -5558,6 +5644,7 @@ void Browser::run(Command command, Clock::time_point now) {
     if (const std::shared_ptr<Folder> shown = current_folder(); shown && shown->is_archive()) {
         switch (command) {
             case Command::rename:
+            case Command::batch_rename:
             case Command::new_folder:
             case Command::cut:
             case Command::paste:
@@ -5609,6 +5696,10 @@ void Browser::run(Command command, Clock::time_point now) {
         case Command::rename:
             quick_look_.close();
             start_rename();
+            break;
+        case Command::batch_rename:
+            quick_look_.close();
+            start_batch_rename();
             break;
         case Command::new_folder:
             quick_look_.close();

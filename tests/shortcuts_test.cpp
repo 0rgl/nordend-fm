@@ -130,6 +130,10 @@ struct Fixture {
         }));
         browser.name_editor().cancel();
         REQUIRE_FALSE(browser.name_editor().active());
+        if (browser.rename_panel().is_open()) {
+            browser.key(chord(XKB_KEY_Escape, {}), Browser::Clock::now());
+        }
+        REQUIRE_FALSE(browser.rename_panel().is_open());
         browser.path_entry().close();
         browser.quick_look().close();
         browser.shortcuts_overlay().close();

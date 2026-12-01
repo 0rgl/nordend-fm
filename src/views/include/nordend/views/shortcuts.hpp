@@ -37,6 +37,7 @@ enum class Command : std::uint8_t {
     quick_look,
     show_shortcuts,
     rename,
+    batch_rename,
     new_folder,
     copy,
     copy_path,  // the shown folder's path, as text

@@ -464,6 +464,7 @@ TEST_CASE("palette in the browser: every command is offered where it can be used
         {Command::quick_look, "quick_look"},
         {Command::show_shortcuts, "show_shortcuts"},
         {Command::rename, "rename"},
+        {Command::batch_rename, "batch_rename"},
         {Command::new_folder, "new_folder"},
         {Command::copy, "copy"},
         {Command::copy_path, "copy_path"},

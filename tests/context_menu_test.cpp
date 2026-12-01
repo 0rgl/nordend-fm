@@ -249,26 +249,28 @@ TEST_CASE("context menu: the items for one entry, several, empty space; paste on
     CHECK(f.press(key(XKB_KEY_Menu)));
     REQUIRE(f.menu().is_open());
     CHECK(ids(f.menu().items()) == Names{"open", "open_with", "compress_zip", "compress_tar",
-                                         "copy", "cut", "-paste", "create_link", "rename", "trash",
-                                         "erase", "sort"});
+                                         "copy", "cut", "-paste", "create_link", "rename",
+                                         "batch_rename", "trash", "erase", "sort"});
     CHECK(f.menu().items()[4].keys == "Ctrl+C");  // from the shortcuts table
-    CHECK(f.menu().items()[9].keys == "Delete");
+    CHECK(f.menu().items()[8].keys == "F2");
+    CHECK(f.menu().items()[9].keys == "Shift+F2");
+    CHECK(f.menu().items()[10].keys == "Delete");
     CHECK(f.press(key(XKB_KEY_Escape)));
     CHECK_FALSE(f.menu().is_open());
 
-    // Several: Rename opens the batch rename card. A folder: Open With and a terminal too.
+    // Several: the same. A folder: Open With and a terminal too.
     f.select({"a.txt", "b.txt"});
     f.browser.open_menu(100, 100, false);
     CHECK(ids(f.menu().items()) == Names{"open", "open_with", "compress_zip", "compress_tar",
-                                         "copy", "cut", "-paste", "create_link", "rename", "trash",
-                                         "erase", "sort"});
+                                         "copy", "cut", "-paste", "create_link", "rename",
+                                         "batch_rename", "trash", "erase", "sort"});
     f.menu().close();
     f.select({"sub"});
     CHECK(f.press(key(XKB_KEY_F10, {.shift = true})));
     CHECK(ids(f.menu().items()) == Names{"open", "open_with", "open_tab", "open_terminal",
                                          "add_bookmark", "compress_zip", "compress_tar", "copy",
-                                         "cut", "-paste", "create_link", "rename", "trash", "erase",
-                                         "sort"});
+                                         "cut", "-paste", "create_link", "rename", "batch_rename",
+                                         "trash", "erase", "sort"});
 
     // Copy from the menu; then Paste can be chosen, here and on empty space.
     f.choose("copy");
@@ -320,7 +322,8 @@ TEST_CASE("context menu: config.toml's actions where they fit, grouped, run on t
     f.browser.open_menu(100, 100, false);
     CHECK(ids(f.menu().items()) == Names{"open", "open_with", "action:0", "actions:Archive",
                                          "compress_zip", "compress_tar", "copy", "cut", "-paste",
-                                         "create_link", "rename", "trash", "erase", "sort"});
+                                         "create_link", "rename", "batch_rename", "trash", "erase",
+                                         "sort"});
     CHECK(f.menu().items()[2].separator);
     CHECK(f.menu().items()[2].label == "Edit Text");
     const MenuItem& group = f.menu().items()[3];
@@ -357,8 +360,8 @@ TEST_CASE("context menu: config.toml's actions where they fit, grouped, run on t
     f.select({"a.txt"});
     f.browser.open_menu(100, 100, false);
     CHECK(ids(f.menu().items()) == Names{"open", "open_with", "compress_zip", "compress_tar",
-                                         "copy", "cut", "-paste", "create_link", "rename", "trash",
-                                         "erase", "sort"});
+                                         "copy", "cut", "-paste", "create_link", "rename",
+                                         "batch_rename", "trash", "erase", "sort"});
 }
 
 TEST_CASE("context menu: the user's scripts in a Scripts submenu, on the selection and the space") {

@@ -78,13 +78,13 @@ struct Fixture {
     fs::path album = root / "album";
     fs::path trash = dir.path / "Trash";
     EventLoop loop;
-    nordend::core::WorkerPool pool{loop, 2};
+    nordend::core::WorkerPool pool;
     nordend::fs::DirectoryWatcher watcher{loop};
     Browser browser{loop,    pool,
                     watcher, nordend::fs::MimeDatabase::load(),
                     [] {},   [](nordend::ui::CursorShape /*shape*/) {}};
 
-    Fixture() {
+    explicit Fixture(unsigned workers = 2) : pool{loop, workers} {
         fs::create_directories(photos);
         fs::create_directories(album);
         for (const char* name : {"P1.ORF", "P1.ORF.xmp", "P2.ORF"}) {
@@ -374,6 +374,47 @@ TEST_CASE("undo: Delete is undone by restoring; a permanent delete cannot be") {
     REQUIRE(listing(f.photos).empty());
     f.run(key(XKB_KEY_z, kCtrl));
     CHECK(f.message() == "A permanent delete cannot be undone");
+}
+
+TEST_CASE("undo: what is done while an undo or redo is on its way is what Ctrl+Z undoes next") {
+    Fixture f{1};  // one worker: work is done in the order it was asked for
+    f.show(f.photos, "P2.ORF");
+    f.browser.rename_entries({{.from = "P1.ORF", .to = "Lake.ORF"}});
+    REQUIRE(f.settle());
+
+    // Done before the undo of Lake.ORF, which was asked for later.
+    f.browser.rename_entries({{.from = "P2.ORF", .to = "Sea.ORF"}});
+    CHECK(f.press(key(XKB_KEY_z, kCtrl)));
+    REQUIRE(f.settle());
+    CHECK(listing(f.photos) == Names{"P1.ORF", "P1.ORF.xmp", "Sea.ORF"});
+    CHECK_FALSE(f.browser.undone_operation().has_value());
+    f.run(key(XKB_KEY_z, kCtrl));
+    CHECK(listing(f.photos) == Names{"P1.ORF", "P1.ORF.xmp", "P2.ORF"});
+
+    // The same with a redo: Sea.ORF again, then Lake.ORF done before the redo is.
+    f.browser.rename_entries({{.from = "P1.ORF", .to = "Lake.ORF"}});
+    CHECK(f.press(key(XKB_KEY_Z, kCtrlShift)));
+    REQUIRE(f.settle());
+    CHECK(listing(f.photos) == Names{"Lake.ORF", "Lake.ORF.xmp", "Sea.ORF"});
+    f.run(key(XKB_KEY_z, kCtrl));
+    CHECK(listing(f.photos) == Names{"P1.ORF", "P1.ORF.xmp", "Sea.ORF"});
+}
+
+TEST_CASE("undo: a permanent delete while an undo is on its way leaves nothing to undo") {
+    Fixture f{1};
+    f.show(f.photos, "");
+    f.browser.rename_entries({{.from = "P1.ORF", .to = "Lake.ORF"}});
+    REQUIRE(f.settle());
+    f.show(f.photos, "P2.ORF");
+    CHECK(f.press(key(XKB_KEY_Delete, {.shift = true})));
+    REQUIRE(run_until(f.loop, [&] { return f.browser.confirm_dialog().is_open(); }));
+    f.browser.undo();
+    CHECK(f.press(key(XKB_KEY_Return)));  // confirmed before the undo is done
+    REQUIRE(f.settle());
+    CHECK(listing(f.photos) == Names{"P1.ORF", "P1.ORF.xmp"});
+    REQUIRE(f.browser.last_operation().has_value());
+    CHECK(f.browser.last_operation()->kind == FileOperation::Kind::erase);
+    CHECK_FALSE(f.browser.undone_operation().has_value());
 }
 
 TEST_CASE("undo: a new folder goes to the trash while it is empty") {

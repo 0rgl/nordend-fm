@@ -297,6 +297,8 @@ README's [What's next](../README.md#whats-next).
     are gone, and the undo says how many ("1 replaced file cannot be brought back");
   - a permanent delete cannot be undone, and the status bar says so; what changed meanwhile
     (a file another program moved) is skipped and said;
+  - an operation done while an undo or redo is on its way is what Ctrl+Z undoes next, as any
+    new one;
   - the status bar says what happened: "Undone: “Lake.ORF” is “P1.ORF” again", "Undone: 3
     items moved to the trash", "Redone: “P1.ORF” back in album".
 - **Drag and drop:** a press on an entry's icon or name moved a few pixels drags it (the whole selection when it

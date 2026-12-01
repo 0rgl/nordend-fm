@@ -4,6 +4,23 @@ Work log, newest first. Each entry: what was done, decisions, measurements, open
 
 ---
 
+## 2026-12-01 — What is done during an undo stays undoable
+
+**Done**
+- An undo or a redo runs on a worker or as a transfer, and other work goes on meanwhile. When
+  something finished in that time (an F2 rename, a new folder or file, a batch rename, a paste,
+  or a permanent delete, which is remembered at once), `record()` for the undo then dropped it:
+  Ctrl+Z had nothing to undo, or undid the undo instead. `Browser::remember()` now notes an
+  operation of the user's that comes while an undo is on its way (`superseded_`), and the undo,
+  once done, leaves it as what Ctrl+Z undoes, with nothing to redo, as after any new operation.
+  The undo's own message still says what it did, the replaced files it could not bring back
+  included: an operation of the user's finished meanwhile no longer clears their count.
+- Tests with one worker, so the order is fixed: a batch rename asked for before Ctrl+Z, or
+  before Ctrl+Shift+Z, is done before the undo or redo; a permanent delete planned first is
+  confirmed while the undo runs.
+
+---
+
 ## 2026-11-30 — Batch renaming, third part: the card (#20)
 
 **Done**

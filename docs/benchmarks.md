@@ -188,6 +188,23 @@ at 2560x1440, 75 Hz (a frame is 13.3 ms).
 
 Details in "Start-up", "Directory loading", "Quick Look" and "Column view scrolling" below.
 
+## Renaming plans (0.13.7)
+
+`nordend-bench-rename COUNT...`: a folder of COUNT raw photos named in memory, each with its
+darktable sidecar and every fourth with a duplicate's, all photos selected; the best of 3 runs.
+Before: the plans as they were, reading every name of the folder again for each photo
+(`sidecars_of()`); after: one `SidecarIndex` per plan. AMD Ryzen 7 9800X3D, GCC 16 Release, run
+in a fedora:45 container:
+
+| Photos | Entries | `plan_one_name()` before | after | `plan_renames()` before | after | Sidecars of every photo |
+|---:|---:|---:|---:|---:|---:|---:|
+| 1 000 | 2 250 | 5.7 ms | 2.3 ms | 4.6 ms | 1.2 ms | 0.2 ms |
+| 5 000 | 11 250 | 105.3 ms | 13.3 ms | 99.3 ms | 12.4 ms | 1.3 ms |
+| 20 000 | 45 000 | 1614.2 ms | 59.9 ms | 1668.9 ms | 135.9 ms | 6.1 ms |
+
+The last column is one `SidecarIndex` and a lookup for each photo, what the trash, copies, moves
+and deletes now do, and the loop thread for what goes with a selection.
+
 ## Archives (0.9.0)
 
 ### 2026-11-16: extracting against tar and unzip

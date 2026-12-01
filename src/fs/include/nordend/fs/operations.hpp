@@ -4,11 +4,13 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -101,6 +103,29 @@ struct Saved {
 [[nodiscard]] std::vector<std::string> sidecars_of(std::span<const std::string> names,
                                                    std::string_view name);
 
+// The darktable sidecars of a directory's files, found in one pass over names (its entries), so
+// that an operation on many files of a folder does not read every name again for each, as
+// sidecars_of() does for one. names must outlive it.
+class SidecarIndex {
+public:
+    explicit SidecarIndex(std::span<const std::string> names);
+
+    // As sidecars_of(names, name).
+    [[nodiscard]] std::vector<std::string> of(std::string_view name) const;
+
+private:
+    struct Hash {
+        using is_transparent = void;
+
+        std::size_t operator()(std::string_view text) const noexcept {
+            return std::hash<std::string_view>{}(text);
+        }
+    };
+
+    // The photo's name to its sidecars.
+    std::unordered_map<std::string, std::vector<std::string_view>, Hash, std::equal_to<>> photos_;
+};
+
 // The name a sidecar of from (one sidecars_of gave) takes when from becomes to.
 [[nodiscard]] std::string sidecar_name(std::string_view sidecar, std::string_view from,
                                        std::string_view to);
@@ -111,6 +136,9 @@ struct Saved {
 // the duplicate's name ("X_1234.ORF": the sidecar is its own). names: the directory's entries.
 [[nodiscard]] std::vector<std::pair<std::string, std::string>> sidecar_renames(
     std::span<const std::string> names, std::string_view from, std::string_view to);
+// The same through an index, for many files of one directory.
+[[nodiscard]] std::vector<std::pair<std::string, std::string>> sidecar_renames(
+    const SidecarIndex& sidecars, std::string_view from, std::string_view to);
 
 struct Renamed {
     std::error_code error;  // the entry itself could not be renamed: nothing changed, unless

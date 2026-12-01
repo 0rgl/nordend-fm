@@ -12,6 +12,7 @@
 #include <format>
 #include <fstream>
 #include <map>
+#include <optional>
 #include <set>
 #include <span>
 #include <sys/stat.h>
@@ -405,6 +406,7 @@ TransferResult Trasher::run() {
         std::vector<std::string> sidecars;
     };
 
+    const SidecarIndex sidecars{listing};
     std::vector<Group> groups;
     for (const std::string& name : request_.names) {
         const std::optional<struct stat> info = status_of(source_ / name);
@@ -416,15 +418,16 @@ TransferResult Trasher::run() {
             result_.errors.push_back(core::trf("{}: it holds the trash", name));
             continue;
         }
-        groups.push_back({.name = name,
-                          .sidecars = S_ISREG(info->st_mode) ? sidecars_of(listing, name)
-                                                             : std::vector<std::string>{}});
+        groups.push_back(
+            {.name = name,
+             .sidecars = S_ISREG(info->st_mode) ? sidecars.of(name) : std::vector<std::string>{}});
     }
-    std::erase_if(groups, [&groups](const Group& item) {
-        return std::ranges::any_of(groups, [&item](const Group& other) {
-            return std::ranges::find(other.sidecars, item.name) != other.sidecars.end();
-        });
-    });
+    std::unordered_set<std::string_view> following;
+    for (const Group& group : groups) {
+        following.insert(group.sidecars.begin(), group.sidecars.end());
+    }
+    std::erase_if(groups,
+                  [&following](const Group& item) { return following.contains(item.name); });
     for (const Group& group : groups) {
         progress_.files_total += 1 + group.sidecars.size();
     }
@@ -659,34 +662,59 @@ std::vector<Found> read_trash(const std::filesystem::path& trash) {
     return found;
 }
 
-// The darktable sidecars that go with item (a regular file) when it leaves the trash: trashed
-// from the same folder; the newest of each name.
-std::vector<Found> trashed_sidecars(const std::vector<Found>& trash, const Found& item) {
-    std::vector<Found> sidecars;
-    if (!item.regular) {
-        return sidecars;
-    }
-    const std::filesystem::path folder = item.info.original.parent_path();
-    std::vector<std::string> names;
-    for (const Found& other : trash) {
-        if (other.info.original.parent_path() == folder) {
-            names.push_back(other.info.original.filename().string());
-        }
-    }
-    for (const std::string& sidecar : sidecars_of(names, item.info.original.filename().string())) {
-        const Found* newest = nullptr;
-        for (const Found& other : trash) {
-            if (other.info.original == folder / sidecar &&
-                (newest == nullptr || other.info.deleted > newest->info.deleted)) {
-                newest = &other;
+// One trash's items read for restoring, found by their path, with their darktable sidecars.
+class Trashed {
+public:
+    explicit Trashed(const std::filesystem::path& trash) : found_{read_trash(trash)} {
+        for (std::size_t i = 0; i < found_.size(); ++i) {
+            const Found& item = found_[i];
+            by_item_.emplace(item.item, i);
+            folders_[item.info.original.parent_path()].names.push_back(
+                item.info.original.filename().string());
+            const auto [it, added] = newest_.emplace(item.info.original, i);
+            if (!added && item.info.deleted > found_[it->second].info.deleted) {
+                it->second = i;
             }
         }
-        if (newest != nullptr) {
-            sidecars.push_back(*newest);
-        }
     }
-    return sidecars;
-}
+
+    // The item at path (in files/), or nullptr.
+    [[nodiscard]] const Found* find(const std::filesystem::path& path) const {
+        const auto it = by_item_.find(path);
+        return it == by_item_.end() ? nullptr : &found_[it->second];
+    }
+
+    // The darktable sidecars that go with item (a regular file) when it leaves the trash: trashed
+    // from the same folder; the newest of each name. Each folder's names are indexed once.
+    [[nodiscard]] std::vector<Found> sidecars(const Found& item) {
+        std::vector<Found> sidecars;
+        if (!item.regular) {
+            return sidecars;
+        }
+        const std::filesystem::path folder = item.info.original.parent_path();
+        Folder& names = folders_[folder];
+        if (!names.index) {
+            names.index.emplace(names.names);
+        }
+        for (const std::string& sidecar : names.index->of(item.info.original.filename().string())) {
+            if (const auto it = newest_.find(folder / sidecar); it != newest_.end()) {
+                sidecars.push_back(found_[it->second]);
+            }
+        }
+        return sidecars;
+    }
+
+private:
+    struct Folder {
+        std::vector<std::string> names;
+        std::optional<SidecarIndex> index;  // over names, made when first asked
+    };
+
+    std::vector<Found> found_;
+    std::map<std::filesystem::path, std::size_t> by_item_;
+    std::map<std::filesystem::path, std::size_t> newest_;  // by the original path
+    std::map<std::filesystem::path, Folder> folders_;      // by the folder trashed from
+};
 
 class Restorer {
 public:
@@ -707,12 +735,8 @@ private:
         result_.errors.push_back(std::format("{}: {}", where, code.message()));
     }
 
-    const std::vector<Found>& trash_of(const std::filesystem::path& trash) {
-        auto it = trashes_.find(trash);
-        if (it == trashes_.end()) {
-            it = trashes_.emplace(trash, read_trash(trash)).first;
-        }
-        return it->second;
+    Trashed& trash_of(const std::filesystem::path& trash) {
+        return trashes_.try_emplace(trash, trash).first->second;
     }
 
     // Moves one item to directory/name; false when it stays.
@@ -722,7 +746,7 @@ private:
     const TransferRequest& request_;
     const core::CancelToken& token_;
     const TransferCallbacks& callbacks_;
-    std::map<std::filesystem::path, std::vector<Found>> trashes_;
+    std::map<std::filesystem::path, Trashed> trashes_;
     TransferResult result_;
     TransferProgress progress_;
 };
@@ -762,22 +786,24 @@ TransferResult Restorer::run() {
     std::vector<Group> groups;
     for (const std::string& name : request_.names) {
         const std::filesystem::path item{name};
-        const std::vector<Found>& trash = trash_of(item.parent_path().parent_path());
-        const auto it = std::ranges::find(trash, item, &Found::item);
-        if (it == trash.end()) {
+        Trashed& trash = trash_of(item.parent_path().parent_path());
+        const Found* const found = trash.find(item);
+        if (found == nullptr) {
             result_.errors.push_back(
                 core::trf("{}: not in the trash any more", item.filename().string()));
             continue;
         }
-        groups.push_back({.item = *it, .sidecars = trashed_sidecars(trash, *it)});
+        groups.push_back({.item = *found, .sidecars = trash.sidecars(*found)});
     }
     // A sidecar picked along with its photo goes with it.
-    std::erase_if(groups, [&groups](const Group& group) {
-        return std::ranges::any_of(groups, [&group](const Group& other) {
-            return std::ranges::find(other.sidecars, group.item.item, &Found::item) !=
-                   other.sidecars.end();
-        });
-    });
+    std::set<std::filesystem::path> following;
+    for (const Group& group : groups) {
+        for (const Found& sidecar : group.sidecars) {
+            following.insert(sidecar.item);
+        }
+    }
+    std::erase_if(groups,
+                  [&following](const Group& group) { return following.contains(group.item.item); });
     for (const Group& group : groups) {
         progress_.files_total += 1 + group.sidecars.size();
     }
@@ -1157,22 +1183,19 @@ std::filesystem::path info_file_of(const std::filesystem::path& item) {
 
 std::vector<std::optional<TrashedGroup>> trashed_groups(
     std::span<const std::filesystem::path> items) {
-    std::map<std::filesystem::path, std::vector<Found>> trashes;
+    std::map<std::filesystem::path, Trashed> trashes;
     std::vector<std::optional<TrashedGroup>> groups;
     groups.reserve(items.size());
     for (const std::filesystem::path& item : items) {
         const std::filesystem::path trash = item.parent_path().parent_path();
-        auto it = trashes.find(trash);
-        if (it == trashes.end()) {
-            it = trashes.emplace(trash, read_trash(trash)).first;
-        }
-        const auto found = std::ranges::find(it->second, item, &Found::item);
-        if (found == it->second.end()) {
+        Trashed& trashed = trashes.try_emplace(trash, trash).first->second;
+        const Found* const found = trashed.find(item);
+        if (found == nullptr) {
             groups.emplace_back();
             continue;
         }
         TrashedGroup group{.item = found->item, .info = found->info, .sidecars = {}};
-        for (const Found& sidecar : trashed_sidecars(it->second, *found)) {
+        for (const Found& sidecar : trashed.sidecars(*found)) {
             group.sidecars.push_back(sidecar.item);
         }
         groups.emplace_back(std::move(group));

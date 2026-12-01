@@ -102,6 +102,7 @@ std::vector<Group> groups_of(const TransferRequest& request, std::vector<std::st
         }
     } else {
         const std::vector<std::string> listing = names_in(request.source);
+        const SidecarIndex sidecars{listing};
         for (const std::string& name : request.names) {
             const std::filesystem::path item = request.source / name;
             struct stat info{};
@@ -111,7 +112,7 @@ std::vector<Group> groups_of(const TransferRequest& request, std::vector<std::st
             }
             Group group{.item = item, .name = name, .sidecars = {}, .trash = {}};
             if (S_ISREG(info.st_mode)) {
-                for (const std::string& sidecar : sidecars_of(listing, name)) {
+                for (const std::string& sidecar : sidecars.of(name)) {
                     group.sidecars.push_back(request.source / sidecar);
                 }
             }

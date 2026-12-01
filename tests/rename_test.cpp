@@ -1,10 +1,12 @@
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <functional>
 #include <memory>
+#include <random>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -170,6 +172,37 @@ TEST_CASE("operations: darktable sidecars follow their photo") {
                   {"P1_12.ORF.xmp", "Lake_12.orf.xmp"}});
     CHECK(ops::sidecar_renames(names, "P1.ORF", "P1.ORF").empty());
     CHECK(ops::sidecar_renames(names, "P1.ORF.xmp", "x.xmp").empty());  // a sidecar alone
+}
+
+TEST_CASE("operations: the sidecar index finds what sidecars_of() finds") {
+    const std::array<std::string_view, 13> pieces{
+        "P", "P1", "_", "_01", "_12", "_1", ".ORF", ".orf", ".jpg", ".xmp", ".tar", ".gz", "."};
+    std::mt19937 random{7};  // NOLINT(bugprone-random-generator-seed): the same folders each run
+    for (int round = 0; round < 3000; ++round) {
+        std::vector<std::string> names;
+        const auto count = std::uniform_int_distribution<std::size_t>{1, 12}(random);
+        for (std::size_t i = 0; i < count; ++i) {
+            std::string name;
+            const auto parts = std::uniform_int_distribution<std::size_t>{1, 5}(random);
+            for (std::size_t j = 0; j < parts; ++j) {
+                name += pieces.at(std::uniform_int_distribution<std::size_t>{0, 12}(random));
+            }
+            if (std::ranges::find(names, name) == names.end()) {
+                names.push_back(std::move(name));
+            }
+        }
+        const ops::SidecarIndex index{names};
+        std::vector<std::string> asked = names;
+        for (const std::string& name : names) {
+            if (name.ends_with(".xmp")) {
+                asked.push_back(name.substr(0, name.size() - 4));  // its photo, there or not
+            }
+        }
+        for (const std::string& name : asked) {
+            CAPTURE(name);
+            CHECK(index.of(name) == ops::sidecars_of(names, name));
+        }
+    }
 }
 
 TEST_CASE("operations: rename never replaces, and takes the sidecars along") {

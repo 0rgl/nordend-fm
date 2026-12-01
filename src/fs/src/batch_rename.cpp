@@ -348,6 +348,7 @@ RenamePlan plan_renames(std::span<const RenameItem> items, const RenameRules& ru
         std::string problem;
     };
 
+    const SidecarIndex index{entries};
     std::vector<Draft> drafts;
     drafts.reserve(items.size());
     for (const RenameItem& item : items) {
@@ -391,7 +392,7 @@ RenamePlan plan_renames(std::span<const RenameItem> items, const RenameRules& ru
             draft.problem = std::move(replaced.problem);
         }
         if (!item.folder) {
-            draft.sidecars = sidecars_of(entries, item.name);
+            draft.sidecars = index.of(item.name);
         }
         drafts.push_back(std::move(draft));
     }
@@ -451,11 +452,12 @@ RenamePlan plan_one_name(std::span<const RenameItem> items, std::string_view nam
     for (const RenameItem& item : items) {
         selected.insert(item.name);
     }
+    const SidecarIndex index{entries};
     std::vector<std::vector<std::string>> sidecars(items.size());
     std::set<std::string, std::less<>> followers;
     for (std::size_t i = 0; i < items.size(); ++i) {
         if (!items[i].folder) {
-            sidecars[i] = sidecars_of(entries, items[i].name);
+            sidecars[i] = index.of(items[i].name);
             std::ranges::copy_if(
                 sidecars[i], std::inserter(followers, followers.end()),
                 [&](const std::string& sidecar) { return selected.contains(sidecar); });
@@ -695,6 +697,7 @@ BatchRenamed rename_batch(const std::filesystem::path& directory,
             core::trf("Cannot rename in {}: {}", directory.filename().string(), unread.message());
         return result;
     }
+    const SidecarIndex sidecars{names};
     std::vector<Move> moves;
     for (const NameChange& change : changes) {
         if (change.from == change.to) {
@@ -709,7 +712,7 @@ BatchRenamed rename_batch(const std::filesystem::path& directory,
         if (!S_ISREG(info.st_mode)) {
             continue;
         }
-        for (auto& [sidecar, renamed] : sidecar_renames(names, change.from, change.to)) {
+        for (auto& [sidecar, renamed] : sidecar_renames(sidecars, change.from, change.to)) {
             if (!froms.contains(sidecar)) {
                 moves.push_back(
                     {.from = std::move(sidecar), .to = std::move(renamed), .temporary = {}});

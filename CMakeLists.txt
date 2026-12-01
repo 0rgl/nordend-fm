@@ -187,6 +187,10 @@ add_executable(nordend-bench-find src/tools/bench_find.cpp)
 target_link_libraries(nordend-bench-find PRIVATE nordend::core nordend::fs nordend::views
                                                  nordend::warnings)
 
+# Development tool: renaming plans benchmark (F2 on several, the batch rename card). Not installed.
+add_executable(nordend-bench-rename src/tools/bench_rename.cpp)
+target_link_libraries(nordend-bench-rename PRIVATE nordend::fs nordend::warnings)
+
 # Development tool: a folder's size benchmark (the info pane). Not installed.
 add_executable(nordend-bench-size src/tools/bench_size.cpp)
 target_link_libraries(nordend-bench-size PRIVATE nordend::core nordend::fs nordend::warnings)

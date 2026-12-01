@@ -13,6 +13,7 @@
 #include <span>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <unordered_set>
 
 #include "names.hpp"
 #include "nordend/core/i18n.hpp"
@@ -462,6 +463,47 @@ std::vector<std::string> templates_in(const std::filesystem::path& directory) {
     return names;
 }
 
+SidecarIndex::SidecarIndex(std::span<const std::string> names) {
+    constexpr std::string_view xmp = ".xmp";
+    std::unordered_set<std::string_view> present;  // filled at the first duplicate
+    for (const std::string& candidate : names) {
+        const std::string_view view{candidate};
+        if (!view.ends_with(xmp)) {
+            continue;
+        }
+        const std::string_view base = view.substr(0, view.size() - xmp.size());
+        photos_[std::string{base}].push_back(view);
+        // A duplicate's: stem, "_", two digits or more, the extension, the photo being stem and
+        // extension; unless a file has the duplicate's name ("IMG_1234.CR2" next to "IMG.CR2"):
+        // then the sidecar is that file's.
+        const auto [stem, extension] = split_last_extension(base);
+        const std::size_t mark = stem.rfind('_');
+        if (extension.empty() || mark == std::string_view::npos || mark == 0 ||
+            stem.size() - mark < 3 ||
+            !std::ranges::all_of(
+                stem.substr(mark + 1), [](char c) { return c >= '0' && c <= '9'; })) {
+            continue;
+        }
+        if (present.empty()) {
+            present.insert(names.begin(), names.end());
+        }
+        if (!present.contains(base)) {
+            photos_[std::format("{}{}", stem.substr(0, mark), extension)].push_back(view);
+        }
+    }
+}
+
+std::vector<std::string> SidecarIndex::of(std::string_view name) const {
+    std::vector<std::string> sidecars;
+    const auto it = photos_.find(name);
+    if (name.ends_with(".xmp") || it == photos_.end()) {
+        return sidecars;
+    }
+    sidecars.assign(it->second.begin(), it->second.end());
+    std::ranges::sort(sidecars);
+    return sidecars;
+}
+
 std::vector<std::string> sidecars_of(std::span<const std::string> names, std::string_view name) {
     constexpr std::string_view xmp = ".xmp";
     std::vector<std::string> sidecars;
@@ -520,6 +562,20 @@ std::vector<std::pair<std::string, std::string>> sidecar_renames(std::span<const
         return renames;
     }
     for (std::string& sidecar : sidecars_of(names, from)) {
+        std::string renamed = sidecar_name(sidecar, from, to);
+        renames.emplace_back(std::move(sidecar), std::move(renamed));
+    }
+    return renames;
+}
+
+std::vector<std::pair<std::string, std::string>> sidecar_renames(const SidecarIndex& sidecars,
+                                                                 std::string_view from,
+                                                                 std::string_view to) {
+    std::vector<std::pair<std::string, std::string>> renames;
+    if (from == to) {
+        return renames;
+    }
+    for (std::string& sidecar : sidecars.of(from)) {
         std::string renamed = sidecar_name(sidecar, from, to);
         renames.emplace_back(std::move(sidecar), std::move(renamed));
     }

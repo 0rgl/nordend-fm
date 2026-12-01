@@ -4,6 +4,27 @@ Work log, newest first. Each entry: what was done, decisions, measurements, open
 
 ---
 
+## 2026-12-01 — darktable sidecars found once per folder
+
+**Done**
+- `SidecarIndex`: the sidecars of a folder's files from one pass over its names, a map from each
+  photo to its `.xmp` files and duplicates' (`X_01.ORF.xmp`). Every operation on many files of
+  one folder read all of its names again for each file (`sidecars_of()`), so selecting 20 000
+  photos cost 20 000 × 45 000 name checks. The index now serves both renaming plans,
+  `rename_batch()`, moving to the trash, restoring, copying and moving, deleting, and the
+  loop thread's list of what goes with a selection (`going_with_sidecars()`). `sidecars_of()`
+  stays for one file, where a pass is cheaper than a map, and a test checks the index against
+  it on 3000 random folders.
+- Restoring read the whole trash once per item, twice: to find it and to gather its folder's
+  names, then again for each sidecar. `Trashed` reads a trash once, finds items in a map and
+  indexes each folder's names when first asked.
+- A sidecar selected with its photo is dropped from the groups through a set instead of
+  looking through every group's sidecars for every group (trash, restore, copy).
+- `nordend-bench-rename` times the plans and the index (benchmarks, "Renaming plans"): 20 000
+  photos, `plan_one_name()` 1614 → 60 ms, `plan_renames()` 1669 → 136 ms.
+
+---
+
 ## 2026-12-01 — .tar.gz and the like as one extension
 
 **Done**

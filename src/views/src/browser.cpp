@@ -858,8 +858,9 @@ std::unordered_set<std::string> going_with_sidecars(const Folder& folder,
         listing.push_back(entry.name);
     }
     std::unordered_set<std::string> going{names.begin(), names.end()};
+    const fs::SidecarIndex sidecars{listing};
     for (const std::string& name : names) {
-        for (std::string& sidecar : fs::sidecars_of(listing, name)) {
+        for (std::string& sidecar : sidecars.of(name)) {
             going.insert(std::move(sidecar));
         }
     }

@@ -4,6 +4,18 @@ Work log, newest first. Each entry: what was done, decisions, measurements, open
 
 ---
 
+## 2026-12-01 — apt tried again in the setup jobs
+
+**Done**
+- The ubuntu-26.04 job of `setup.yml` failed three times on #148 and once on main before
+  anything was built: `archive.ubuntu.com` and `security.ubuntu.com` did not answer for minutes,
+  `apt-get update` only warned, and installing git found no package. The Debian and Ubuntu jobs
+  now fetch the lists in a step of their own, with `--error-on=any`, up to five times with
+  pauses of 30 s to 4 min, and `Acquire::Retries "5"` retries every download after that,
+  `nordend-setup`'s too.
+
+---
+
 ## 2026-12-01 — 0.13.6
 
 **Measured** (Release, in a `void-glibc-full` container with Void's GCC 14.2.1, as the README's

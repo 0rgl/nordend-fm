@@ -43,10 +43,12 @@ jobs:
         include:
           - name: debian-13
             image: debian:trixie
-            git: apt-get update && apt-get install -y --no-install-recommends git ca-certificates
+            apt: true
+            git: apt-get install -y --no-install-recommends git ca-certificates
           - name: ubuntu-26.04
             image: ubuntu:26.04
-            git: apt-get update && apt-get install -y --no-install-recommends git ca-certificates
+            apt: true
+            git: apt-get install -y --no-install-recommends git ca-certificates
           - name: fedora-43
             image: fedora:43
             git: dnf install -y git
@@ -59,6 +61,17 @@ jobs:
     env:
       TERM: dumb
     steps:
+      # Ubuntu's mirrors sometimes do not answer for minutes: the lists are fetched again after a
+      # pause, and apt retries every download, the script's too.
+      - name: Package lists, tried again
+        if: matrix.apt
+        run: |
+          echo 'Acquire::Retries "5";' > /etc/apt/apt.conf.d/80-retries
+          for wait in 30 60 120 240 0; do
+            apt-get update --error-on=any && exit 0
+            sleep "$wait"
+          done
+          exit 1
       - name: Git, for the checkout and the script
         run: ${{ matrix.git }}
       - uses: actions/checkout@v4

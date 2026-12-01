@@ -4,6 +4,26 @@ Work log, newest first. Each entry: what was done, decisions, measurements, open
 
 ---
 
+## 2026-12-01 — F2: Enter on an unchanged name, and each field its own outcome
+
+**Done**
+- Enter on the name unchanged with several selected closed the field and renamed nothing, though
+  the others would have taken it. It now goes to them: the entry the field is over keeps its
+  name, and the others sharing its extension take numbers from 2, as keep both names a copy
+  ("IMG_1 2.jpg"), others alone with theirs the name as it is. `plan_one_name()` does it with
+  `keep`, the name of that entry, wherever the view's order puts it by then; a sidecar that
+  follows its photo, or an entry no longer named so, changes nothing. Only Enter does this: a
+  click elsewhere or another tab closes the field as before. When nothing else would change,
+  the field just closes. The fuzz target runs that plan too.
+- A rename's outcome goes only to the field it was confirmed in. "Rename…" from the menu opened
+  a field while another one's rename was still on its way, and that outcome then closed the new
+  field, or took it out of waiting while its own rename ran. `NameEditor` counts its fields
+  (`session()`), and `finished()` leaves another field's outcome alone.
+- A sidecar whose photo stays no longer takes a number from the items after it.
+
+**Open**
+- Such a sidecar still counts among the items sharing its extension, so the only other one
+  renamed gets "Trip 1.xmp" where "Trip.xmp" would do (from the review; nothing lost).
 ## 2026-12-01 — apt tried again in the setup jobs
 
 **Done**

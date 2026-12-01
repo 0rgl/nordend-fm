@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <string>
@@ -20,7 +21,8 @@ namespace nordend::views {
 // Renaming in place (F2, and a new folder's name): a text field over the entry's name, with the
 // name selected but for its extension. With several entries the field holds the first one's name
 // without its extension, all selected, and the name confirmed goes to all of them, each keeping its
-// own extension. Enter confirms, Escape cancels, a click elsewhere confirms.
+// own extension; Enter on it unchanged gives it to the others, the first keeping its name. Enter
+// confirms, Escape cancels, a click elsewhere confirms (an unchanged name only closes).
 // A confirmed name that cannot be a name is refused at once and the field stays; a good one is
 // handed to rename and the field waits, keys swallowed, until finished() says how it went: on
 // success it closes, on failure it stays for another try.
@@ -30,8 +32,10 @@ class NameEditor {
 public:
     using Rename =
         std::function<void(std::shared_ptr<Folder> folder, std::string from, std::string to)>;
-    using RenameSeveral = std::function<void(std::shared_ptr<Folder> folder,
-                                             std::vector<std::string> names, std::string name)>;
+    // keep: the entry whose name it is, unchanged, which keeps it (empty: none).
+    using RenameSeveral =
+        std::function<void(std::shared_ptr<Folder> folder, std::vector<std::string> names,
+                           std::string name, std::string keep)>;
 
     // problem shows why a name was refused.
     NameEditor(std::function<void()> redraw, Rename rename, RenameSeveral rename_several,
@@ -48,6 +52,9 @@ public:
 
     // A rename is on its way.
     [[nodiscard]] bool busy() const noexcept { return busy_; }
+
+    // The field opened last: a rename's outcome goes to the field it came from.
+    [[nodiscard]] std::uint64_t session() const noexcept { return session_; }
 
     [[nodiscard]] const std::shared_ptr<Folder>& folder() const noexcept { return folder_; }
 
@@ -71,11 +78,12 @@ public:
     // way. Copying reads field().selected_text(), which changes nothing and so works then too.
     std::string cut();
 
-    void confirm();
+    // enter: by Enter, which gives an unchanged name to the other entries too.
+    void confirm(bool enter = false);
     void cancel();
 
-    // The rename's outcome.
-    void finished(bool renamed);
+    // The outcome of the rename confirmed in session; another field's is ignored.
+    void finished(std::uint64_t session, bool renamed);
 
     [[nodiscard]] EditSlot& slot() noexcept { return slot_; }
 
@@ -94,6 +102,7 @@ private:
     std::string original_;            // the field's text at the start
     ui::TextField field_;
     EditSlot slot_;
+    std::uint64_t session_{0};
     bool busy_{false};
 };
 

@@ -4,6 +4,21 @@ Work log, newest first. Each entry: what was done, decisions, measurements, open
 
 ---
 
+## 2026-12-01 — 0.13.6
+
+**Measured** (Release, in a `void-glibc-full` container with Void's GCC 14.2.1, as the README's
+numbers): nordend 5.99 MiB (4.96 stripped; 0.13.5: 5.92 / 4.91), nordend-preview 1.24 (1.11),
+nordend-portal 0.44 (0.35). Direct libraries: nordend 17, the helper 8, the service 5, as
+`-Wl,--as-needed` (#151) leaves out what they do not call; in Void's build nordend drops
+`libbasu`, which `libsdbus-c++` loads by itself. About 76 100 lines of C++20 and 34 200 of
+tests, 867 test cases, green in the four builds.
+
+**Fuzzed**: `nordend-fuzz-rename`, which now runs `plan_one_name()` too and stops when a ready
+plan gives a name another one of the folder has, ASCII case aside, for 30 minutes on its corpus:
+6.0 million runs, nothing found. The parsers the other targets cover did not change since 0.13.0.
+
+---
+
 ## 2026-12-01 — Libraries only where used
 
 **Done**

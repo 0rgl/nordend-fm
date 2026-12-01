@@ -75,6 +75,7 @@ Names listing(const fs::path& directory) {
 
 const Modifiers kAlt{.alt = true};
 const Modifiers kCtrl{.ctrl = true};
+const Modifiers kShift{.shift = true};
 
 // photos/{IMG_1.jpg, IMG_2.jpg, P1.ORF, P1.ORF.xmp, notes.txt}, shown in the details view.
 struct Fixture {
@@ -112,8 +113,7 @@ struct Fixture {
 
     void type(const std::string& text) { press(key(XKB_KEY_NoSymbol, {}, text)); }
 
-    // Selects names and opens the card with F2.
-    void open(const Names& names) {
+    void select(const Names& names) {
         std::vector<std::size_t> rows;
         for (std::size_t i = 0; i < shown->entries().size(); ++i) {
             if (std::ranges::find(names, shown->entries()[i].name) != names.end()) {
@@ -122,7 +122,12 @@ struct Fixture {
         }
         REQUIRE(rows.size() == names.size());
         shown->select_rows(rows, false);
-        press(key(XKB_KEY_F2));
+    }
+
+    // Selects names and opens the card with Shift+F2.
+    void open(const Names& names) {
+        select(names);
+        press(key(XKB_KEY_F2, kShift));
         REQUIRE(browser.rename_panel().is_open());
     }
 
@@ -137,9 +142,19 @@ struct Fixture {
 
 }  // namespace
 
-TEST_CASE("rename panel: F2 with several selected opens it, with one the name editor") {
+TEST_CASE("rename panel: Shift+F2 opens it, for one entry too; F2 never does") {
     Fixture f;
     f.shown->select_name("IMG_1.jpg");
+    f.press(key(XKB_KEY_F2));
+    CHECK_FALSE(f.browser.rename_panel().is_open());
+    CHECK(f.browser.name_editor().active());
+    f.press(key(XKB_KEY_Escape));
+    f.press(key(XKB_KEY_F2, kShift));
+    REQUIRE(f.browser.rename_panel().is_open());
+    CHECK(f.browser.rename_panel().plan().items.size() == 1);
+    f.press(key(XKB_KEY_Escape));
+
+    f.select({"IMG_1.jpg", "IMG_2.jpg"});
     f.press(key(XKB_KEY_F2));
     CHECK_FALSE(f.browser.rename_panel().is_open());
     CHECK(f.browser.name_editor().active());
@@ -152,6 +167,72 @@ TEST_CASE("rename panel: F2 with several selected opens it, with one the name ed
     CHECK_FALSE(f.browser.rename_panel().is_open());
     CHECK(listing(f.photos) ==
           Names{"IMG_1.jpg", "IMG_2.jpg", "P1.ORF", "P1.ORF.xmp", "notes.txt"});
+}
+
+TEST_CASE("F2 with several: one name in place, numbers by extension, one Ctrl+Z") {
+    Fixture f;
+    nordend::views::NameEditor& editor = f.browser.name_editor();
+    f.select({"notes.txt", "IMG_2.jpg", "P1.ORF", "P1.ORF.xmp", "IMG_1.jpg"});
+    const auto notes =
+        std::ranges::find(f.shown->entries(), "notes.txt", &nordend::fs::Entry::name);
+    f.shown->set_cursor(static_cast<std::size_t>(notes - f.shown->entries().begin()),
+                        nordend::views::SelectMode::keep);
+    f.press(key(XKB_KEY_F2));
+    REQUIRE(editor.active());
+    // Over the topmost, without its extension, all of it selected; the cursor goes there.
+    CHECK(editor.slot().name == "IMG_1.jpg");
+    CHECK(editor.field().text() == "IMG_1");
+    CHECK(editor.field().selected_text() == "IMG_1");
+    REQUIRE(f.shown->cursor_entry() != nullptr);
+    CHECK(f.shown->cursor_entry()->name == "IMG_1.jpg");
+    CHECK(f.shown->selected_count() == 5);
+
+    f.type("a/b");
+    f.press(key(XKB_KEY_Return));  // refused at once
+    CHECK(editor.active());
+    CHECK(f.browser.status_bar().message() == "A name cannot contain /");
+    f.press(key(XKB_KEY_a, kCtrl));
+    f.type("Trip");
+    f.press(key(XKB_KEY_Return));
+    REQUIRE(run_until(f.loop, [&] { return !editor.active(); }));
+    CHECK(listing(f.photos) ==
+          Names{"Trip 1.jpg", "Trip 2.jpg", "Trip.ORF", "Trip.ORF.xmp", "Trip.txt"});
+    CHECK(f.browser.status_bar().message() == "Renamed 4 items; 1 darktable sidecar followed");
+    // All five stay selected, the sidecar that followed too.
+    CHECK(f.shown->selected_count() == 5);
+    CHECK(f.shown->is_selected("Trip.ORF.xmp"));
+
+    f.press(key(XKB_KEY_z, kCtrl));
+    REQUIRE(run_until(f.loop, [&] {
+        return listing(f.photos) ==
+               Names{"IMG_1.jpg", "IMG_2.jpg", "P1.ORF", "P1.ORF.xmp", "notes.txt"};
+    }));
+}
+
+TEST_CASE("F2 with several: Escape and an unchanged name rename nothing; taken numbers skipped") {
+    Fixture f;
+    nordend::views::NameEditor& editor = f.browser.name_editor();
+    f.select({"IMG_1.jpg", "IMG_2.jpg"});
+    f.press(key(XKB_KEY_F2));
+    f.type("Trip");
+    f.press(key(XKB_KEY_Escape));
+    CHECK_FALSE(editor.active());
+    f.press(key(XKB_KEY_F2));
+    f.press(key(XKB_KEY_Return));
+    CHECK_FALSE(editor.active());
+    CHECK(listing(f.photos) ==
+          Names{"IMG_1.jpg", "IMG_2.jpg", "P1.ORF", "P1.ORF.xmp", "notes.txt"});
+
+    // "Trip 1.jpg" stays: its number is skipped.
+    std::ofstream{f.photos / "Trip 1.jpg"} << "x";
+    REQUIRE(run_until(f.loop, [&] { return f.shown->entries().size() == 6; }));
+    f.select({"IMG_1.jpg", "IMG_2.jpg"});
+    f.press(key(XKB_KEY_F2));
+    f.type("Trip");
+    f.press(key(XKB_KEY_Return));
+    REQUIRE(run_until(f.loop, [&] { return !editor.active(); }));
+    CHECK(listing(f.photos) ==
+          Names{"P1.ORF", "P1.ORF.xmp", "Trip 1.jpg", "Trip 2.jpg", "Trip 3.jpg", "notes.txt"});
 }
 
 TEST_CASE("rename panel: find and replace as typed, Enter renames, Ctrl+Z undoes") {
@@ -260,7 +341,7 @@ TEST_CASE("rename panel: numbering through a template, numbers checked") {
 
     // The numbers go back to the start when the card is opened again; the rules stay.
     f.press(key(XKB_KEY_Escape));
-    f.press(key(XKB_KEY_F2));
+    f.press(key(XKB_KEY_F2, kShift));
     CHECK(f.browser.rename_panel().rules().numbering == "bug-report_{n}");
     CHECK(f.browser.rename_panel().rules().padding == 2);
 }

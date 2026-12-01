@@ -440,8 +440,14 @@ public:
     // folder shown opens it with the caret at the end instead.
     void open_path_entry(PathEntry::Opening opening = PathEntry::Opening::selected);
 
-    // F2: edits the name of the entry under the cursor (nothing without one).
+    // F2: edits the name of the selected entry, or the cursor's when none is. With several
+    // selected, one name for all of them, each keeping its extension and those sharing one
+    // numbered, the field over the topmost.
     void start_rename();
+
+    // Shift+F2: the batch rename card (find and replace, numbering) for the selected entries, or
+    // the cursor's.
+    void start_batch_rename();
 
     // Ctrl+Shift+N: makes "New Folder" (or "New Folder 2"...) in the folder shown, puts the cursor
     // on it and edits its name.
@@ -989,6 +995,21 @@ private:
                 const std::string& to);
     // The same as the public one, in folder: the one the batch rename card was opened for.
     void rename_entries(const std::shared_ptr<Folder>& folder, std::vector<fs::NameChange> changes);
+    // F2's one name for the entries of folder called names, planned and done on a worker.
+    void rename_several(const std::shared_ptr<Folder>& folder,
+                        const std::vector<std::string>& names, std::string name);
+    // A batch of renames by the user in folder done (or refused): the view follows the new names.
+    void renamed_entries(const std::shared_ptr<Folder>& folder, const fs::BatchRenamed& result);
+    // Several entries are renamed here: not in an archive or the trash, which say why.
+    bool renames_several(const Folder& folder);
+
+    struct RenameTargets {
+        std::vector<fs::RenameItem> items;  // in the view's order
+        std::vector<std::string> entries;   // every name of the folder, hidden ones too
+    };
+
+    [[nodiscard]] static RenameTargets rename_targets(const Folder& folder,
+                                                      const std::vector<std::string>& names);
     // A batch of renames in directory done (or refused): recorded for Ctrl+Z as purpose, the
     // thumbnails following the names.
     void renamed(const std::filesystem::path& directory, const fs::BatchRenamed& result,

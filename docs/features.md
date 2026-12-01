@@ -241,19 +241,24 @@ README's [What's next](../README.md#whats-next).
   With the pointer, a drag or Shift+click selects and a double click selects the whole name. The
   same goes for every text field: a bookmark's label, Ctrl+K and the file chooser's name. F2
   edits the selected entry, wherever the cursor is.
-- **Batch renaming** (F2, "Rename…" in the menu and Ctrl+K with several selected), as in
-  Thunar and Dolphin: a card with the rules and every old name beside its new one, made again as
-  you type. Find and replace, as plain text or a regular expression (PCRE2, `$1` and `${name}`
-  in the replacement; Alt+R), with or without case (Alt+C), in the name, the extension or both
-  (Alt+N, Alt+E, Alt+B); then numbering through a template, `{n}` the number and `{name}` the
-  name so far (Before, After and Only fill it in), with a start, a step and the digits. The
+- **One name for several** (F2 or "Rename…" with several selected), as Windows Explorer does it:
+  the field opens on the topmost selected entry with its name, without the extension, all
+  selected. The name typed goes to all of them, each keeping its extension. Only entries sharing
+  an extension get numbers, in the view's order ("Trip 1.jpg", "Trip 2.jpg", "Trip.png"; `.JPG`
+  and `.jpg` count as one), and a number some other entry already has is skipped. darktable
+  sidecars follow, nothing is ever replaced, and one Ctrl+Z undoes it all.
+- **Batch renaming** (Shift+F2, "Batch Rename…" in the menu and Ctrl+K, for one entry or several),
+  as in Thunar and Dolphin: a card with the rules and every old name beside its new one, made
+  again as you type. Find and replace, as plain text or a regular expression (PCRE2, `$1` and
+  `${name}` in the replacement; Alt+R), with or without case (Alt+C), in the name, the extension
+  or both (Alt+N, Alt+E, Alt+B); then numbering through a template, `{n}` the number and `{name}`
+  the name so far (Before, After and Only fill it in), with a start, a step and the digits. The
   items are numbered in the view's order, so sorting by date first numbers them by date. A name
-  that cannot be, one another entry has, two items getting the same one, or a pattern that
-  takes too long on a name is said under its row, and Rename stays off until nothing is in the
-  way. Then it is all or nothing: darktable sidecars follow their photo, swaps and chains work,
-  nothing is ever replaced, a failure puts everything back, and one Ctrl+Z undoes the whole
-  batch. Tab goes from field to field, Enter renames, Escape closes; the rules stay for the
-  next time.
+  that cannot be, one another entry has, two items getting the same one, or a pattern that takes
+  too long on a name is said under its row, and Rename stays off until nothing is in the way. Then
+  it is all or nothing: darktable sidecars follow their photo, swaps and chains work, nothing is
+  ever replaced, a failure puts everything back, and one Ctrl+Z undoes the whole batch. Tab goes
+  from field to field, Enter renames, Escape closes; the rules stay for the next time.
 - **New folder** (Ctrl+Shift+N): "New Folder" (or "New Folder 2"...), ready to be named.
 - **Symbolic links** ("Create Link" in the menu and in Ctrl+K): a link to each selected item next
   to it, "Link to P1.ORF" ("Link to P1 2.ORF" when taken; a folder or a name starting with a dot

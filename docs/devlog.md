@@ -4,6 +4,42 @@ Work log, newest first. Each entry: what was done, decisions, measurements, open
 
 ---
 
+## 2026-12-01 — F2 on several entries: one name in place
+
+**Done**
+- F2 (and "Rename…") with several selected no longer opens the batch card: the field opens in
+  place on the topmost selected entry, holding its name without the extension, all selected.
+  The name confirmed goes through `plan_one_name()` and `rename_batch()` on a worker, so the
+  numbering, the sidecars and the single Ctrl+Z are those of the card. A name that cannot be
+  one is refused at once, a problem found by the plan keeps the field open with the reason, and
+  Escape or an unchanged name renames nothing. In an archive or the trash it says why, as the
+  card did.
+- The card is "Batch Rename…" in the context menu and Ctrl+K, and Shift+F2 opens it, for one
+  entry too.
+- Three new texts, translated in the eight catalogs; the shortcuts card's F2 line changed.
+- From the reviews: a kept file named like a sidecar (`Trip.xmp`) keeps its photo's name taken,
+  so an item before it does not become "Trip" and take it; a name ending in ".xmp" goes to no
+  item that has sidecars, which such a name would leave behind. After the rename every selected
+  entry stays selected, those that kept their names and the sidecars that followed too.
+  `rename_several()` refuses the trash and archives on its own, as `rename_entries()` does. A
+  selected sidecar whose photo is not selected keeps its name: renamed, it would leave the
+  photo without its darktable edits.
+
+**Open** (from the reviews, rare, nothing lost)
+- A selected sidecar of a link (or anything not a regular file) is planned to follow it, but
+  `rename_batch()` moves sidecars of regular files only: it keeps its name, and the selection
+  waits for the new one.
+- `backup.tar.gz` named "Trip" with others becomes "Trip.gz": the extension is what follows the
+  last dot, here as for one entry.
+- Enter on the first entry's name unchanged renames nothing with several selected, though the
+  others would get it.
+- In the trash or an archive the field refuses Enter without a message (it cannot open there
+  from F2, which says why).
+- A slow batch that ends after the field was opened again for something else (New Folder)
+  closes that field; the same holds for one rename.
+
+---
+
 ## 2026-12-01 — One name for several entries: the plan
 
 **Done**

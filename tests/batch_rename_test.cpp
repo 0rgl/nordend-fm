@@ -432,6 +432,24 @@ TEST_CASE("plan_one_name: whose sidecar is whose stays as it was") {
           Pairs{{"c.xmp", "Trip 2.xmp"}, {"Trip", "Trip"}});
 }
 
+TEST_CASE("plan_one_name: a kept sidecar-like file keeps its photo's name taken") {
+    using Pairs = std::vector<std::pair<std::string, std::string>>;
+    // Trip.xmp keeps its name: e, before it, cannot become its photo.
+    CHECK(renames(plan_one_name(files({"e", "Trip.xmp"}), "Trip", Names{"e", "Trip.xmp"})) ==
+          Pairs{{"e", "Trip 2"}, {"Trip.xmp", "Trip.xmp"}});
+    // A name like a sidecar's has none: e, with its own, does not take "notes.xmp".
+    CHECK(
+        renames(plan_one_name(files({"e", "a.xmp"}), "notes.xmp", Names{"e", "e.xmp", "a.xmp"})) ==
+        Pairs{{"e", "notes.xmp 2"}, {"a.xmp", "notes.xmp.xmp"}});
+}
+
+TEST_CASE("plan_one_name: a sidecar whose photo stays keeps its name") {
+    using Pairs = std::vector<std::pair<std::string, std::string>>;
+    CHECK(renames(plan_one_name(files({"P1.ORF.xmp", "a.jpg"}), "Trip",
+                                Names{"P1.ORF", "P1.ORF.xmp", "a.jpg"})) ==
+          Pairs{{"P1.ORF.xmp", "P1.ORF.xmp"}, {"a.jpg", "Trip.jpg"}});
+}
+
 TEST_CASE("plan_one_name: a name that cannot be one is a problem for every item") {
     const Names entries{"a.jpg", "b.png"};
     CHECK(problems(plan_one_name(files({"a.jpg", "b.png"}), "", entries)) ==

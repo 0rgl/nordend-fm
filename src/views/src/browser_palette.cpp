@@ -141,6 +141,7 @@ std::vector<PaletteItem> Browser::palette_items() {
     }
     if (editable && !names.empty()) {
         command(Command::rename, "rename", core::tr("Rename…"));
+        command(Command::batch_rename, "batch_rename", core::tr("Batch Rename…"));
     }
     if (folder) {
         if (const RunningTargets running = running_targets(*folder); !running.files.empty()) {

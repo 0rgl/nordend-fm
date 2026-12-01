@@ -7,12 +7,16 @@
 
 namespace nordend::views {
 
-NameEditor::NameEditor(std::function<void()> redraw, Rename rename,
+NameEditor::NameEditor(std::function<void()> redraw, Rename rename, RenameSeveral rename_several,
                        std::function<void(std::string problem)> problem)
-    : redraw_{std::move(redraw)}, rename_{std::move(rename)}, problem_{std::move(problem)} {}
+    : redraw_{std::move(redraw)},
+      rename_{std::move(rename)},
+      rename_several_{std::move(rename_several)},
+      problem_{std::move(problem)} {}
 
 void NameEditor::start(std::shared_ptr<Folder> folder, std::string name, bool directory) {
     folder_ = std::move(folder);
+    names_.clear();
     busy_ = false;
     slot_ = EditSlot{.folder = folder_.get(), .name = name, .rect = std::nullopt};
     // The name without its extension, as the part one usually changes; a folder's whole name.
@@ -21,8 +25,29 @@ void NameEditor::start(std::shared_ptr<Folder> folder, std::string name, bool di
         !directory && dot != std::string::npos && dot > 0) {
         end = dot;
     }
+    original_ = name;
     field_.set_text(std::move(name));
     field_.select(0, end);
+    redraw_();
+}
+
+void NameEditor::start(std::shared_ptr<Folder> folder, std::vector<std::string> names,
+                       bool directory) {
+    if (names.size() < 2) {
+        if (!names.empty()) {
+            start(std::move(folder), std::move(names.front()), directory);
+        }
+        return;
+    }
+    folder_ = std::move(folder);
+    busy_ = false;
+    const std::string& first = names.front();
+    slot_ = EditSlot{.folder = folder_.get(), .name = first, .rect = std::nullopt};
+    const std::size_t dot = first.rfind('.');
+    original_ = !directory && dot != std::string::npos && dot > 0 ? first.substr(0, dot) : first;
+    names_ = std::move(names);
+    field_.set_text(original_);
+    field_.select(0, field_.text().size());
     redraw_();
 }
 
@@ -101,7 +126,7 @@ void NameEditor::confirm() {
         return;
     }
     const std::string& name = field_.text();
-    if (name == slot_.name) {
+    if (name == original_) {
         close();
         return;
     }
@@ -110,7 +135,11 @@ void NameEditor::confirm() {
         return;
     }
     busy_ = true;
-    rename_(folder_, slot_.name, name);
+    if (names_.empty()) {
+        rename_(folder_, slot_.name, name);
+    } else {
+        rename_several_(folder_, names_, name);
+    }
 }
 
 void NameEditor::cancel() {
@@ -133,6 +162,7 @@ void NameEditor::finished(bool renamed) {
 
 void NameEditor::close() {
     folder_.reset();
+    names_.clear();
     slot_ = EditSlot{};
     busy_ = false;
     redraw_();

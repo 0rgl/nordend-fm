@@ -418,16 +418,25 @@ TEST_CASE("rename_batch: two changes wanting one name move nothing") {
     CHECK(listing(dir.path) == Names{"a", "b"});
 }
 
-TEST_CASE("rename_batch: a new name that is the entry itself goes through a hidden one") {
-    // Where case does not count (FAT, exFAT), "a.JPG" and "a.jpg" are one entry. A hard link is
-    // the same here: the hidden name is taken, and as the other name stays the batch goes back.
+TEST_CASE("rename_batch: a change of case alone, also where case does not count") {
+    // Where case does not count (FAT, exFAT, casefold), "b.jpg" finds "b.JPG" itself: the change
+    // goes through a hidden name.
     const TempDir dir;
-    make(dir.path, {"a.JPG", "x"});
-    stdfs::create_hard_link(dir.path / "a.JPG", dir.path / "a.jpg");
-    const BatchRenamed result = rename_batch(
+    make(dir.path, {"b.JPG", "x"});
+    BatchRenamed result = rename_batch(
         dir.path,
-        std::vector<NameChange>{{.from = "x", .to = "y"}, {.from = "a.JPG", .to = "a.jpg"}});
-    CHECK(result.problem == "a.jpg already exists");
-    CHECK(result.stranded.empty());
-    CHECK(listing(dir.path) == Names{"a.JPG", "a.jpg", "x"});
+        std::vector<NameChange>{{.from = "x", .to = "y"}, {.from = "b.JPG", .to = "b.jpg"}});
+    CHECK(result.problem.empty());
+    CHECK(listing(dir.path) == Names{"b.jpg", "y"});
+
+    // Where case counts, two hard links are two entries: the name is taken, nothing moves.
+    std::error_code linked;
+    stdfs::create_hard_link(dir.path / "b.jpg", dir.path / "b.JPG", linked);
+    if (!linked) {
+        result = rename_batch(dir.path, std::vector<NameChange>{{.from = "y", .to = "z"},
+                                                                {.from = "b.jpg", .to = "b.JPG"}});
+        CHECK(result.problem == "b.JPG already exists");
+        CHECK(result.stranded.empty());
+        CHECK(listing(dir.path) == Names{"b.JPG", "b.jpg", "y"});
+    }
 }

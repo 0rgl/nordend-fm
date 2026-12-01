@@ -7,12 +7,15 @@
 #include <fcntl.h>
 #include <format>
 #include <map>
+#include <memory>
 #include <optional>
 #include <random>
 #include <ranges>
 #include <set>
+#include <string_view>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <unordered_set>
 
 #define PCRE2_CODE_UNIT_WIDTH 8
 #include <pcre2.h>
@@ -75,15 +78,6 @@ std::error_code rename_within(int dir, const std::string& from, const std::strin
         return std::make_error_code(std::errc::file_exists);
     }
     return renameat(dir, from.c_str(), dir, to.c_str()) == 0 ? std::error_code{} : last_error();
-}
-
-// from and to are one entry: a change of case on a file system that ignores it (FAT, exFAT).
-bool same_entry(int dir, const std::string& from, const std::string& to) {
-    struct stat a{};
-    struct stat b{};
-    return fstatat(dir, from.c_str(), &a, AT_SYMLINK_NOFOLLOW) == 0 &&
-           fstatat(dir, to.c_str(), &b, AT_SYMLINK_NOFOLLOW) == 0 && a.st_dev == b.st_dev &&
-           a.st_ino == b.st_ino;
 }
 
 // One entry's way through a batch: its name, the new one, and a hidden one between when it is
@@ -162,6 +156,29 @@ std::vector<std::string> list(int dir, std::error_code& error) {
 }
 
 }  // namespace
+
+bool only_case_differs(std::string_view a, std::string_view b) {
+    if (a == b) {
+        return false;
+    }
+    int error = 0;
+    PCRE2_SIZE offset = 0;
+    const std::unique_ptr<pcre2_code, decltype(&pcre2_code_free)> code{
+        pcre2_compile(bytes(a), a.size(),
+                      PCRE2_LITERAL | PCRE2_CASELESS | PCRE2_UTF | PCRE2_MATCH_INVALID_UTF |
+                          PCRE2_ANCHORED | PCRE2_ENDANCHORED,
+                      &error, &offset, nullptr),
+        &pcre2_code_free};
+    if (!code) {  // not UTF-8: ASCII letters only
+        const auto lower = [](char c) {
+            return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
+        };
+        return std::ranges::equal(a, b, [&](char x, char y) { return lower(x) == lower(y); });
+    }
+    const std::unique_ptr<pcre2_match_data, decltype(&pcre2_match_data_free)> match{
+        pcre2_match_data_create_from_pattern(code.get(), nullptr), &pcre2_match_data_free};
+    return match && pcre2_match(code.get(), bytes(b), b.size(), 0, 0, match.get(), nullptr) >= 0;
+}
 
 struct NamePattern::Compiled {
     std::unique_ptr<pcre2_code, decltype(&pcre2_code_free)> code{nullptr, &pcre2_code_free};
@@ -513,7 +530,7 @@ BatchRenamed rename_batch(const std::filesystem::path& directory,
     const auto hide = [&](std::size_t i) {
         std::error_code error = std::make_error_code(std::errc::file_exists);
         for (int attempt = 0; attempt < 16 && error == std::errc::file_exists; ++attempt) {
-            moves[i].temporary = std::format(".nordend-rename-{:08x}", random());
+            moves[i].temporary = hidden_name(random);
             error = step(i, Move::At::temporary);
         }
         return error;
@@ -526,6 +543,14 @@ BatchRenamed rename_batch(const std::filesystem::path& directory,
         result.sidecars = 0;
         return result;
     };
+    // The names as the folder spells them, looked up only for a change of case.
+    std::optional<std::unordered_set<std::string_view>> listed;
+    const auto spelled = [&]() -> const std::unordered_set<std::string_view>& {
+        if (!listed) {
+            listed.emplace(names.begin(), names.end());
+        }
+        return *listed;
+    };
     std::size_t done = 0;
     std::size_t cycle = 0;  // where to look for a cycle to break
     while (done < moves.size()) {
@@ -535,7 +560,8 @@ BatchRenamed rename_batch(const std::filesystem::path& directory,
             std::error_code error = step(i, Move::At::to);
             // "a.JPG" to "a.jpg" where case does not count: the new name is the entry itself.
             if (error == std::errc::file_exists && moves[i].at == Move::At::from &&
-                same_entry(dir, moves[i].from, moves[i].to)) {
+                only_case_differs(moves[i].from, moves[i].to) && !spelled().contains(moves[i].to) &&
+                same_file(dir, moves[i].from.c_str(), moves[i].to.c_str())) {
                 error = hide(i);
                 if (!error) {
                     error = step(i, Move::At::to);

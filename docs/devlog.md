@@ -4,6 +4,46 @@ Work log, newest first. Each entry: what was done, decisions, measurements, open
 
 ---
 
+## 2026-12-01 — F2 changes only the case of a name on FAT and exFAT
+
+**Done**
+- F2 from `a.JPG` to `a.jpg` said "a.jpg already exists" on a FAT or exFAT stick, and in any
+  folder where case does not count (ext4 or tmpfs with `casefold`): there the new name finds
+  the entry itself, and `RENAME_NOREPLACE` refuses it. `rename_entry()` now goes through a
+  hidden name then, as `rename_batch()` from #141 does, for the photo and for its sidecars,
+  whose check for a taken name stopped at `a.JPG.xmp` before. Should the way back from the
+  hidden name fail too, the message says where the file is ("“.nordend-rename-…” could not be
+  named “a.JPG” again", a text the catalogs have from #141).
+- When it is a change of case: the two names differ only in case by Unicode's case folding
+  (`only_case_differs()`, PCRE2 matching one literally and caselessly against the other, so
+  "Ärger" to "ärger" counts), they find the same file (`same_file()`), and the folder's listing
+  does not have the new name as it is spelled. FAT also takes "a.jpg." for "a.jpg"; that stays
+  "already exists" instead of a rename that would change nothing. F2 reads the listing for a
+  regular file, as it did for the sidecars, and for anything else only on that last check. A
+  listing that stops at a read error used to throw on the worker; now F2 on a file leaves
+  everything as it was and says why, rather than rename a photo without its sidecars. A batch
+  uses the listing it reads at the start, looked up in a set made at the first change of case,
+  so 5000 changes of case on an SD card read the folder once. From the review: a file's link count says nothing here, so a photo with a hard
+  link elsewhere changes case too, and two hard links of a file where case counts stay two
+  names, the name said to be taken at once.
+- The listing showed both names afterwards: the watcher reads each changed name again with
+  `stat`, and the old name still found the file under its new one. `DirectoryModel` now notes
+  the names whose last event since the refresh moved them away (`moved_away_`); one of them
+  still found stays only if `readdir` lists it as it is spelled (`drop_unlisted()`). Only a
+  change of case or a swap (`mv --exchange`, which inotify reports as two renames) reads the
+  folder; an editor that saves by renaming the old file away makes the name again, and nothing
+  is read. A change of case by another program left the same ghost before.
+- A file renamed again from where a rename put it is one rename for the views (`add_rename()`,
+  joined as the events come, the renames kept by their new name, so an event does not look
+  through all the others): `a.JPG` to the hidden name to `a.jpg`. Something else arriving
+  on a name, or its deletion, ends the rename to it. So the cursor follows the file after F2,
+  Ctrl+Z and Ctrl+Shift+Z, and after another program's rename through a temporary name.
+- Checked on tmpfs mounted with `casefold` in a user namespace (`unshare -rm`, `TMPDIR` there):
+  the rename, model, batch rename and undo tests pass; without the fixes `renameat2()` gives
+  `EEXIST`, the listing keeps `P1.JPG` beside `P1.jpg`, and the cursor is lost.
+
+---
+
 ## 2026-12-01 — What is done during an undo stays undoable
 
 **Done**

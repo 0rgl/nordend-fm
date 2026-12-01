@@ -107,7 +107,8 @@ struct Saved {
     std::span<const std::string> names, std::string_view from, std::string_view to);
 
 struct Renamed {
-    std::error_code error;  // the entry itself could not be renamed: nothing changed
+    std::error_code error;  // the entry itself could not be renamed: nothing changed, unless
+                            // problem says where it was left
     // Ready to show when error is set or a sidecar could not follow: "X.ORF.xmp already exists".
     std::string problem;
     std::size_t sidecars{0};  // sidecars renamed with it
@@ -115,7 +116,8 @@ struct Renamed {
 
 // Renames directory/from to directory/to without replacing anything (renameat2 with
 // RENAME_NOREPLACE; on file systems without it, a check first). A regular file takes its darktable
-// sidecars along; if one of their new names is taken, nothing is renamed.
+// sidecars along; if one of their new names is taken, nothing is renamed. A change of case alone
+// works where case does not count (FAT, exFAT), through a hidden name.
 [[nodiscard]] Renamed rename_entry(const std::filesystem::path& directory, const std::string& from,
                                    const std::string& to);
 

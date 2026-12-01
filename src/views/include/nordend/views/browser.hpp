@@ -897,6 +897,8 @@ private:
                 std::optional<std::uint64_t> empty_clipboard = std::nullopt);
     // An operation done: what Ctrl+Z undoes now (or, for an undo, what Ctrl+Shift+Z redoes).
     void record(FileOperation operation, Purpose purpose, bool failed);
+    // Remembers an operation of the user's for Ctrl+Z, also while an undo is on its way.
+    void remember(FileOperation operation);
     // Starts the inverse of operation, for an undo or a redo.
     void start_inverse(const FileOperation& operation, Purpose purpose);
     // Moves paths to the trash as one operation of purpose.
@@ -1240,6 +1242,7 @@ private:
     std::optional<FileOperation> undo_;  // what Ctrl+Z undoes
     std::optional<FileOperation> redo_;  // what Ctrl+Shift+Z undoes again
     bool undoing_{false};                // an undo or redo on its way
+    bool superseded_{false};             // an operation done meanwhile is what Ctrl+Z undoes
     std::size_t undo_replaced_{0};       // the undo on its way left these replaced files
     std::filesystem::path home_trash_;
     std::vector<fs::Place> places_;

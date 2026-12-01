@@ -1086,9 +1086,7 @@ void Browser::submit_erase() {
     const bool emptying = erase_->request.kind == fs::TransferKind::empty_trash;
     submit(std::move(erase_->request), 0);
     erase_.reset();
-    undo_ =
-        FileOperation{.kind = FileOperation::Kind::erase, .items = {}, .modes = {}};  // no way back
-    redo_.reset();
+    remember({.kind = FileOperation::Kind::erase, .items = {}, .modes = {}});  // no way back
     if (!status_bar_.transfer()) {
         status_bar_.set_transfer(
             TransferStatus{.text = emptying ? core::tr("Getting ready to empty the trash…")
@@ -1986,7 +1984,7 @@ std::string cannot_undo(std::size_t replaced) {
 }  // namespace
 
 void Browser::record(FileOperation operation, Purpose purpose, bool failed) {
-    const std::size_t replaced = std::exchange(undo_replaced_, 0);
+    const std::size_t replaced = purpose == Purpose::user ? 0 : std::exchange(undo_replaced_, 0);
     if (purpose != Purpose::user) {
         undoing_ = false;
     }
@@ -1996,15 +1994,18 @@ void Browser::record(FileOperation operation, Purpose purpose, bool failed) {
     const std::string what = describe(operation);
     switch (purpose) {
         case Purpose::user:
-            undo_ = std::move(operation);
-            redo_.reset();
+            remember(std::move(operation));
             return;
         case Purpose::undo:
-            redo_ = std::move(operation);
-            undo_.reset();
+            if (!superseded_) {
+                redo_ = std::move(operation);
+                undo_.reset();
+            }
             break;
         case Purpose::redo:
-            undo_ = std::move(operation);
+            if (!superseded_) {
+                undo_ = std::move(operation);
+            }
             redo_.reset();
             break;
     }
@@ -2016,6 +2017,12 @@ void Browser::record(FileOperation operation, Purpose purpose, bool failed) {
         }
         show_message(message, false);
     }
+}
+
+void Browser::remember(FileOperation operation) {
+    undo_ = std::move(operation);
+    redo_.reset();
+    superseded_ = undoing_;
 }
 
 void Browser::undo() {
@@ -2156,6 +2163,7 @@ void Browser::trash_paths(const std::vector<std::filesystem::path>& paths, Purpo
 }
 
 void Browser::start_inverse(const FileOperation& operation, Purpose purpose) {
+    superseded_ = false;
     std::vector<std::filesystem::path> placed;
     placed.reserve(operation.items.size());
     for (const fs::PlacedItem& item : operation.items) {

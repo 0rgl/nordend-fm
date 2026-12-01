@@ -9,10 +9,10 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/0rgl/nordend-fm/releases/tag/v0.12.0"><img src="https://img.shields.io/badge/release-v0.12.0-2a6a9e" alt="release v0.12.0"></a>
+  <a href="https://github.com/0rgl/nordend-fm/releases/tag/v0.13.6"><img src="https://img.shields.io/badge/release-v0.13.6-2a6a9e" alt="release v0.13.6"></a>
   <img src="https://img.shields.io/badge/C%2B%2B-20-00599C?logo=cplusplus&logoColor=white" alt="C++20">
   <img src="https://img.shields.io/badge/Wayland-native-FFBC00?logo=wayland&logoColor=black" alt="Wayland native">
-  <img src="https://img.shields.io/badge/tests-799%20%C2%B7%20ASan%20%C2%B7%20TSan-4B32C3" alt="799 tests, ASan, TSan">
+  <img src="https://img.shields.io/badge/tests-867%20%C2%B7%20ASan%20%C2%B7%20TSan-4B32C3" alt="867 tests, ASan, TSan">
   <img src="https://img.shields.io/badge/fuzzed-7%20parsers-c0392b" alt="7 parsers fuzzed">
   <a href="https://github.com/0rgl/nordend-fm/actions/workflows/ci.yml"><img src="https://github.com/0rgl/nordend-fm/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
   <img src="https://img.shields.io/badge/license-MIT-3DA639" alt="MIT license">
@@ -25,12 +25,13 @@
 </p>
 
 > [!NOTE]
-> **Latest update · Nordend 0.12.0**
+> **Latest update · Nordend 0.13.6**
 >
-> **Type to jump, a view for each folder, and a sidebar arranged from its menu.** Typing the
-> start of a name in a folder moves the cursor to it. With `[view] per_folder = true`, each
-> folder remembers its own view and sort order. Places and disks in the sidebar can be moved
-> and hidden from their right-click menu, as bookmarks already could. [Install it](#install).
+> **One name for several entries.** Press F2 with several entries selected and the name field
+> opens in place. The name you type goes to all of them, each keeping its extension, and only
+> entries that share an extension get numbers ("Trip 1.jpg", "Trip 2.jpg", "Trip.png").
+> darktable sidecars come along, and one Ctrl+Z undoes it all. The batch rename card, with find
+> and replace and numbering, is on Shift+F2. [Install it](#install).
 
 ## Install
 
@@ -52,7 +53,7 @@ openSUSE Tumbleweed. Ubuntu 24.04 and Linux Mint 22 cannot build Nordend (their 
 Download it, read it, run it:
 
 ```sh
-curl -fLO https://raw.githubusercontent.com/0rgl/nordend-fm/v0.12.0/scripts/nordend-setup
+curl -fLO https://raw.githubusercontent.com/0rgl/nordend-fm/v0.13.6/scripts/nordend-setup
 less nordend-setup
 sh nordend-setup           # asks what to do; or: sh nordend-setup install
 ```
@@ -101,7 +102,7 @@ cp -r /tmp/nordend-fm/packaging/void/nordend srcpkgs/
 sudo xbps-install -R hostdir/binpkgs nordend
 ```
 
-The package is the latest release, **0.12.0**. What `main` gains after it comes with the next
+The package is the latest release, **0.13.6**. What `main` gains after it comes with the next
 release; to have it at once, build from source.
 
 </details>
@@ -173,7 +174,7 @@ command and it shows where things stand and asks what to do, or name the command
 A new release, for example:
 
 ```sh
-nordend-setup check     # ✓ Nordend 0.12.0 is out: nordend-setup update
+nordend-setup check     # ✓ Nordend 0.13.6 is out: nordend-setup update
 nordend-setup update    # builds and installs it; your settings stay
 ```
 

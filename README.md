@@ -195,7 +195,7 @@ Nix is left to it: nordend-setup stops rather than install a second copy.
 | A 10 000-file folder: first entries in **0.8 ms**, all in **19 ms** | A broken or hostile file costs **at most its preview** |
 | A raw photo in Quick Look in about **100 ms** | **Nothing is ever overwritten** without asking, nothing half-copied under a real name |
 | Copies **nearly twice as fast as `cp`**, on eight threads | **7 parsers and the rename rules fuzzed**; every change tested under ASan and TSan |
-| **4.9 MB**, **25 MB** of memory, **0 CPU** while nothing moves | Never goes online by itself; never runs a program you did not allow |
+| **5.0 MB**, **25 MB** of memory, **0 CPU** while nothing moves | Never goes online by itself; never runs a program you did not allow |
 
 Nordend talks to the compositor directly, with **no toolkit at all**: text, icons, scrolling and
 animations come from its own renderer. It follows your desktop's theme by itself, live, and can
@@ -297,9 +297,9 @@ Everything it does, area by area: [docs/features.md](docs/features.md).
 
 | | |
 |---|---|
-| Binary | **5.92 MB** (4.91 MB stripped), x86-64; the decoders and the text and archive readers in `nordend-preview`, 1.24 MB (1.11 stripped), a separate caged helper; the file chooser's service `nordend-portal`, 0.44 MB (0.35 stripped), started only when an application asks |
-| Libraries | 18 direct (the helper 8, the service 9); no GTK, no Qt, no GLib |
-| Code | about 75 600 lines of C++20, 33 800 of tests (852 test cases, under ASan and TSan too) |
+| Binary | **5.99 MB** (4.96 MB stripped), x86-64; the decoders and the text and archive readers in `nordend-preview`, 1.24 MB (1.11 stripped), a separate caged helper; the file chooser's service `nordend-portal`, 0.44 MB (0.35 stripped), started only when an application asks |
+| Libraries | 17 direct (the helper 8, the service 5); no GTK, no Qt, no GLib |
+| Code | about 76 100 lines of C++20, 34 200 of tests (867 test cases, under ASan and TSan too) |
 | Memory | **25 MB** of its own at start; pictures are decoded in the helpers, which give their memory back after a quiet second |
 | Idle | **0 CPU**: nothing is drawn while nothing moves |
 
@@ -445,9 +445,9 @@ The latest three; every release is in [CHANGELOG.md](CHANGELOG.md):
 
 | Version | What it brought |
 |---|---|
+| [0.13.6](https://github.com/0rgl/nordend-fm/releases/tag/v0.13.6), 2026-12-01 | F2 on several entries gives them one name in place, numbered only where extensions repeat; the batch rename card on Shift+F2 (#149, #150); the cursor left where a band ends (#148); the file chooser's service loads 7 libraries instead of 10 (#151) |
 | [0.13.5](https://github.com/0rgl/nordend-fm/releases/tag/v0.13.5), 2026-12-01 | Pictures and text dropped from other programs saved as files (#63); several entries renamed at once, with find and replace, regular expressions and numbering (#20); Ctrl+Z and F2 fixes (#144, #145) |
 | [0.13.0](https://github.com/0rgl/nordend-fm/releases/tag/v0.13.0), 2026-11-30 | Nordend in eight languages (#135, #136); shortcuts on non-Latin layouts, from l7v2uj's issue #130 (#134); the menu's Paste for files copied in another window (#131) |
-| [0.12.0](https://github.com/0rgl/nordend-fm/releases/tag/v0.12.0), 2026-11-29 | Type the start of a name to jump to it (#60); a view and an order for each folder, off by default (`[view] per_folder`, #64); places and disks moved and hidden from the sidebar's menu (#54) |
 
 ## What's next
 

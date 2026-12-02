@@ -2301,11 +2301,11 @@ Browser::~Browser() {
 
 void Browser::start_rename() {
     const std::shared_ptr<Folder> folder = current_folder();
-    if (!folder) {
+    if (!folder || !can_rename(*folder)) {
         return;
     }
     std::vector<std::string> names = targets(*folder);
-    if (names.empty() || (names.size() > 1 && !renames_several(*folder))) {
+    if (names.empty()) {
         return;
     }
     // The topmost selected entry, wherever the cursor is: the cursor goes to it, so the field is
@@ -2323,7 +2323,7 @@ void Browser::start_rename() {
     editor_.start(folder, std::move(names), directory);
 }
 
-bool Browser::renames_several(const Folder& folder) {
+bool Browser::can_rename(const Folder& folder) {
     if (folder.is_archive()) {
         show_message(core::tr(kArchiveReadOnly), false);
         return false;
@@ -2359,11 +2359,11 @@ Browser::RenameTargets Browser::rename_targets(const Folder& folder,
 
 void Browser::start_batch_rename() {
     const std::shared_ptr<Folder> folder = current_folder();
-    if (!folder) {
+    if (!folder || !can_rename(*folder)) {
         return;
     }
     const std::vector<std::string> names = targets(*folder);
-    if (names.empty() || !renames_several(*folder)) {
+    if (names.empty()) {
         return;
     }
     RenameTargets batch = rename_targets(*folder, names);
@@ -2848,6 +2848,10 @@ void Browser::open_menu_from_keyboard() {
 
 void Browser::rename(const std::shared_ptr<Folder>& folder, const std::string& from,
                      const std::string& to) {
+    if (!can_rename(*folder)) {
+        editor_.finished(editor_.session(), true);
+        return;
+    }
     ++operations_;
     pool_.submit(
         core::Priority::visible,
@@ -2899,7 +2903,7 @@ void Browser::rename_entries(std::vector<fs::NameChange> changes) {
 
 void Browser::rename_entries(const std::shared_ptr<Folder>& folder,
                              std::vector<fs::NameChange> changes) {
-    if (folder->is_trash() || folder->is_archive() || changes.empty()) {
+    if (changes.empty() || !can_rename(*folder)) {
         return;
     }
     ++operations_;
@@ -2919,8 +2923,8 @@ void Browser::rename_entries(const std::shared_ptr<Folder>& folder,
 void Browser::rename_several(const std::shared_ptr<Folder>& folder,
                              const std::vector<std::string>& names, std::string name,
                              std::string keep) {
-    if (folder->is_trash() || folder->is_archive()) {
-        editor_.finished(editor_.session(), false);
+    if (!can_rename(*folder)) {
+        editor_.finished(editor_.session(), true);
         return;
     }
 

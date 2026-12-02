@@ -1,7 +1,7 @@
 # Maintainer: 0rgl <30941756+0rgl at users dot noreply dot github dot com>
 
 pkgname=nordend
-pkgver=0.13.6
+pkgver=0.13.7
 pkgrel=1
 pkgdesc='Fast, native file manager for Wayland, made for photographers'
 arch=('x86_64')
@@ -45,7 +45,7 @@ optdepends=(
   'xdg-desktop-portal: the desktop colours, and Nordend as the file chooser'
 )
 source=("$pkgname-$pkgver.tar.gz::$url/archive/v$pkgver.tar.gz")
-b2sums=('0c322a17c3385a42cf88f1107292a11db2150e5e504a348d359572dd913e5a20d4f5bf6a29c851d6d9cb69c980ce3b0cd42d156d473b7ba9e3912a55365cd9ee')
+b2sums=('cfc71cf64a3110cb7d0df248c9137d676f229f0408c4d8f083d5f55afd09ffba17c349743e4b46052dadd7f7a346c64cc4a2cb06c401622cdc0185f9929ac448')
 
 build() {
   local cmake_options=(

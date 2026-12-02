@@ -2345,7 +2345,10 @@ Browser::RenameTargets Browser::rename_targets(const Folder& folder,
     for (const fs::Entry& listed : listing.entries()) {
         targets.entries.push_back(listed.name);
         if (selected.contains(listed.name)) {
-            targets.items.push_back({.name = listed.name, .folder = listed.is_directory()});
+            targets.items.push_back(
+                {.name = listed.name,
+                 .folder = listed.is_directory(),
+                 .regular = listed.kind == fs::EntryKind::file && !listed.is_link});
         }
     }
     for (const fs::Entry& left_out : listing.hidden()) {

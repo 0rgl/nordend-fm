@@ -4,6 +4,17 @@ Work log, newest first. Each entry: what was done, decisions, measurements, open
 
 ---
 
+## 2026-12-02 — Only regular files take darktable sidecars in renaming plans
+
+**Done**
+- `RenameItem::regular`: `plan_renames()` and `plan_one_name()` now look up darktable sidecars
+  only for regular files, matching `rename_batch()` (`S_ISREG`). `Browser::rename_targets()` sets
+  it from `EntryKind::file && !is_link`, so a symlink's `.xmp` is neither shown as a follower in
+  Batch Rename nor dropped from F2 when selected alongside the link. `fuzz_rename` exercises
+  non-regular items too.
+
+---
+
 ## 2026-12-01 — darktable sidecars found once per folder
 
 **Done**

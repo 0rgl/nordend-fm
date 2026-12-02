@@ -391,7 +391,7 @@ RenamePlan plan_renames(std::span<const RenameItem> items, const RenameRules& ru
             }
             draft.problem = std::move(replaced.problem);
         }
-        if (!item.folder) {
+        if (!item.folder && item.regular) {
             draft.sidecars = index.of(item.name);
         }
         drafts.push_back(std::move(draft));
@@ -456,7 +456,7 @@ RenamePlan plan_one_name(std::span<const RenameItem> items, std::string_view nam
     std::vector<std::vector<std::string>> sidecars(items.size());
     std::set<std::string, std::less<>> followers;
     for (std::size_t i = 0; i < items.size(); ++i) {
-        if (!items[i].folder) {
+        if (!items[i].folder && items[i].regular) {
             sidecars[i] = index.of(items[i].name);
             std::ranges::copy_if(
                 sidecars[i], std::inserter(followers, followers.end()),

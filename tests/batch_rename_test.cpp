@@ -660,3 +660,52 @@ TEST_CASE("rename_batch: a change of case alone, also where case does not count"
         CHECK(listing(dir.path) == Names{"b.JPG", "b.jpg", "y"});
     }
 }
+
+TEST_CASE("plan_renames and plan_one_name: only regular files take darktable sidecars") {
+    using Pairs = std::vector<std::pair<std::string, std::string>>;
+    const Names entries{"link.ORF", "link.ORF.xmp", "other.ORF"};
+    const std::vector<RenameItem> link_and_xmp{
+        {.name = "link.ORF", .folder = false, .regular = false},
+        {.name = "link.ORF.xmp", .folder = false, .regular = true}};
+
+    // Batch rename: a symlink's .xmp does not follow it, and stays its own item when selected.
+    RenameRules rules;
+    rules.find = "link";
+    rules.replace = "trip";
+    const RenamePlan batch = plan_renames(link_and_xmp, rules, entries);
+    CHECK(renames(batch) == Pairs{{"link.ORF", "trip.ORF"}, {"link.ORF.xmp", "trip.ORF.xmp"}});
+    CHECK(batch.items[0].sidecars.empty());
+    CHECK(batch.ready());
+
+    // When only the symlink is selected, its .xmp is not listed as a sidecar either.
+    const RenamePlan link_only = plan_renames(std::span{link_and_xmp}.first(1), rules, entries);
+    REQUIRE(link_only.items.size() == 1);
+    CHECK(link_only.items[0].to == "trip.ORF");
+    CHECK(link_only.items[0].sidecars.empty());
+
+    // One name: both rename on their own; keep on the .xmp is not treated as a follower.
+    const RenamePlan one = plan_one_name(link_and_xmp, "Trip", entries);
+    CHECK(renames(one) == Pairs{{"link.ORF", "Trip.ORF"}, {"link.ORF.xmp", "Trip.xmp"}});
+    CHECK(one.items[0].sidecars.empty());
+    CHECK(one.ready());
+
+    const RenamePlan kept = plan_one_name(
+        std::vector<RenameItem>{{.name = "link.ORF", .folder = false, .regular = false},
+                                {.name = "link.ORF.xmp", .folder = false, .regular = true},
+                                {.name = "other.xmp", .folder = false, .regular = true}},
+        "link.ORF", Names{"link.ORF", "link.ORF.xmp", "other.xmp"}, "link.ORF.xmp");
+    CHECK(renames(kept) == Pairs{{"link.ORF", "link.ORF.ORF"},
+                                 {"link.ORF.xmp", "link.ORF.xmp"},
+                                 {"other.xmp", "link.ORF 2.xmp"}});
+    CHECK(kept.ready());
+
+    // On disk, rename_batch() leaves the symlink's .xmp alone, matching the plan.
+    const TempDir dir;
+    make(dir.path, {"target.ORF", "link.ORF.xmp"});
+    stdfs::create_symlink(dir.path / "target.ORF", dir.path / "link.ORF");
+    const BatchRenamed applied =
+        rename_batch(dir.path, std::vector<NameChange>{{.from = "link.ORF", .to = "trip.ORF"}});
+    CHECK(applied.problem.empty());
+    CHECK(applied.sidecars == 0);
+    CHECK(listing(dir.path) == Names{"link.ORF.xmp", "target.ORF", "trip.ORF"});
+}

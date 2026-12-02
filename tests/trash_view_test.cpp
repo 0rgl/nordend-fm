@@ -440,6 +440,18 @@ TEST_CASE("trash folder: in the browser, Restore from the menu; nothing else is 
     CHECK(folder->entries().size() == 4);
     CHECK(browser.key(key(XKB_KEY_F2), Browser::Clock::now()));
     CHECK_FALSE(browser.name_editor().active());
+    browser.status_bar().clear_message();
+    browser.start_rename();
+    CHECK(browser.status_bar().message() == "The trash only gives back: right click, Restore");
+    CHECK_FALSE(browser.name_editor().active());
+    browser.status_bar().clear_message();
+    browser.name_editor().start(folder, std::vector<std::string>{"a.txt", "b.txt"}, false);
+    browser.name_editor().confirm(true);
+    CHECK(browser.status_bar().message() == "The trash only gives back: right click, Restore");
+    CHECK_FALSE(browser.name_editor().active());
+    browser.status_bar().clear_message();
+    browser.rename_entries({{.from = "a.txt", .to = "x.txt"}});
+    CHECK(browser.status_bar().message() == "The trash only gives back: right click, Restore");
     CHECK(browser.key(key(XKB_KEY_Return), Browser::Clock::now()));
     CHECK(browser.status_bar().message() == "Restore it first to open it");
     folder->set_cursor(std::nullopt);

@@ -1001,8 +1001,8 @@ private:
                         const std::vector<std::string>& names, std::string name, std::string keep);
     // A batch of renames by the user in folder done (or refused): the view follows the new names.
     void renamed_entries(const std::shared_ptr<Folder>& folder, const fs::BatchRenamed& result);
-    // Several entries are renamed here: not in an archive or the trash, which say why.
-    bool renames_several(const Folder& folder);
+    // Entries can be renamed here: not in an archive or the trash, which say why.
+    bool can_rename(const Folder& folder);
 
     struct RenameTargets {
         std::vector<fs::RenameItem> items;  // in the view's order

@@ -355,6 +355,19 @@ TEST_CASE("archive folders: Enter goes into an archive, where nothing is changed
     const auto time_before = fs::last_write_time(dir.path / "basic.zip");
     press(XKB_KEY_F2);
     CHECK(browser.status_bar().message() == "Nothing inside an archive can be changed");
+    browser.status_bar().clear_message();
+    browser.start_rename();
+    CHECK(browser.status_bar().message() == "Nothing inside an archive can be changed");
+    CHECK_FALSE(browser.name_editor().active());
+    browser.status_bar().clear_message();
+    browser.name_editor().start(browser.columns().focused_folder(),
+                                std::vector<std::string>{"a.txt", "sub"}, false);
+    browser.name_editor().confirm(true);
+    CHECK(browser.status_bar().message() == "Nothing inside an archive can be changed");
+    CHECK_FALSE(browser.name_editor().active());
+    browser.status_bar().clear_message();
+    browser.rename_entries({{.from = "a.txt", .to = "x.txt"}});
+    CHECK(browser.status_bar().message() == "Nothing inside an archive can be changed");
     press(XKB_KEY_Delete);
     CHECK(browser.status_bar().message() == "Nothing inside an archive can be changed");
     press(XKB_KEY_n, {.ctrl = true, .shift = true});

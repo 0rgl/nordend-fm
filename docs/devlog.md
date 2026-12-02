@@ -4,6 +4,16 @@ Work log, newest first. Each entry: what was done, decisions, measurements, open
 
 ---
 
+## 2026-12-02 — Message when renaming in the trash or an archive
+
+**Done**
+- `Browser::can_rename()` replaces `renames_several()` and is checked in every rename entry point:
+  `start_rename()` (for one entry too), `start_batch_rename()`, `rename()`, `rename_entries()`,
+  and `rename_several()`. Refusing a rename in the trash or an archive now always shows why
+  instead of returning quietly, and closes an open name field.
+
+---
+
 ## 2026-12-02 — Only regular files take darktable sidecars in renaming plans
 
 **Done**

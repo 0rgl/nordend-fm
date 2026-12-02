@@ -100,15 +100,15 @@ struct RenamePlan {
                                       std::span<const std::string> entries);
 
 // One name for several items, all entries of one folder (F2 with several selected): each keeps its
-// extension, a folder's whole name being its name. Items sharing an extension, ASCII case aside
+// extension, a folder's whole name being its name. Items sharing an extension, case aside
 // (folders with the files that have none), take numbers in the order given, "name 1", "name 2",
-// skipping a number while an entry that stays has that name, or its sidecar's, ASCII case aside,
-// or it would change which photo a darktable sidecar goes with. One alone with its extension
-// takes the name as it is, else "name 2", "name 3" (as keep both). Selected sidecars of a
-// selected photo follow it; problems as in plan_renames. keep (Enter on an item's name
-// unchanged): that item, named so already, keeps its name, and the others sharing its extension
-// take numbers from 2; when it cannot (a sidecar that follows its photo, another name), nothing
-// changes.
+// skipping a number while an entry that stays has that name, or its sidecar's, case aside
+// (Unicode case folding), or it would change which photo a darktable sidecar goes with. One alone
+// with its extension takes the name as it is, else "name 2", "name 3" (as keep both). Selected
+// sidecars of a selected photo follow it; problems as in plan_renames. keep (Enter on an item's
+// name unchanged): that item, named so already, keeps its name, and the others sharing its
+// extension take numbers from 2; when it cannot (a sidecar that follows its photo, another name),
+// nothing changes.
 [[nodiscard]] RenamePlan plan_one_name(std::span<const RenameItem> items, std::string_view name,
                                        std::span<const std::string> entries,
                                        std::string_view keep = {});

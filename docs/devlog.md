@@ -4,6 +4,18 @@ Work log, newest first. Each entry: what was done, decisions, measurements, open
 
 ---
 
+## 2026-12-02 — Unicode case folding in plan_one_name()
+
+**Done**
+- `folded()` in `batch_rename.cpp` now folds non-ASCII letters with PCRE2's Unicode simple case
+  folding (`\L$0` with `PCRE2_DOTALL | PCRE2_UTF | PCRE2_MATCH_INVALID_UTF`), keeping a pure-ASCII
+  fast path so 20 000 ASCII names keep the same speed. On exFAT or casefolded ext4, `plan_one_name()`
+  now skips numbers taken in another Unicode case ("Łódź 1.jpg" vs "łódź 1.jpg") and groups
+  non-ASCII extensions case-insensitively instead of rolling back the batch in `rename_batch()`.
+  Invalid UTF-8 bytes stay untouched while valid runs around them are folded.
+
+---
+
 ## 2026-12-02 — Message when renaming in the trash or an archive
 
 **Done**

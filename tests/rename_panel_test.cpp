@@ -490,3 +490,36 @@ TEST_CASE("rename panel: drawn, its buttons and fields take clicks") {
     CHECK(listing(f.photos) ==
           Names{"P1.ORF", "P1.ORF.xmp", "notes.txt", "trip_1.jpg", "trip_2.jpg"});
 }
+
+TEST_CASE("rename panel and F2: a symlink does not take a darktable sidecar along") {
+    Fixture f;
+    std::filesystem::create_symlink(f.photos / "P1.ORF", f.photos / "link.ORF");
+    std::ofstream{f.photos / "link.ORF.xmp"} << "xmp";
+    REQUIRE(run_until(f.loop, [&f] {
+        const auto& entries = f.shown->entries();
+        return std::ranges::any_of(entries, [](const auto& e) { return e.name == "link.ORF"; }) &&
+               std::ranges::any_of(entries, [](const auto& e) { return e.name == "link.ORF.xmp"; });
+    }));
+
+    // Batch rename: link.ORF.xmp is its own row, not a sidecar of link.ORF.
+    f.open({"link.ORF", "link.ORF.xmp"});
+    f.type("link");
+    f.press(key(XKB_KEY_Tab));
+    f.type("shot");
+    CHECK(f.renamed_to() == Names{"shot.ORF", "shot.ORF.xmp"});
+    CHECK(f.browser.rename_panel().plan().items.front().sidecars.empty());
+    f.press(key(XKB_KEY_Escape));
+
+    // F2 on the symlink alone leaves link.ORF.xmp where it is, matching rename_batch().
+    f.select({"link.ORF", "IMG_1.jpg"});
+    f.press(key(XKB_KEY_F2));
+    f.type("Trip");
+    f.press(key(XKB_KEY_Return));
+    REQUIRE(run_until(f.loop, [&f] { return !f.browser.name_editor().active(); }));
+    REQUIRE(run_until(f.loop, [&f] {
+        return std::ranges::any_of(f.shown->entries(),
+                                   [](const auto& e) { return e.name == "Trip.ORF"; });
+    }));
+    CHECK(listing(f.photos) == Names{"IMG_2.jpg", "P1.ORF", "P1.ORF.xmp", "Trip.ORF", "Trip.jpg",
+                                     "link.ORF.xmp", "notes.txt"});
+}

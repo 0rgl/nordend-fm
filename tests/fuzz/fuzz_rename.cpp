@@ -41,7 +41,9 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     std::vector<nordend::fs::RenameItem> items;
     for (std::size_t i = 0; i < entries.size(); ++i) {
         if (i % 3 != 2) {  // some entries stay out of the selection
-            items.push_back({.name = entries[i], .folder = i % 5 == 4});
+            const bool folder = i % 5 == 4;
+            items.push_back(
+                {.name = entries[i], .folder = folder, .regular = !folder && i % 7 != 6});
         }
     }
     // One name, also with the first item keeping its own: in a plan ready to go, no new name

@@ -71,6 +71,7 @@ struct RenameRules {
 struct RenameItem {
     std::string name;
     bool folder{false};  // its whole name is the name: no extension, no sidecars
+    bool regular{true};  // only a regular file takes darktable sidecars along
 };
 
 struct PlannedRename {

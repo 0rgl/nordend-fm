@@ -12,7 +12,7 @@
   <a href="https://github.com/0rgl/nordend-fm/releases/tag/v0.13.6"><img src="https://img.shields.io/badge/release-v0.13.6-2a6a9e" alt="release v0.13.6"></a>
   <img src="https://img.shields.io/badge/C%2B%2B-20-00599C?logo=cplusplus&logoColor=white" alt="C++20">
   <img src="https://img.shields.io/badge/Wayland-native-FFBC00?logo=wayland&logoColor=black" alt="Wayland native">
-  <img src="https://img.shields.io/badge/tests-867%20%C2%B7%20ASan%20%C2%B7%20TSan-4B32C3" alt="867 tests, ASan, TSan">
+  <img src="https://img.shields.io/badge/tests-879%20%C2%B7%20ASan%20%C2%B7%20TSan-4B32C3" alt="879 tests, ASan, TSan">
   <img src="https://img.shields.io/badge/fuzzed-7%20parsers-c0392b" alt="7 parsers fuzzed">
   <a href="https://github.com/0rgl/nordend-fm/actions/workflows/ci.yml"><img src="https://github.com/0rgl/nordend-fm/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
   <img src="https://img.shields.io/badge/license-MIT-3DA639" alt="MIT license">
@@ -192,11 +192,11 @@ Nix is left to it: nordend-setup stops rather than install a second copy.
 
 | Fast | Safe |
 |---|---|
-| **76 ms** to the first frame (warm start) | Files from outside are read in a **caged helper**: seccomp and landlock, no files, no network, no programs |
-| A 10 000-file folder: first entries in **0.8 ms**, all in **19 ms** | A broken or hostile file costs **at most its preview** |
-| A raw photo in Quick Look in about **100 ms** | **Nothing is ever overwritten** without asking, nothing half-copied under a real name |
-| Copies **nearly twice as fast as `cp`**, on eight threads | **7 parsers and the rename rules fuzzed**; every change tested under ASan and TSan |
-| **5.0 MB**, **25 MB** of memory, **0 CPU** while nothing moves | Never goes online by itself; never runs a program you did not allow |
+| **26 ms** to the first frame (warm start, headless Weston) | Files from outside are read in a **caged helper**: seccomp and landlock, no files, no network, no programs |
+| A 10 000-file folder: first entries in **0.17 ms**, all in **6.0 ms** | A broken or hostile file costs **at most its preview** |
+| Quick Look on a 3200x2400 photo in **52 ms** (raw ORF ~102 ms on earlier hardware) | **Nothing is ever overwritten** without asking, nothing half-copied under a real name |
+| Copies **twice as fast as `cp`**, on eight threads | **7 parsers and the rename rules fuzzed**; every change tested under ASan and TSan |
+| **5.9 MB**, **21 MB** of memory, **0 CPU** while nothing moves | Never goes online by itself; never runs a program you did not allow |
 
 Nordend talks to the compositor directly, with **no toolkit at all**: text, icons, scrolling and
 animations come from its own renderer. It follows your desktop's theme by itself, live, and can
@@ -298,25 +298,26 @@ Everything it does, area by area: [docs/features.md](docs/features.md).
 
 | | |
 |---|---|
-| Binary | **5.99 MB** (4.96 MB stripped), x86-64; the decoders and the text and archive readers in `nordend-preview`, 1.24 MB (1.11 stripped), a separate caged helper; the file chooser's service `nordend-portal`, 0.44 MB (0.35 stripped), started only when an application asks |
-| Libraries | 17 direct (the helper 8, the service 5); no GTK, no Qt, no GLib |
-| Code | about 76 100 lines of C++20, 34 200 of tests (867 test cases, under ASan and TSan too) |
-| Memory | **25 MB** of its own at start; pictures are decoded in the helpers, which give their memory back after a quiet second |
+| Binary | **6.88 MB** (5.87 MB stripped), x86-64 (Fedora 45, GCC 16); the decoders and the text and archive readers in `nordend-preview`, 1.30 MB (1.17 stripped), a separate caged helper; the file chooser's service `nordend-portal`, 0.34 MB (0.27 stripped), started only when an application asks |
+| Libraries | 17 direct (the helper 8, the service 4); no GTK, no Qt, no GLib |
+| Code | about 76 500 lines of C++20, 34 600 of tests (879 test cases, under ASan and TSan too) |
+| Memory | **21 MB** of its own at start (20.5 MB anonymous); pictures are decoded in the helpers, which give their memory back after a quiet second |
 | Idle | **0 CPU**: nothing is drawn while nothing moves |
 
-The design's four targets (Ryzen 7 5700G, RX 6650 XT, SATA SSD), measured again on 2026-11-13
-where the date says so:
+The design's four targets (Ryzen 7 9800X3D, RX 9070 XT, Samsung 9100 PRO NVMe, Fedora 45
+container, measured on 2026-12-02 unless noted):
 
 | Target | Measured |
 |--------|---------:|
-| Cold start to the first frame on screen: < 150 ms | **128 ms** (2026-11-01); warm **76 ms** (2026-11-13) |
-| A 10 000-file folder: first frame < 50 ms | first entries in **0.8 ms**, all in **19 ms** (2026-11-13) |
-| Quick Look of an ORF raw photo: < 100 ms | **110 ms** for a portrait shot, median **about 102** over 18 photos (2026-11-14, from 144 ms): **nearly met**; the thumbnail shows in 20 ms |
-| Scrolling with no dropped frame | worst frame **3.7 ms** of 13.3 (75 Hz) (2026-11-01) |
+| Cold start to the first frame on screen: < 150 ms | warm **25.9 ms** in headless Weston (first draw **19.6 ms**); **128 ms** cold / **76 ms** warm on earlier hardware (2026-11-01 / 11-13) |
+| A 10 000-file folder: first frame < 50 ms | first entries in **0.17 ms**, all in **6.0 ms** |
+| Quick Look of a photo: < 100 ms | **52 ms** at 1440p (**57 ms** at 4K) for a 3200x2400 JPEG (**43 ms** in the helper); raw ORF median **~102 ms** on earlier hardware (2026-11-14) |
+| Scrolling with no dropped frame | median **0.18-0.31 ms**, worst frame **2.2 ms** (Details 1440p) / **3.5 ms** (Columns 4K), under 6.06 ms at 165 Hz |
 
-Against other tools, on the same machine. Copying since 0.8.0: eight threads copy a folder's
-files while one walks the tree ahead of them; folders keep their dates,
-and a cancelled copy leaves nothing behind.
+Copying on eight threads (2026-12-02, ext4 on Samsung 9100 PRO, warm page cache): 10 000 small
+files (95 MB) in **0.062 s** vs `cp` **0.140 s** (2.26x faster); a 4.2 GiB mixed tree in
+**0.231 s** vs `cp` **0.462 s** (2.00x faster). Earlier comparison against other tools (Ryzen 7
+5700G, SATA SSD): folders keep their dates, and a cancelled copy leaves nothing behind.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/chart-copy-dark.svg">

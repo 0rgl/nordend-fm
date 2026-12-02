@@ -203,7 +203,7 @@ void block(std::vector<PlannedRename>& items, std::span<const std::string> entri
     }
 }
 
-std::string folded(std::string_view text) {
+std::string ascii_folded(std::string_view text) {
     std::string lower{text};
     for (char& c : lower) {
         if (c >= 'A' && c <= 'Z') {
@@ -211,6 +211,49 @@ std::string folded(std::string_view text) {
         }
     }
     return lower;
+}
+
+const pcre2_code* unicode_fold_pattern() {
+    using Code = std::unique_ptr<pcre2_code, decltype(&pcre2_code_free)>;
+    static const Code kCompiled = [] {
+        int error = 0;
+        PCRE2_SIZE offset = 0;
+        constexpr std::string_view pattern = ".++";
+        return Code{pcre2_compile(bytes(pattern), pattern.size(),
+                                  PCRE2_DOTALL | PCRE2_UTF | PCRE2_MATCH_INVALID_UTF, &error,
+                                  &offset, nullptr),
+                    &pcre2_code_free};
+    }();
+    return kCompiled.get();
+}
+
+// Unicode simple case folding (CaseFolding.txt through PCRE2), with a fast path for pure ASCII.
+// Invalid UTF-8 bytes stay untouched while valid UTF-8 runs around them are folded.
+std::string folded(std::string_view text) {
+    if (std::ranges::all_of(text,
+                            [](char c) { return (static_cast<unsigned char>(c) & 0x80U) == 0; })) {
+        return ascii_folded(text);
+    }
+    const pcre2_code* const code = unicode_fold_pattern();
+    if (code == nullptr) {
+        return ascii_folded(text);
+    }
+    constexpr std::string_view replacement = R"(\L$0)";
+    constexpr std::uint32_t options =
+        PCRE2_SUBSTITUTE_GLOBAL | PCRE2_SUBSTITUTE_EXTENDED | PCRE2_SUBSTITUTE_OVERFLOW_LENGTH;
+    std::vector<PCRE2_UCHAR> out(text.size() + 16);
+    PCRE2_SIZE length = 0;
+    int result = PCRE2_ERROR_NOMEMORY;
+    for (int attempt = 0; attempt < 2 && result == PCRE2_ERROR_NOMEMORY; ++attempt) {
+        out.resize(std::max<std::size_t>(out.size(), length));
+        length = out.size();
+        result = pcre2_substitute(code, bytes(text), text.size(), 0, options, nullptr, nullptr,
+                                  bytes(replacement), replacement.size(), out.data(), &length);
+    }
+    if (result < 0) {
+        return ascii_folded(text);
+    }
+    return std::string(out.begin(), out.begin() + static_cast<std::ptrdiff_t>(length));
 }
 
 }  // namespace

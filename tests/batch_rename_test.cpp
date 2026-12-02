@@ -459,6 +459,38 @@ TEST_CASE("plan_one_name: whose sidecar is whose stays as it was") {
           Pairs{{"c.xmp", "Trip 2.xmp"}, {"Trip", "Trip"}});
 }
 
+TEST_CASE("plan_one_name: non-ASCII case folds on case-insensitive file systems") {
+    using Pairs = std::vector<std::pair<std::string, std::string>>;
+    // An existing entry spelled in another Unicode case skips that number instead of failing later.
+    CHECK(renames(plan_one_name(files({"a.jpg", "b.jpg"}), "Łódź",
+                                Names{"a.jpg", "b.jpg", "łódź 1.jpg", "ŁÓDŹ 3.jpg"})) ==
+          Pairs{{"a.jpg", "Łódź 2.jpg"}, {"b.jpg", "Łódź 4.jpg"}});
+
+    // An item leaving in another Unicode case stays out of another item's way, while its own
+    // change of case still works.
+    CHECK(
+        renames(plan_one_name(files({"ÄRGER 2.jpg", "a.jpg", "b.jpg"}), "Ärger",
+                              Names{"ÄRGER 2.jpg", "a.jpg", "b.jpg"})) ==
+        Pairs{{"ÄRGER 2.jpg", "Ärger 1.jpg"}, {"a.jpg", "Ärger 3.jpg"}, {"b.jpg", "Ärger 4.jpg"}});
+    CHECK(
+        renames(plan_one_name(files({"ŚWIT.jpg", "c.png"}), "Świt", Names{"ŚWIT.jpg", "c.png"})) ==
+        Pairs{{"ŚWIT.jpg", "Świt.jpg"}, {"c.png", "Świt.png"}});
+
+    // Non-ASCII extensions sharing a folded form number together; invalid UTF-8 still folds ASCII
+    // and valid UTF-8 around it without failing.
+    CHECK(renames(plan_one_name(files({"a.żółw", "b.ŻÓŁW"}), "Trip", Names{"a.żółw", "b.ŻÓŁW"})) ==
+          Pairs{{"a.żółw", "Trip 1.żółw"}, {"b.ŻÓŁW", "Trip 2.ŻÓŁW"}});
+    const std::string bad_existing = std::string{"\xFF"} + "łódź 1.jpg";
+    const std::string bad_name = std::string{"\xFF"} + "Łódź";
+    CHECK(renames(plan_one_name(files({"a.jpg", "b.jpg"}), bad_name,
+                                Names{"a.jpg", "b.jpg", bad_existing})) ==
+          Pairs{{"a.jpg", bad_name + " 2.jpg"}, {"b.jpg", bad_name + " 3.jpg"}});
+    // Pure invalid UTF-8 bytes stay untouched without error.
+    CHECK(renames(plan_one_name(files({"a.jpg", "b.jpg"}), "\xFF\xFE",
+                                Names{"a.jpg", "b.jpg", "\xFF\xFE 1.jpg"})) ==
+          Pairs{{"a.jpg", "\xFF\xFE 2.jpg"}, {"b.jpg", "\xFF\xFE 3.jpg"}});
+}
+
 TEST_CASE("plan_one_name: a kept sidecar-like file keeps its photo's name taken") {
     using Pairs = std::vector<std::pair<std::string, std::string>>;
     // Trip.xmp keeps its name: e, before it, cannot become its photo.

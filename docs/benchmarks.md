@@ -8,14 +8,43 @@ again. Newest results first in each section; the [devlog](devlog.md) tells the s
 
 | | |
 |---|---|
-| CPU | AMD Ryzen 7 5700G (8 cores, 16 threads) |
-| RAM | 16 GB |
-| System disk | Samsung SSD 980 500 GB (NVMe), btrfs |
-| Data disk | SPCC Solid State Disk 1 TB (SATA), ext4 |
-| OS | Void Linux (glibc), kernel 6.18 |
-| Build | GCC 14.2, CMake Release (`-O3`) |
+| CPU | AMD Ryzen 7 9800X3D (8 cores, 16 threads) |
+| RAM | 32 GB DDR5-6000 |
+| GPU | AMD Radeon RX 9070 XT 16 GB |
+| Disk | Samsung SSD 9100 PRO 2 TB (NVMe), ext4 |
+| OS | Fedora 45, kernel 7.3.6 (rootless podman `fedora:45` container) |
+| Build | GCC 16.2.1, CMake Release (`-O3`) |
 
 ## DESIGN targets (ROADMAP 7.6)
+
+### 2026-12-02: measured on the current machine (Fedora 45 container)
+
+All measurements run inside rootless podman `fedora:45` containers (`nordend-test:f45` and
+`nordend-test-weston:f45`) with `/dev/dri` passed through and an ext4 podman volume on the
+Samsung 9100 PRO NVMe, isolated from the host's home, trash and thumbnail cache.
+
+| Target | Measured | Verdict |
+|--------|----------|---------|
+| Start to the first frame (warm) | **25.9 ms** median of 10 (24.6-40.4 ms; `first-draw` 19.6 ms), headless Weston `--use-gl` without D-Bus (`nordend-bench-start -n 10` after 3 warm-up runs) | met |
+| 10k-file folder | first entries **0.17 ms** (0.16-0.21), whole folder **5.95 ms** (5.75-6.14) (`nordend-bench-dir --runs 20`, median of runs 2-20) | met |
+| Quick Look (3200x2400 JPEG) | **52.1 ms** median of 5 at 2560x1440 (51.0-57.6 ms), **57.2 ms** at 3840x2160 scale 1.5; **43.1 ms** in the helper (decode 30.4, scale 11.6, memfd 0.8); no ORF sample on this machine | met |
+| Scrolling 10k entries (600 frames) | 2560x1440: Details median **0.29 ms** (max **2.24**), Columns **0.22 ms** (max **3.56**), Grid **0.30 ms** (max **3.63**); 3840x2160 (scale 1.5): Columns **0.18 ms** (max **3.49**), Details **0.31 ms** (max **4.99**), well under 6.06 ms at 165 Hz | met |
+
+Memory at start (after 2 s idle in headless Weston, `smaps_rollup`): Anonymous **20.5 MB**
+(20 504 kB), PSS 58.9 MB, RSS 87.6 MB.
+
+Copying on ext4 (warm page cache, median of runs):
+- **10 000 small files** (1-16 KiB, 10 folders, 95 MB, 5 runs): `nordend-transfer` **0.062 s**
+  (0.061-0.063) against `cp -a` **0.140 s** (0.139-0.141), **2.26x faster**.
+- **4.2 GiB mixed tree** (200x21 MiB + 1000x8 KiB + 20 symlinks, 3 runs): `nordend-transfer`
+  **0.231 s** (0.231-0.231) against `cp -a` **0.462 s** (0.460-0.462), **2.00x faster**.
+
+Thumbnails of 20 x 100 MP pictures (12 JPEG, 4 PNG, 4 TIFF, 812 MB total, `testbox/run-measure.sh`
+in a 6 GiB container): **5.60 s**, 20/20 made, 0 errors, peak sum RSS of 8 helpers 5606 MB,
+median helper reply 528.7 ms.
+
+Renaming plans (`nordend-bench-rename --runs 5 1000 5000 10000 20000`): 20 000 photos (45 000
+entries): `plan_one_name()` **60.6 ms**, `plan_renames()` **141.0 ms**, `SidecarIndex` **6.2 ms**.
 
 ### 2026-11-29: textures premultiplied on the workers (#77)
 
@@ -977,6 +1006,14 @@ shrinking each batch to its contents the paths took 32.7 MB (doubling growth). C
 *to be measured by the author* (`drop_caches` before a `--runs 1`).
 
 ## Binary
+
+### 2026-12-02: Fedora 45, GCC 16.2.1 (`-O3`, `-Wl,--as-needed`)
+
+- `nordend`: 7 215 968 bytes (6.88 MB); 6 155 848 bytes (5.87 MB) after `strip`; 17 direct libraries.
+- `nordend-preview`: 1 365 880 bytes (1.30 MB); 1 227 528 bytes (1.17 MB) after `strip`; 8 direct
+  libraries.
+- `nordend-portal`: 353 104 bytes (0.34 MB); 281 352 bytes (0.27 MB) after `strip`; 4 direct
+  libraries.
 
 ### 2026-11-01: start-up and Quick Look timings (7.6)
 

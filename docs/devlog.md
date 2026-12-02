@@ -4,6 +4,18 @@ Work log, newest first. Each entry: what was done, decisions, measurements, open
 
 ---
 
+## 2026-12-02 — Benchmarks on Ryzen 7 9800X3D and Fedora 45
+
+**Done**
+- Re-measured start-up, idle memory, 10k directory loading, scrolling at 1440p and 4K, copying
+  against `cp`, 100 MP thumbnails, Quick Look on a 3200×2400 JPEG, renaming plans, and binary
+  sizes inside rootless podman `fedora:45` containers (AMD Ryzen 7 9800X3D, RX 9070 XT, Samsung
+  9100 PRO NVMe, GCC 16.2.1).
+- Updated `docs/benchmarks.md` (replaced the Machine table with the current hardware and added the
+  2026-12-02 section and binary measurements) and `README.md`.
+
+---
+
 ## 2026-12-02 — Hide Compress and Create Link in read-only folders
 
 **Done**

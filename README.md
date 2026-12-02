@@ -492,4 +492,4 @@ palette) are listed in [THIRD_PARTY.md](THIRD_PARTY.md).
 
 ---
 
-<p align="center">Created by <a href="https://github.com/pankaspe">pankaspe</a></p>
+<p align="center">Originally created by <a href="https://github.com/pankaspe">pankaspe</a>.</p>

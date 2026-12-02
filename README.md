@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/0rgl/nordend-fm/releases/tag/v0.13.6"><img src="https://img.shields.io/badge/release-v0.13.6-2a6a9e" alt="release v0.13.6"></a>
+  <a href="https://github.com/0rgl/nordend-fm/releases/tag/v0.13.7"><img src="https://img.shields.io/badge/release-v0.13.7-2a6a9e" alt="release v0.13.7"></a>
   <img src="https://img.shields.io/badge/C%2B%2B-20-00599C?logo=cplusplus&logoColor=white" alt="C++20">
   <img src="https://img.shields.io/badge/Wayland-native-FFBC00?logo=wayland&logoColor=black" alt="Wayland native">
   <img src="https://img.shields.io/badge/tests-879%20%C2%B7%20ASan%20%C2%B7%20TSan-4B32C3" alt="879 tests, ASan, TSan">
@@ -25,13 +25,14 @@
 </p>
 
 > [!NOTE]
-> **Latest update · Nordend 0.13.6**
+> **Latest update · Nordend 0.13.7**
 >
-> **One name for several entries.** Press F2 with several entries selected and the name field
-> opens in place. The name you type goes to all of them, each keeping its extension, and only
-> entries that share an extension get numbers ("Trip 1.jpg", "Trip 2.jpg", "Trip.png").
-> darktable sidecars come along, and one Ctrl+Z undoes it all. The batch rename card, with find
-> and replace and numbering, is on Shift+F2. [Install it](#install).
+> **Smarter renaming and faster sidecar lookups.** Compound `.tar.*` extensions (`.tar.gz`,
+> `.tar.xz`, `.tar.zst`, `.tar.bz2` and friends) are now treated as one extension everywhere names
+> are edited or numbered. Pressing Enter on an unchanged name with several entries selected gives
+> it to the others, darktable sidecars are indexed once per folder (20 000 photos in 60 ms) and
+> taken only for regular files, `plan_one_name()` folds non-ASCII case on exFAT, and Compress and
+> Create Link are hidden in read-only folders. [Install it](#install).
 
 ## Install
 
@@ -53,7 +54,7 @@ openSUSE Tumbleweed. Ubuntu 24.04 and Linux Mint 22 cannot build Nordend (their 
 Download it, read it, run it:
 
 ```sh
-curl -fLO https://raw.githubusercontent.com/0rgl/nordend-fm/v0.13.6/scripts/nordend-setup
+curl -fLO https://raw.githubusercontent.com/0rgl/nordend-fm/v0.13.7/scripts/nordend-setup
 less nordend-setup
 sh nordend-setup           # asks what to do; or: sh nordend-setup install
 ```
@@ -102,7 +103,7 @@ cp -r /tmp/nordend-fm/packaging/void/nordend srcpkgs/
 sudo xbps-install -R hostdir/binpkgs nordend
 ```
 
-The package is the latest release, **0.13.6**. What `main` gains after it comes with the next
+The package is the latest release, **0.13.7**. What `main` gains after it comes with the next
 release; to have it at once, build from source.
 
 </details>
@@ -174,7 +175,7 @@ command and it shows where things stand and asks what to do, or name the command
 A new release, for example:
 
 ```sh
-nordend-setup check     # ✓ Nordend 0.13.6 is out: nordend-setup update
+nordend-setup check     # ✓ Nordend 0.13.7 is out: nordend-setup update
 nordend-setup update    # builds and installs it; your settings stay
 ```
 
@@ -447,9 +448,9 @@ The latest three; every release is in [CHANGELOG.md](CHANGELOG.md):
 
 | Version | What it brought |
 |---|---|
+| [0.13.7](https://github.com/0rgl/nordend-fm/releases/tag/v0.13.7), 2026-12-02 | Compound `.tar.*` extensions treated as one everywhere (#157); Enter on an unchanged name gives it to the others, and each rename field tracks its own outcome (#156); darktable sidecars indexed once per folder (#158) and taken only for regular files (#159); Unicode case folding in `plan_one_name()` (#161); trash/archive rename messages (#160); Compress and Create Link hidden in read-only folders (#162); refreshed benchmarks (#163) |
 | [0.13.6](https://github.com/0rgl/nordend-fm/releases/tag/v0.13.6), 2026-12-01 | F2 on several entries gives them one name in place, numbered only where extensions repeat; the batch rename card on Shift+F2 (#149, #150); the cursor left where a band ends (#148); the file chooser's service loads 7 libraries instead of 10 (#151) |
 | [0.13.5](https://github.com/0rgl/nordend-fm/releases/tag/v0.13.5), 2026-12-01 | Pictures and text dropped from other programs saved as files (#63); several entries renamed at once, with find and replace, regular expressions and numbering (#20); Ctrl+Z and F2 fixes (#144, #145) |
-| [0.13.0](https://github.com/0rgl/nordend-fm/releases/tag/v0.13.0), 2026-11-30 | Nordend in eight languages (#135, #136); shortcuts on non-Latin layouts, from l7v2uj's issue #130 (#134); the menu's Paste for files copied in another window (#131) |
 
 ## What's next
 

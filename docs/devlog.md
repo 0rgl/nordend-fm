@@ -4,6 +4,21 @@ Work log, newest first. Each entry: what was done, decisions, measurements, open
 
 ---
 
+## 2026-12-02 — Nordend 0.13.7
+
+**Done**
+- Release commit: CMake `0.13.7`, `setup_version=0.13.7`, RPM spec `Version` and `%changelog`,
+  `README.md` (release badge, Latest update, `nordend-setup` tag, Void note, check example,
+  Versions table), `CHANGELOG.md`, `docs/features.md` Next.
+- Pre-release fuzz on `nordend-fuzz-rename` (15 minutes on `main` `eb8f39d`): 2 101 692 executions
+  (cov 2909, corpus 1811 inputs, 2332 exec/s), 0 crashes, leaks, OOMs or timeouts.
+
+**Measured** (Fedora 45, GCC 16.2.1): `nordend` 6.88 MB (5.87 stripped, 17 direct libraries),
+`nordend-preview` 1.30 / 1.17 MB (8), `nordend-portal` 0.34 / 0.27 MB (4); about 76 500 lines of
+C++20 and 34 600 of tests, 879 test cases.
+
+---
+
 ## 2026-12-02 — Benchmarks on Ryzen 7 9800X3D and Fedora 45
 
 **Done**

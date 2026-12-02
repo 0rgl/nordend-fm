@@ -12,7 +12,7 @@
 %bcond check 1
 
 Name:           nordend
-Version:        0.13.6
+Version:        0.13.7
 Release:        1%{?dist}
 Summary:        Native Wayland file manager
 
@@ -130,6 +130,14 @@ test -x %{_vpath_builddir}/tests/nordend-tests
 %{zsh_completions_dir}/_nordend
 
 %changelog
+* Wed Dec 02 2026 0rgl <30941756+0rgl@users.noreply.github.com> - 0.13.7-1
+- Compound .tar.* extensions treated as one everywhere names are edited or
+  numbered; Enter on an unchanged name with several selected gives it to
+  the others; each rename field tracks its own outcome; darktable sidecars
+  indexed once per folder (20 000 photos in 60 ms) and taken only for
+  regular files; Unicode case folding in plan_one_name(); Compress and
+  Create Link hidden in read-only folders
+
 * Tue Dec 01 2026 0rgl <30941756+0rgl@users.noreply.github.com> - 0.13.6-1
 - F2 with several entries selected gives them one name in place, numbered
   only where extensions repeat; the batch rename card is Batch Rename and

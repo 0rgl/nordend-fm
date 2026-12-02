@@ -3,11 +3,13 @@
 #include <algorithm>
 #include <cerrno>
 #include <dirent.h>
+#include <fcntl.h>
 #include <format>
 #include <initializer_list>
 #include <memory>
 #include <optional>
 #include <string_view>
+#include <unistd.h>
 #include <unordered_set>
 #include <utility>
 
@@ -92,6 +94,7 @@ void DirectoryModel::open(std::filesystem::path path) {
 
     if (fs::is_trash(path_)) {
         trash_ = true;
+        writable_ = false;
         loading_ = true;
         load_trash();
         return;
@@ -156,8 +159,9 @@ void DirectoryModel::start_load() {
                 fail(result.error);
                 return;
             }
+            writable_ = result.writable;
             notify(loaded_change());
-            if (!dirty_.empty()) {
+            if (!dirty_.empty() || check_writable_) {
                 schedule_refresh();  // changes that happened while loading
             }
         },
@@ -173,6 +177,8 @@ void DirectoryModel::stop() {
     watcher_.unwatch(watch_);
     watch_ = 0;
     loading_ = false;
+    writable_ = true;
+    check_writable_ = false;
     dirty_.clear();
     moved_from_.clear();
     renames_.clear();
@@ -211,6 +217,7 @@ void DirectoryModel::load_archive() {
     };
 
     loading_ = true;
+    writable_ = false;
     refresh_running_ = true;
     refresh_job_ = pool_.submit(
         core::Priority::visible,
@@ -421,6 +428,7 @@ void DirectoryModel::on_events(const std::vector<DirectoryEvent>& events) {
                 loop_.remove(settle_timer_);
                 settle_timer_ = 0;
                 dirty_.clear();
+                check_writable_ = false;
                 moved_from_.clear();
                 renames_.clear();
                 moved_away_.clear();
@@ -449,7 +457,11 @@ void DirectoryModel::on_events(const std::vector<DirectoryEvent>& events) {
                 break;
             }
             case Kind::changed:
-                dirty_.insert(event.name);
+                if (event.name.empty()) {
+                    check_writable_ = true;  // the directory's own attributes changed (chmod)
+                } else {
+                    dirty_.insert(event.name);
+                }
                 break;
         }
     }
@@ -484,9 +496,10 @@ void DirectoryModel::schedule_refresh() {
 }
 
 void DirectoryModel::refresh() {
-    if (dirty_.empty()) {
+    if (dirty_.empty() && !check_writable_) {
         return;
     }
+    const bool check_writable = std::exchange(check_writable_, false);
     std::vector<std::string> names(dirty_.begin(), dirty_.end());
     std::vector<std::pair<std::string, std::string>> renames;
     renames.reserve(renames_.size());
@@ -499,18 +512,35 @@ void DirectoryModel::refresh() {
     moved_away_.clear();
     moved_from_.clear();  // a move away whose pair never came: just a removal
     refresh_running_ = true;
+
+    struct Refreshed {
+        std::vector<std::optional<Entry>> entries;
+        std::optional<bool> writable;
+    };
+
     refresh_job_ = pool_.submit(
         core::Priority::visible,
-        [path = path_, names, moved_away = std::move(moved_away),
-         options = options_](const core::CancelToken& /*token*/) {
-            std::vector<std::optional<Entry>> entries = read_entries(path, names, options);
-            drop_unlisted(path, names, moved_away, entries);
-            return entries;
+        [path = path_, names, moved_away = std::move(moved_away), options = options_,
+         check_writable](const core::CancelToken& /*token*/) {
+            Refreshed refreshed;
+            if (!names.empty()) {
+                refreshed.entries = read_entries(path, names, options);
+                drop_unlisted(path, names, moved_away, refreshed.entries);
+            }
+            if (check_writable) {
+                refreshed.writable = faccessat(AT_FDCWD, path.c_str(), W_OK, AT_EACCESS) == 0;
+            }
+            return refreshed;
         },
-        [this, names, renames = std::move(renames)](std::vector<std::optional<Entry>> entries) {
+        [this, names, renames = std::move(renames)](Refreshed refreshed) {
             refresh_running_ = false;
-            apply(names, std::move(entries), renames);
-            if (!dirty_.empty()) {
+            if (refreshed.writable) {
+                writable_ = *refreshed.writable;
+            }
+            if (!names.empty()) {
+                apply(names, std::move(refreshed.entries), renames);
+            }
+            if (!dirty_.empty() || check_writable_) {
                 schedule_refresh();
             }
         });

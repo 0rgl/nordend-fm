@@ -9,6 +9,7 @@
 #include <sstream>
 #include <string>
 #include <sys/stat.h>
+#include <unistd.h>
 #include <vector>
 #include <xkbcommon/xkbcommon-keysyms.h>
 
@@ -755,4 +756,63 @@ TEST_CASE("ask to run: the card names the program, and only Allow and Run lets i
     f.browser.ask_to_run(f.photos / "Tool.AppImage", [&allowed] { ++allowed; });
     CHECK(f.press(key(XKB_KEY_Return)));
     CHECK(allowed == 1);
+}
+
+TEST_CASE("context menu and palette: Compress and Create Link are hidden in a read-only folder") {
+    if (::geteuid() == 0) {
+        return;  // root can write to 0555 directories
+    }
+    Fixture f;
+    const fs::path locked = f.dir.path / "locked";
+    fs::create_directories(locked);
+    std::ofstream{locked / "a.txt"} << "a";
+    REQUIRE(::chmod(locked.c_str(), 0555) == 0);
+
+    struct Restore {
+        fs::path path;
+
+        explicit Restore(fs::path p) : path{std::move(p)} {}
+
+        Restore(const Restore&) = delete;
+        Restore& operator=(const Restore&) = delete;
+        Restore(Restore&&) = delete;
+        Restore& operator=(Restore&&) = delete;
+
+        ~Restore() { static_cast<void>(::chmod(path.c_str(), 0755)); }
+    } const restore{locked};
+
+    f.browser.open(locked);
+    REQUIRE(run_until(f.loop, [&f] { return f.folder() && !f.folder()->model().loading(); }));
+    CHECK_FALSE(f.folder()->is_writable());
+
+    f.select({"a.txt"});
+    CHECK(f.press(key(XKB_KEY_Menu)));
+    REQUIRE(f.menu().is_open());
+    const Names ro_items = ids(f.menu().items());
+    CHECK(std::ranges::find(ro_items, "compress_zip") == ro_items.end());
+    CHECK(std::ranges::find(ro_items, "compress_tar") == ro_items.end());
+    CHECK(std::ranges::find(ro_items, "create_link") == ro_items.end());
+    f.menu().close();
+
+    // Command palette hides Create Link too.
+    CHECK(f.press(key(XKB_KEY_k, {.ctrl = true})));
+    REQUIRE(f.browser.command_palette().is_open());
+    const auto has_link = [&f] {
+        return std::ranges::any_of(f.browser.command_palette().items(), [](const auto& entry) {
+            return entry.id == "command:create_link";
+        });
+    };
+    CHECK_FALSE(has_link());
+    CHECK(f.press(key(XKB_KEY_Escape)));
+
+    // Making the folder writable updates is_writable() through inotify and brings them back.
+    REQUIRE(::chmod(locked.c_str(), 0755) == 0);
+    REQUIRE(run_until(f.loop, [&f] { return f.folder()->is_writable(); }));
+    CHECK(f.press(key(XKB_KEY_Menu)));
+    REQUIRE(f.menu().is_open());
+    const Names rw_items = ids(f.menu().items());
+    CHECK(std::ranges::find(rw_items, "compress_zip") != rw_items.end());
+    CHECK(std::ranges::find(rw_items, "compress_tar") != rw_items.end());
+    CHECK(std::ranges::find(rw_items, "create_link") != rw_items.end());
+    f.menu().close();
 }

@@ -109,6 +109,7 @@ ReadResult read_directory(const std::filesystem::path& path, const core::CancelT
         return result;
     }
     const int dir_fd = dirfd(dir.get());
+    result.writable = faccessat(dir_fd, ".", W_OK, AT_EACCESS) == 0;
     std::size_t chunk_size = std::max<std::size_t>(options.first_chunk, 1);
     std::vector<Entry> chunk;
     chunk.reserve(chunk_size);

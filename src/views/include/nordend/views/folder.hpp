@@ -89,6 +89,9 @@ public:
     // A folder inside an archive (0.9.0): read-only.
     [[nodiscard]] bool is_archive() const noexcept { return model_.is_archive(); }
 
+    // The user can create or rename entries in this folder (checked on a worker).
+    [[nodiscard]] bool is_writable() const noexcept { return model_.is_writable(); }
+
     [[nodiscard]] const std::vector<fs::Entry>& entries() const noexcept {
         return model_.listing().entries();
     }

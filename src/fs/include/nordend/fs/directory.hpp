@@ -30,6 +30,7 @@ struct ReadOptions {
 struct ReadResult {
     std::error_code error;  // opening or reading the directory failed (EACCES, ENOENT, ...)
     std::size_t count{0};   // entries delivered
+    bool writable{true};    // the user can create or rename entries in the directory
 };
 
 // Reads a directory on the calling thread (blocking: workers only), "." and ".." excluded, in

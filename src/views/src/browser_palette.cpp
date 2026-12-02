@@ -133,7 +133,7 @@ std::vector<PaletteItem> Browser::palette_items() {
         command(Command::copy, "copy", core::tr("Copy"));
         command(Command::cut, "cut", core::tr("Cut"));
     }
-    if (!names.empty() && editable) {
+    if (!names.empty() && editable && folder->is_writable()) {
         add("command:create_link", core::tr("Create Link"), "", [this] { create_links(); });
     }
     if (editable && can_paste()) {

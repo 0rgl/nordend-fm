@@ -4,6 +4,19 @@ Work log, newest first. Each entry: what was done, decisions, measurements, open
 
 ---
 
+## 2026-12-02 — Hide Compress and Create Link in read-only folders
+
+**Done**
+- `read_directory()` checks `faccessat(dir_fd, ".", W_OK, AT_EACCESS)` on the worker alongside the
+  listing and reports `ReadResult::writable`. `DirectoryModel::is_writable()` and
+  `Folder::is_writable()` expose it (false in the trash and in archives), and `IN_ATTRIB` events
+  on the directory itself re-check it on a worker so a `chmod` updates live without touching the
+  loop thread.
+- `Browser::entry_menu()` hides "Compress to .zip", "Compress to .tar.gz", and "Create Link" when
+  `!folder->is_writable()`, and the command palette (`Ctrl+K`) hides "Create Link" there too.
+
+---
+
 ## 2026-12-02 — Unicode case folding in plan_one_name()
 
 **Done**

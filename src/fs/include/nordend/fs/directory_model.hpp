@@ -107,6 +107,10 @@ public:
     // A folder inside an archive: the archive's tree, and the folder's place in it.
     [[nodiscard]] bool is_archive() const noexcept { return archive_tree_ != nullptr; }
 
+    // The user can create or rename entries in the directory (checked on a worker, never on the
+    // loop thread; false in the trash and in archives).
+    [[nodiscard]] bool is_writable() const noexcept { return writable_; }
+
     [[nodiscard]] const ArchiveLocation& archive_location() const noexcept { return archive_at_; }
 
     // The archive's entry for the entry called name in this folder; nullptr for a folder the
@@ -149,6 +153,8 @@ private:
     std::unordered_set<std::string> names_;  // what is in the listing
     std::error_code error_;
     bool loading_{false};
+    bool writable_{true};
+    bool check_writable_{false};
     std::uint64_t revision_{0};
 
     DirectoryWatcher::WatchId watch_{0};

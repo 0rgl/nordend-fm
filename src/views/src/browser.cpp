@@ -2588,7 +2588,7 @@ std::vector<MenuItem> Browser::entry_menu(const std::shared_ptr<Folder>& folder)
             stop ? core::tr("Stop Running as Program") : core::tr("Allow Running as Program"), "",
             [this, stop] { set_running(!stop); });
     }
-    if (!folder->is_archive()) {  // nothing is written into an archive
+    if (folder->is_writable()) {  // nothing is written into an archive or a read-only folder
         add("compress_zip", core::tr("Compress to .zip"), "", [this] { compress(false); }, true);
         add("compress_tar", core::tr("Compress to .tar.gz"), "", [this] { compress(true); });
     }
@@ -2597,7 +2597,7 @@ std::vector<MenuItem> Browser::entry_menu(const std::shared_ptr<Folder>& folder)
     add(
         "paste", core::tr("Paste"), keys_for(Command::paste), [this] { paste(); }, false,
         can_paste());
-    if (!folder->is_archive()) {
+    if (folder->is_writable()) {
         add("create_link", core::tr("Create Link"), "", [this] { create_links(); });
     }
     add("rename", core::tr("Rename…"), keys_for(Command::rename), [this] { start_rename(); }, true);

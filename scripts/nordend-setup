@@ -374,6 +374,13 @@ check_build_tools() {
         missing=1
     fi
 
+    if command -v msgfmt >/dev/null 2>&1; then
+        ok "gettext (msgfmt) $(msgfmt --version | awk 'NR == 1 { print $NF }')"
+    else
+        bad "gettext: not installed (msgfmt builds the translations)"
+        missing=1
+    fi
+
     if ! command -v pkg-config >/dev/null 2>&1; then
         bad "pkg-config: not installed (it finds the libraries)"
         missing=1

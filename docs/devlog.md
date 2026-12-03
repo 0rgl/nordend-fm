@@ -4,6 +4,36 @@ Work log, newest first. Each entry: what was done, decisions, measurements, open
 
 ---
 
+## 2026-12-03 — Nordend 0.14.0
+
+**Done**
+- SaveFile format filter extensions (#166): `MimeDatabase::extensions()` / `has_known_extension()`
+  and `glob_extension()` / `primary_extension()` / `matched_extension_length()` /
+  `known_extension_length()` keep the stem when switching filters, switch filters on typed
+  extensions and append the primary extension to bare filenames.
+- Sidebar & filesystem polish (#167): thin used-space bars under mounted local disks (red at
+  ≥90%, measured asynchronously on `WorkerPool`), bind-mount filtering with btrfs `subvol=`
+  preservation, `/etc/fstab` + `mountinfo` `x-gvfs-show`/`x-gvfs-hide`/`x-gvfs-name` hints,
+  mount-root `lost+found` hidden until `Ctrl+H`, and expanded network/removable FUSE type tables.
+- Parallel folder measurement (#168): `StorageKind` (SSD vs spinning block device) and
+  multi-threaded `ParallelTreeWalk` (`getdents64` + `fstatat`) wired into `fs::Measurer`.
+  `/usr/share` (202 112 files, 12 908 folders, 3.56 GB, Ryzen 7 9800X3D + Samsung 9100 PRO, warm
+  cache): 298.5 → 48.7 ms (6.1× faster).
+- Built-in Disk Usage analyzer (#169): parallel allocated-block scanner (`walk_disk_usage`),
+  squarified Treemap + adaptive-ring Sunburst layouts, instanced GLES 3.00 SDF sunburst pipeline in
+  `ui::Renderer`, interactive `DiskUsagePanel` overlay with drill-down, keyboard navigation, Open
+  Folder and Move to Trash + automatic rescan; refreshed `po/` with Polish translations.
+- Algorithms and SDF shader adapted from `noctalia-dev/luciole` (commit `c48c32db0ca4`, MIT),
+  attributed in `THIRD_PARTY.md`. Zero new dependencies (17 direct libraries).
+- Release commit: CMake `0.14.0`, `setup_version=0.14.0`, RPM spec `Version` and `%changelog`,
+  `README.md`, `CHANGELOG.md`, `docs/features.md`.
+
+**Measured** (Fedora 45, GCC 16.2.1): `nordend` 7.50 MB (6.39 stripped, 17 direct libraries),
+`nordend-preview` 1.37 MB (8), `nordend-portal` 0.35 MB (4); about 80 600 lines of C++20 and
+35 000 of tests, 889 test cases.
+
+---
+
 ## 2026-12-02 — Nordend 0.13.7
 
 **Done**

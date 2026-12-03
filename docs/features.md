@@ -80,10 +80,11 @@ README's [What's next](../README.md#whats-next).
 - **History:** Alt+Left and Alt+Right, or the mouse's back and forward buttons, go through the
   folders opened (the last 100), each with the cursor where it was left. Opening a folder after
   going back drops the ones ahead; a folder deleted meanwhile is skipped, with a message.
-- **Hidden files out of the way:** dotfiles are hidden at start; Ctrl+H shows them (dimmed) in
-  every view and hides them again. Hidden, they are never selected, so Ctrl+A and Delete touch
-  only what you see, and the status bar says how many there are ("12 items, 3 hidden"). A hidden
-  folder you open (from a bookmark, say) stays in sight on the way to it.
+- **Hidden files out of the way:** dotfiles (and a root-owned `lost+found` at a mount root) are
+  hidden at start; Ctrl+H shows them (dimmed) in every view and hides them again. Hidden, they are
+  never selected, so Ctrl+A and Delete touch only what you see, and the status bar says how many
+  there are ("12 items, 3 hidden"). A hidden folder you open (from a bookmark, say) stays in sight
+  on the way to it.
 - **Selection as you expect it:** click, Ctrl+click and Shift+click; Shift+arrows for a range,
   Ctrl+arrows and Ctrl+Space to pick here and there, Ctrl+A for all, Ctrl+Shift+I for the others
   (the selection inverted, hidden files left out; 0rgl's issue #36), Escape for one again.
@@ -188,15 +189,22 @@ README's [What's next](../README.md#whats-next).
   exposure, aperture, ISO, focal length, when). "More details" adds permissions, owner and group, link target and item count. In the
   grid and the details Ctrl+I hides it, and its edge can be dragged from 240 to 720 px.
 - **A folder's size** in the info pane: once the cursor rests on a folder for a quarter of a
-  second, a worker adds up everything inside ("Counting… 1.2 GB" as it grows), then "Size" and
-  "Contains" (files and folders). Several entries selected with folders among them: their whole
-  size, added up the same way (a file hard-linked from two of them once). Moving on cancels it,
-  and nothing is read on the main thread.
+  second, a parallel `getdents64` + `fstatat` walk adds up everything inside ("Counting… 1.2 GB" as
+  it grows), then "Size" and "Contains" (files and folders). Several entries selected with folders
+  among them: their whole size, added up the same way (a file hard-linked from two of them once).
+  Moving on cancels it, and nothing is read on the main thread.
   Sizes are the files' own (as their rows show; hidden files included); a hard link counts once;
   links inside are never followed. Disks mounted inside and btrfs subvolumes are not entered
   (as `du -x`), nor folders deeper than 64 levels: the size then says "at least". Folders on a
-  network or FUSE file system (NFS, SMB, sshfs) are not counted at all ("—"), so a stuck server
-  never holds a worker; NTFS and exFAT disks (fuseblk) are.
+  network or FUSE file system (NFS, SMB, sshfs, rclone, davfs2, kio-fuse, s3fs…) are not counted at
+  all ("—"), so a stuck server never holds a worker; NTFS and exFAT disks (`fuseblk`) are.
+- **Disk Usage analyzer** ("Disk Usage…" in a folder's menu, the empty space menu, a sidebar place
+  or mounted disk's menu, or `Ctrl+K`): scans any local folder on parallel threads tuned to its
+  storage kind (SSD/NVMe vs spinning disk), counting real allocated disk blocks (`st_blocks * 512`),
+  staying on one file system and assigning hard-linked files deterministically to their first path.
+  Shows a ranked list beside a switchable **Treemap** or GPU-rendered SDF **Sunburst** ring chart;
+  click or press Enter/Right to drill down, Backspace/Left/hub-click to go up, F5 to rescan, Open
+  Folder to jump there in Nordend, and Delete / Move to Trash to free space and rescan.
 - **darktable-aware:** sidecars get their own icon and follow their photo when it is renamed,
   copied, moved or trashed. Their ratings are not read: Nordend's own ratings come later.
 
@@ -489,7 +497,10 @@ README's [What's next](../README.md#whats-next).
   Levels on a disk are let go before it is unmounted (0rgl's issue #33 and pull request).
 - **Disks:** through udisks2, a disk plugged in appears among the devices, quieter, without
   mounting itself (encrypted ones come later); a click mounts it and opens it, and a disk that
-  mounts read-only says why (an NTFS disk not closed properly) and what fixes it. The eject icon of
+  mounts read-only says why (an NTFS disk not closed properly) and what fixes it. Mounted local
+  disks show a thin used-space bar under their label (red at ≥90% used), measured asynchronously on
+  a worker; bind mounts are skipped (btrfs subvolumes kept) and `/etc/fstab` `x-gvfs-show`,
+  `x-gvfs-hide` and `x-gvfs-name` options are honored. The eject icon of
   an external disk unmounts every partition on it and powers it off, taking the view home first if
   it shows that disk; "in use" says to close what is open there, and when udisks2 still will not
   power it off (an encrypted partition left unlocked, a file system Nordend does not list) its
@@ -574,8 +585,11 @@ README's [What's next](../README.md#whats-next).
   with their subtypes, `image/*`; told by the name alone, as a GTK chooser does. The status bar
   counts what they leave out.
 - **Saving:** a name field with the proposed name, its stem selected so typing keeps the
-  extension; New Folder; a question before replacing a file; several files saved into one folder
-  with one question. The application's own choices (an encoding list, a checkbox) sit in the bar.
+  extension; changing the format filter swaps the extension while keeping the stem, typing an
+  explicit extension switches the matching filter, and saving a bare name appends the active
+  filter's primary extension; New Folder; a question before replacing a file; several files saved
+  into one folder with one question. The application's own choices (an encoding list, a checkbox)
+  sit in the bar.
 - **Over the application's window:** xdg-foreign and xdg-dialog keep the chooser over it, modal
   (Umbriel, GNOME, Plasma; Umbriel attaches it to the application's tile like any dialog); on a
   compositor without them it is a window of its own. Closing the application closes the chooser.
@@ -773,7 +787,10 @@ FileChooser and portals.conf; org.freedesktop.FileManager1.
 
 ## Next
 
-0.13.7 is out (`.tar.*` treated as one extension everywhere; Enter on an unchanged name gives it to the others; each rename field tracks its own outcome; darktable sidecars indexed once per folder and taken only for regular files; Unicode case folding in `plan_one_name()`; Compress and Create Link hidden in read-only folders), after 0.13.6 (F2 on several entries gives them one name in place, numbered only where extensions repeat; the batch rename card on Shift+F2; the cursor left where a band ends; fewer libraries for the file chooser's service), after 0.13.5 (pictures and text dropped from other programs saved as files; several entries renamed at once, with find and replace, regular expressions and numbering; Ctrl+Z keeps what was done while undoing; F2 changes only the case of a name on FAT and exFAT), after 0.13.0 (Nordend in eight languages; shortcuts on non-Latin layouts, from l7v2uj's issue #130; the menu's Paste for files copied in another window), after 0.12.0 (type the start of a name to jump to it; a view and an order for each folder, off by default; places and disks moved and hidden from the sidebar's menu), after 0.11.0 (21 MiB less video memory per window; the compositor told which part of each frame changed; copies of large files that keep the page cache; pictures prepared for the GPU on the workers; text layouts looked up without allocating), after 0.10.3 (thumbnails of large files two at a time, and stopped once they scroll out of view), after 0.10.2 (names in your language's order; thumbnails taken out of the cache with their files, and kept out for removable disks and named folders; 2 inotify instances per window; two windows keep each other's state; four safety fixes; Fedora packages in COPR), after 0.10.1 (Link Here, the path field from a click, the sidebar's order and hidden places; six safety fixes; the repository moved to 0rgl/nordend-fm, handed over by pankaspe), after 0.10.0 (Create Link, the sidebar's folder tree, Ctrl+L to type a path, Ctrl+S to select by pattern, from 0rgl's issues and pull requests; the file chooser's Open when the cursor's file went away, slutsaint's issue #52), after 0.9.5 (scripts of your own in the context menu, from HOkket's issue #26; Ctrl+Shift+I, Ctrl+Shift+T, shell completions, back and forward under the compositor's title bar, access times left alone, from 0rgl's issues and pull requests), after 0.9.1 (Find Files ranks names first and takes terms in any order, from stradus64's issue #25; AppImages with the static runtime start, Evergaster's issue #23; copy, cut and mouse selection in every text field, slutsaint's issue #24; pasting into a folder reached through a link, issue #27; the last two with 0rgl's pull requests), after 0.9.0 (archives: zip, tar and tar.gz browsed like folders by Nordend's own caged reader, looked at with Quick Look, extracted safely and made from the menu; `.iso` images mounted; from veinhusk's issue #13; an RPM spec from 0rgl), after 0.8.1 (a name with room drawn whole at any text size, from 0rgl's pull request), after 0.8.0 (copying about twice as fast: a folder's files on eight threads, close to fcp and
+0.14.0 is out (built-in Disk Usage analyzer with Treemap and GPU Sunburst; parallel `getdents64`
+folder measurement with SSD/HDD detection; SaveFile extension matching and appending; sidebar
+used-space bars, bind-mount filtering, `x-gvfs-*` hints, hidden mount-root `lost+found` and
+expanded FUSE classification), after 0.13.7 (`.tar.*` treated as one extension everywhere; Enter on an unchanged name gives it to the others; each rename field tracks its own outcome; darktable sidecars indexed once per folder and taken only for regular files; Unicode case folding in `plan_one_name()`; Compress and Create Link hidden in read-only folders), after 0.13.6 (F2 on several entries gives them one name in place, numbered only where extensions repeat; the batch rename card on Shift+F2; the cursor left where a band ends; fewer libraries for the file chooser's service), after 0.13.5 (pictures and text dropped from other programs saved as files; several entries renamed at once, with find and replace, regular expressions and numbering; Ctrl+Z keeps what was done while undoing; F2 changes only the case of a name on FAT and exFAT), after 0.13.0 (Nordend in eight languages; shortcuts on non-Latin layouts, from l7v2uj's issue #130; the menu's Paste for files copied in another window), after 0.12.0 (type the start of a name to jump to it; a view and an order for each folder, off by default; places and disks moved and hidden from the sidebar's menu), after 0.11.0 (21 MiB less video memory per window; the compositor told which part of each frame changed; copies of large files that keep the page cache; pictures prepared for the GPU on the workers; text layouts looked up without allocating), after 0.10.3 (thumbnails of large files two at a time, and stopped once they scroll out of view), after 0.10.2 (names in your language's order; thumbnails taken out of the cache with their files, and kept out for removable disks and named folders; 2 inotify instances per window; two windows keep each other's state; four safety fixes; Fedora packages in COPR), after 0.10.1 (Link Here, the path field from a click, the sidebar's order and hidden places; six safety fixes; the repository moved to 0rgl/nordend-fm, handed over by pankaspe), after 0.10.0 (Create Link, the sidebar's folder tree, Ctrl+L to type a path, Ctrl+S to select by pattern, from 0rgl's issues and pull requests; the file chooser's Open when the cursor's file went away, slutsaint's issue #52), after 0.9.5 (scripts of your own in the context menu, from HOkket's issue #26; Ctrl+Shift+I, Ctrl+Shift+T, shell completions, back and forward under the compositor's title bar, access times left alone, from 0rgl's issues and pull requests), after 0.9.1 (Find Files ranks names first and takes terms in any order, from stradus64's issue #25; AppImages with the static runtime start, Evergaster's issue #23; copy, cut and mouse selection in every text field, slutsaint's issue #24; pasting into a folder reached through a link, issue #27; the last two with 0rgl's pull requests), after 0.9.0 (archives: zip, tar and tar.gz browsed like folders by Nordend's own caged reader, looked at with Quick Look, extracted safely and made from the menu; `.iso` images mounted; from veinhusk's issue #13; an RPM spec from 0rgl), after 0.8.1 (a name with room drawn whole at any text size, from 0rgl's pull request), after 0.8.0 (copying about twice as fast: a folder's files on eight threads, close to fcp and
 ahead of `cp`; merging folders asks about each taken file, and Ctrl+Z after a merge takes away
 only what was copied; Shift+Escape stops a transfer), after 0.7.6 (programs and AppImages started with Enter, safely, "Allow Running as Program" and
 a dot on what can run, from Evergaster's issue #17; "Show in Folder" opening Nordend, from 0rgl's

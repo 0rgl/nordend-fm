@@ -91,13 +91,16 @@ jobs:
             --body "Automated update for \`v${VERSION}\` (sha256 for Void template, b2sum for Arch PKGBUILD/.SRCINFO)."
 
       - name: Open update PR in void-linux/void-packages
-        if: ${{ secrets.VOID_PACKAGES_TOKEN != '' }}
         env:
           GH_TOKEN: ${{ secrets.VOID_PACKAGES_TOKEN }}
           VERSION: ${{ steps.sums.outputs.version }}
           SHA256: ${{ steps.sums.outputs.sha256 }}
         run: |
           set -euo pipefail
+          if [ -z "${GH_TOKEN}" ]; then
+            echo "VOID_PACKAGES_TOKEN not configured; skipping void-packages PR."
+            exit 0
+          fi
           gh repo sync 0rgl/void-packages -b master
           git clone --depth=1 "https://x-access-token:${GH_TOKEN}@github.com/0rgl/void-packages.git" /tmp/void-packages
           cd /tmp/void-packages

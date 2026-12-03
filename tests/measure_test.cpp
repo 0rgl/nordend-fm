@@ -149,3 +149,21 @@ TEST_CASE("is_remote: network and FUSE file systems, fuseblk is local") {
     const TempDir dir;
     CHECK_FALSE(nordend::fs::is_remote(dir.path));
 }
+
+TEST_CASE("fs types: network and removable FUSE classification") {
+    CHECK(nordend::fs::is_network_fs_type("nfs4"));
+    CHECK(nordend::fs::is_network_fs_type("smb3"));
+    CHECK(nordend::fs::is_network_fs_type("fuse.rclone"));
+    CHECK(nordend::fs::is_network_fs_type("fuse.sshfs"));
+    CHECK(nordend::fs::is_network_fs_type("fuse.davfs2"));
+    CHECK(nordend::fs::is_network_fs_type("fuse.kio-fuse"));
+    CHECK_FALSE(nordend::fs::is_network_fs_type("ext4"));
+    CHECK_FALSE(nordend::fs::is_network_fs_type("fuseblk"));
+    CHECK_FALSE(nordend::fs::is_network_fs_type("fuse.mtpfs"));
+
+    CHECK(nordend::fs::is_removable_fs_type("fuse.mtpfs"));
+    CHECK(nordend::fs::is_removable_fs_type("fuse.gphotofs"));
+    CHECK(nordend::fs::is_removable_fs_type("fuse.ifuse"));
+    CHECK_FALSE(nordend::fs::is_removable_fs_type("fuse.sshfs"));
+    CHECK_FALSE(nordend::fs::is_removable_fs_type("vfat"));
+}

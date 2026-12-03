@@ -90,4 +90,12 @@ private:
 // For tests: the decision is_remote makes from statfs's f_type and the mount's type in mountinfo.
 [[nodiscard]] bool is_remote_type(std::int64_t magic, std::string_view mount_type);
 
+// Known network / remote FUSE file system type names from /proc/self/mountinfo
+// (e.g. "nfs4", "cifs", "fuse.sshfs", "fuse.rclone"). Adapted from noctalia-dev/luciole (MIT).
+[[nodiscard]] bool is_network_fs_type(std::string_view type);
+
+// Known removable-media FUSE file system type names (MTP, PTP, iOS).
+// Adapted from noctalia-dev/luciole (MIT).
+[[nodiscard]] bool is_removable_fs_type(std::string_view type);
+
 }  // namespace nordend::fs

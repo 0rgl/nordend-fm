@@ -132,6 +132,7 @@ PlaceSources PlaceSources::from_environment() {
     const char* const config = std::getenv("XDG_CONFIG_HOME");  // NOLINT(concurrency-mt-unsafe)
     sources.config_home = config != nullptr && *config == '/' ? std::filesystem::path{config}
                                                               : sources.home / ".config";
+    sources.fstab = "/etc/fstab";
     return sources;
 }
 
@@ -378,28 +379,161 @@ std::optional<std::string> move_bookmark(std::string_view text, const std::files
     return file.text();
 }
 
-std::vector<Place> parse_mounts(std::string_view text) {
+namespace {
+
+std::string_view normalize_mount_path(std::string_view path) {
+    while (path.size() > 1 && path.ends_with('/')) {
+        path.remove_suffix(1);
+    }
+    return path;
+}
+
+std::optional<std::string_view> mount_option(std::string_view options, std::string_view name) {
+    while (!options.empty()) {
+        const std::size_t end = options.find(',');
+        const std::string_view item = options.substr(0, end);
+        const std::size_t equal = item.find('=');
+        if (item.substr(0, equal) == name) {
+            return equal == std::string_view::npos ? std::string_view{} : item.substr(equal + 1);
+        }
+        if (end == std::string_view::npos) {
+            break;
+        }
+        options.remove_prefix(end + 1);
+    }
+    return std::nullopt;
+}
+
+struct MountHints {
+    bool show{false};
+    bool hide{false};
+    std::string name;
+};
+
+void read_gvfs_hints(std::string_view options, MountHints& hints) {
+    if (mount_option(options, "x-gvfs-show")) {
+        hints.show = true;
+    }
+    if (mount_option(options, "x-gvfs-hide")) {
+        hints.hide = true;
+    }
+    if (const std::optional<std::string_view> value = mount_option(options, "x-gvfs-name");
+        value && !value->empty()) {
+        hints.name = percent_decode(*value);
+    }
+}
+
+// Reads x-gvfs-* options keyed by normalized mount point from /etc/fstab.
+std::vector<std::pair<std::string, MountHints>> parse_fstab_hints(std::string_view fstab) {
+    std::vector<std::pair<std::string, MountHints>> out;
+    for_each_line(fstab, [&](std::string_view line) {
+        line = trim(line);
+        if (line.empty() || line.front() == '#') {
+            return;
+        }
+        // Fields separated by spaces/tabs: fs_spec fs_file fs_vfstype fs_mntops ...
+        std::array<std::string_view, 4> fields{};
+        std::size_t count = 0;
+        std::size_t pos = 0;
+        while (pos < line.size() && count < fields.size()) {
+            const std::size_t start = line.find_first_not_of(" \t", pos);
+            if (start == std::string_view::npos) {
+                break;
+            }
+            const std::size_t end = line.find_first_of(" \t", start);
+            fields[count++] = line.substr(
+                start, end == std::string_view::npos ? line.size() - start : end - start);
+            if (end == std::string_view::npos) {
+                break;
+            }
+            pos = end;
+        }
+        if (count < 4) {
+            return;
+        }
+        const std::string point = octal_decode(fields[1]);
+        if (point.empty() || point.front() != '/') {
+            return;
+        }
+        MountHints hints;
+        read_gvfs_hints(fields[3], hints);
+        if (hints.show || hints.hide || !hints.name.empty()) {
+            const std::string key{normalize_mount_path(point)};
+            out.emplace_back(key, std::move(hints));
+        }
+    });
+    return out;
+}
+
+}  // namespace
+
+bool is_bind_mount(std::string_view root, std::string_view options) {
+    const std::string_view normalized = normalize_mount_path(root);
+    if (normalized == "/") {
+        return false;
+    }
+    const std::optional<std::string_view> subvol = mount_option(options, "subvol");
+    if (!subvol) {
+        return true;
+    }
+    return normalize_mount_path(*subvol) != normalized;
+}
+
+std::vector<Place> parse_mounts(std::string_view text, std::string_view fstab) {
+    const std::vector<std::pair<std::string, MountHints>> fstab_hints = parse_fstab_hints(fstab);
     std::vector<Place> places;
     for_each_line(text, [&](std::string_view line) {
-        // "36 25 8:1 / /run/media/me/DATA rw,noatime - ext4 /dev/sda1 rw": the fifth field.
-        std::size_t start = 0;
-        for (int field = 0; field < 4; ++field) {
-            start = line.find(' ', start);
-            if (start == std::string_view::npos) {
+        // "36 25 8:1 / /run/media/me/DATA rw,noatime - ext4 /dev/sda1 rw"
+        std::array<std::string_view, 6> fields{};
+        std::size_t pos = 0;
+        for (std::size_t i = 0; i < fields.size(); ++i) {
+            if (pos >= line.size()) {
                 return;
             }
-            ++start;
+            const std::size_t end = std::min(line.find(' ', pos), line.size());
+            fields[i] = line.substr(pos, end - pos);
+            pos = end < line.size() ? end + 1 : line.size();
         }
-        const std::size_t end = std::min(line.find(' ', start), line.size());
-        const std::string point = octal_decode(line.substr(start, end - start));
-        const bool under = std::ranges::any_of(kMountRoots, [&](std::string_view root) {
-            return point.size() > root.size() && point.starts_with(root);
+        const std::string root = octal_decode(fields[3]);
+        const std::string point = octal_decode(fields[4]);
+        const std::string_view mount_opts = fields[5];
+        std::string_view super_opts;
+        if (const std::size_t dash = line.find(" - "); dash != std::string_view::npos) {
+            const std::string_view after = line.substr(dash + 3);
+            const std::size_t s1 = after.find(' ');
+            if (s1 != std::string_view::npos) {
+                const std::size_t s2 = after.find(' ', s1 + 1);
+                if (s2 != std::string_view::npos) {
+                    super_opts = after.substr(s2 + 1);
+                }
+            }
+        }
+
+        MountHints hints;
+        const std::string_view norm_point = normalize_mount_path(point);
+        for (const auto& [path, item] : fstab_hints) {
+            if (path == norm_point) {
+                hints = item;
+            }
+        }
+        read_gvfs_hints(mount_opts, hints);
+        read_gvfs_hints(super_opts, hints);
+
+        if (hints.hide && !hints.show) {
+            return;
+        }
+        const bool bind = is_bind_mount(root, super_opts);
+        if (bind && !hints.show) {
+            return;
+        }
+        const bool under = std::ranges::any_of(kMountRoots, [&](std::string_view prefix) {
+            return point.size() > prefix.size() && point.starts_with(prefix);
         });
-        if (!under) {
+        if (!under && !(hints.show && norm_point != "/")) {
             return;
         }
         Place place{.section = Place::Section::devices,
-                    .label = label_of(point),
+                    .label = hints.name.empty() ? label_of(point) : hints.name,
                     .path = point,
                     .icon = "database",
                     .disk = {}};
@@ -492,7 +626,10 @@ std::vector<Place> load_places(const PlaceSources& sources) {
     std::ranges::move(
         parse_bookmarks(core::read_text_file(sources.config_home / "gtk-3.0" / "bookmarks").text),
         std::back_inserter(places));
-    std::ranges::move(parse_mounts(read_proc_file(sources.mountinfo)), std::back_inserter(places));
+    const std::string fstab_text =
+        sources.fstab.empty() ? std::string{} : core::read_text_file(sources.fstab).text;
+    std::ranges::move(parse_mounts(read_proc_file(sources.mountinfo), fstab_text),
+                      std::back_inserter(places));
     return places;
 }
 

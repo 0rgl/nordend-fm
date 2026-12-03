@@ -967,6 +967,8 @@ private:
     void submit_erase();
     // The sidebar's places, the trash's icon full or empty.
     void show_places();
+    // Reads used-space fractions for mounted devices on a worker (sidebar bars).
+    void refresh_disk_usage();
     // place is hidden from the sidebar's menu.
     [[nodiscard]] bool hidden_by_menu(const fs::Place& place) const;
     // Move Up, Move Down and Hide from Sidebar for a place or a disk; none without a name.
@@ -1283,6 +1285,7 @@ private:
     std::size_t undo_replaced_{0};       // the undo on its way left these replaced files
     std::filesystem::path home_trash_;
     std::vector<fs::Place> places_;
+    core::CancelToken sidebar_space_job_;
     fs::SidebarRules sidebar_rules_;  // config.toml's
     fs::SidebarRules sidebar_menu_;   // the menu's, over config.toml's
     bool per_folder_{false};

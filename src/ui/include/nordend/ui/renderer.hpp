@@ -46,6 +46,18 @@ struct BoxStyle {
     Color border{};
 };
 
+// One annular sector for Renderer::draw_sunburst_sectors (angles clockwise from 12 o'clock,
+// radii and border_width in logical pixels). Adapted from noctalia-dev/luciole (MIT).
+struct SunburstSectorDraw {
+    float inner_radius{0.0F};
+    float outer_radius{0.0F};
+    float start_angle{0.0F};
+    float sweep_angle{0.0F};
+    Color fill{};
+    Color border{};
+    float border_width{0.0F};
+};
+
 // Batched 2D renderer for one GL context. Coordinates are logical pixels; the renderer maps
 // them to physical pixels with the frame's scale and snaps box edges to the pixel grid so
 // they stay sharp at fractional scales.
@@ -123,6 +135,11 @@ public:
     // texture stretched over rect, cut to its rounded corners, at opacity (0-1).
     void draw_image(const Texture& texture, const Rect& rect, const Corners& radius = {},
                     float opacity = 1.0F);
+
+    // Annular sectors centered at (center_x, center_y) in logical coordinates, antialiased by SDF
+    // in one instanced draw call.
+    void draw_sunburst_sectors(float center_x, float center_y,
+                               std::span<const SunburstSectorDraw> sectors, float opacity = 1.0F);
 
     // One line of text; (x, y) is the top-left of the line box, size the font size, both in
     // logical pixels. With max_width > 0 the text is truncated with an ellipsis. Returns the

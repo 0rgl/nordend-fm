@@ -43,6 +43,7 @@
 #include "nordend/views/context_menu.hpp"
 #include "nordend/views/cut_marks.hpp"
 #include "nordend/views/details_view.hpp"
+#include "nordend/views/disk_usage_panel.hpp"
 #include "nordend/views/drop_mark.hpp"
 #include "nordend/views/file_clipboard.hpp"
 #include "nordend/views/file_finder.hpp"
@@ -710,6 +711,15 @@ public:
 
     [[nodiscard]] const RenamePanel& rename_panel() const noexcept { return rename_panel_; }
 
+    [[nodiscard]] const DiskUsagePanel& disk_usage_panel() const noexcept {
+        return disk_usage_panel_;
+    }
+
+    [[nodiscard]] DiskUsagePanel& disk_usage_panel() noexcept { return disk_usage_panel_; }
+
+    // Opens the Disk Usage overlay (Treemap + Sunburst) for a local folder.
+    void open_disk_usage(const std::filesystem::path& folder);
+
     [[nodiscard]] const PickBar& pick_bar() const noexcept { return pick_bar_; }
 
     // "New File": makes name (from a template when from is set) in the folder shown, puts the
@@ -1135,6 +1145,7 @@ private:
     ConflictDialog conflict_;
     ConfirmDialog confirm_;
     RenamePanel rename_panel_;
+    DiskUsagePanel disk_usage_panel_;
     ContextMenu menu_;
     CommandPalette palette_;
     std::vector<std::string> palette_recent_;

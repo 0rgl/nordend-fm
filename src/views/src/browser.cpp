@@ -191,6 +191,24 @@ Browser::Browser(core::EventLoop& loop, core::WorkerPool& pool, fs::DirectoryWat
       conflict_{redraw},
       confirm_{redraw},
       rename_panel_{pool, redraw},
+      disk_usage_panel_{
+          loop,
+          pool,
+          redraw,
+          {.open_folder =
+               [this](const std::filesystem::path& folder, const std::string& select_name) {
+                   if (select_name.empty()) {
+                       open(folder);
+                   } else {
+                       go_to(folder, select_name);
+                   }
+               },
+           .trash_item =
+               [this](const std::filesystem::path& path) { trash_paths({path}, Purpose::user); },
+           .copy_path =
+               [this](const std::filesystem::path& path) {
+                   copy_text(path.string(), core::trf("Copied path “{}”", path.string()));
+               }}},
       menu_{std::move(redraw)},
       palette_{redraw_},
       trash_model_{loop, pool, watcher, std::move(mime)},
@@ -1133,6 +1151,14 @@ void Browser::place_menu(const fs::Place& place, float x, float y) {
             eject.action = [this, place] { eject_place(place); };
             items.push_back(std::move(eject));
         }
+        if (place.disk.mounted && !place.path.empty()) {
+            MenuItem usage;
+            usage.id = "disk_usage";
+            usage.label = core::tr("Disk Usage…");
+            usage.separator = true;
+            usage.action = [this, path = place.path] { open_disk_usage(path); };
+            items.push_back(std::move(usage));
+        }
         std::ranges::move(arrange_items(place), std::back_inserter(items));
         menu_.open(x, y, std::move(items), false);
         return;
@@ -1201,6 +1227,12 @@ void Browser::place_menu(const fs::Place& place, float x, float y) {
         empty.enabled = trash_full_;
         empty.action = [this] { empty_trash(); };
         items.push_back(std::move(empty));
+    } else if (!place.path.empty() && place.disk.mounted && !pick_) {
+        MenuItem usage;
+        usage.id = "disk_usage";
+        usage.label = core::tr("Disk Usage…");
+        usage.action = [this, path = place.path] { open_disk_usage(path); };
+        items.push_back(std::move(usage));
     }
     std::ranges::move(arrange_items(place), std::back_inserter(items));
     if (items.empty()) {
@@ -1969,6 +2001,9 @@ void Browser::trash_done(const fs::TransferResult& result) {
     } else if (!result.placed.empty()) {
         show_message(core::trf("{} moved to the trash", what), false);
     }
+    if (disk_usage_panel_.is_open() && !result.placed.empty()) {
+        disk_usage_panel_.rescan();
+    }
 }
 
 void Browser::restore_done(const fs::TransferResult& result) {
@@ -2616,6 +2651,10 @@ std::vector<MenuItem> Browser::entry_menu(const std::shared_ptr<Folder>& folder)
             count == 1 ? keys_for(Command::add_bookmark) : "",
             [this, folders] { add_to_sidebar(folders); });
     }
+    if (folders.size() == 1 && count == 1 && !folder->is_archive() && !pick_) {
+        add("disk_usage", core::tr("Disk Usage…"), "",
+            [this, path = folders.front()] { open_disk_usage(path); });
+    }
     if (run_action_ && !actions_.empty()) {
         std::vector<ActionTarget> fits;
         std::vector<std::filesystem::path> paths;
@@ -2755,6 +2794,13 @@ std::vector<MenuItem> Browser::folder_menu() {
         copy_path.keys = keys_for(Command::copy_path);
         copy_path.action = [this] { this->copy_path(); };
         items.push_back(std::move(copy_path));
+        if (!shown->is_trash() && !shown->is_archive() && !pick_) {
+            MenuItem usage;
+            usage.id = "disk_usage";
+            usage.label = core::tr("Disk Usage…");
+            usage.action = [this, path = shown->path()] { open_disk_usage(path); };
+            items.push_back(std::move(usage));
+        }
         if (run_action_ && !actions_.empty()) {
             const std::string name = shown->path().filename().string();
             const std::array<ActionTarget, 1> self{
@@ -3664,6 +3710,17 @@ void Browser::show_mode(Mode mode) {
     redraw_();
 }
 
+void Browser::open_disk_usage(const std::filesystem::path& folder) {
+    if (pick_ || folder.empty() || fs::is_trash(folder)) {
+        return;
+    }
+    menu_.close();
+    palette_.close();
+    quick_look_.close();
+    shortcuts_.close();
+    disk_usage_panel_.open(folder);
+}
+
 void Browser::draw(ui::Renderer& renderer, const ui::Rect& bounds, const theme::Palette& palette,
                    ui::IconSet& icons, Clock::time_point now) {
     const float sidebar_width = sidebar_visible_ ? sidebar_.width_in(bounds.width) : 0.0F;
@@ -3779,6 +3836,7 @@ void Browser::draw(ui::Renderer& renderer, const ui::Rect& bounds, const theme::
     palette_.draw(renderer, bounds, palette);
     // Under the questions, which take the keys first: what is seen is what answers.
     rename_panel_.draw(renderer, bounds, palette);
+    disk_usage_panel_.draw(renderer, bounds, palette, icons, now);
     conflict_.draw(renderer, bounds, palette);  // last: over everything else
     confirm_.draw(renderer, bounds, palette);
     if (thumbnails_) {
@@ -3815,11 +3873,14 @@ bool Browser::animating() const {
             break;
     }
     return view || info_pane_.animating() || sidebar_.animating() || shortcuts_.animating() ||
-           quick_look_.animating(Clock::now());
+           quick_look_.animating(Clock::now()) || disk_usage_panel_.animating();
 }
 
 bool Browser::loading() const {
     if (finder_ && (finder_->scanning() || finder_->matching())) {
+        return true;
+    }
+    if (disk_usage_panel_.scanning()) {
         return true;
     }
     if (operations_ > 0 || menu_loads_ > 0 || transfers_.pending() > 0 || quick_look_.loading() ||
@@ -3888,6 +3949,9 @@ ui::CursorShape Browser::cursor_at(float x, float y) const {
         return rename_panel_.editable_at(x, y) ? Shape::text
                                                : hand(rename_panel_.clickable_at(x, y));
     }
+    if (disk_usage_panel_.is_open()) {
+        return hand(disk_usage_panel_.clickable_at(x, y));
+    }
     if (palette_.is_open()) {
         if (palette_.field_bounds().contains(x, y)) {
             return Shape::text;
@@ -3936,7 +4000,8 @@ void Browser::take_pointer(const ui::PointerEvent& event, Clock::time_point now)
     }
     if (event.kind == ui::PointerEvent::Kind::release &&
         (conflict_.is_open() || confirm_.is_open() || rename_panel_.is_open() ||
-         palette_.is_open() || menu_.is_open() || shortcuts_.is_open() || quick_look_.is_open())) {
+         disk_usage_panel_.is_open() || palette_.is_open() || menu_.is_open() ||
+         shortcuts_.is_open() || quick_look_.is_open())) {
         // Taken by what the press opened (a menu from a right click): the button is up all the
         // same, and the next press finds its target again; a text field's drag ends.
         button_held_ = false;
@@ -3959,6 +4024,10 @@ void Browser::take_pointer(const ui::PointerEvent& event, Clock::time_point now)
     }
     if (rename_panel_.is_open()) {
         rename_panel_.pointer(event);
+        return;
+    }
+    if (disk_usage_panel_.is_open()) {
+        disk_usage_panel_.pointer(event, now);
         return;
     }
     if (palette_.is_open()) {
@@ -4386,7 +4455,8 @@ void Browser::set_window_header(std::optional<float> reserve) {
 
 bool Browser::window_drag_at(float x, float y) const {
     if (!header_reserve_ || conflict_.is_open() || confirm_.is_open() || rename_panel_.is_open() ||
-        palette_.is_open() || menu_.is_open() || shortcuts_.is_open() || quick_look_.is_open()) {
+        disk_usage_panel_.is_open() || palette_.is_open() || menu_.is_open() ||
+        shortcuts_.is_open() || quick_look_.is_open()) {
         return false;
     }
     if (sidebar_top_.contains(x, y)) {
@@ -5523,6 +5593,9 @@ bool Browser::take_key(const ui::KeyEvent& event, Clock::time_point now) {
     }
     if (rename_panel_.is_open()) {
         return text_field_key(event) || rename_panel_.key(event);
+    }
+    if (disk_usage_panel_.is_open()) {
+        return disk_usage_panel_.key(event, now);
     }
     found_after_.reset();  // a key while a file found is on its way: it stays shown, no more
     if (palette_.is_open()) {

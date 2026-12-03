@@ -5,6 +5,7 @@ add_library(nordend_fs
     src/directory.cpp
     src/directory_model.cpp
     src/directory_watcher.cpp
+    src/disk_usage.cpp
     src/erase.cpp
     src/extract.cpp
     src/file_filter.cpp

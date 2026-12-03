@@ -181,6 +181,10 @@ std::vector<PaletteItem> Browser::palette_items() {
     if (editable) {
         command(Command::add_bookmark, "add_bookmark", core::tr("Add to Sidebar"));
     }
+    if (folder && !in_trash && !folder->is_archive() && !pick_) {
+        add("command:disk_usage", core::tr("Disk Usage…"), "",
+            [this, path = folder->path()] { open_disk_usage(path); });
+    }
 
     // Views.
     if (pane().mode != Mode::columns) {

@@ -12,11 +12,11 @@
 %bcond check 1
 
 Name:           nordend
-Version:        0.13.7
+Version:        0.14.0
 Release:        1%{?dist}
 Summary:        Native Wayland file manager
 
-# MIT: Nordend, fzy, Tabler Icons, Noctalia palette; MIT OR Apache-2.0: wuffs
+# MIT: Nordend, fzy, Tabler Icons, Noctalia palette, Luciole adaptations; MIT OR Apache-2.0: wuffs
 License:        MIT AND (MIT OR Apache-2.0)
 URL:            https://github.com/0rgl/nordend-fm
 Source0:        %{url}/archive/v%{version}/%{name}-%{version}.tar.gz
@@ -130,6 +130,13 @@ test -x %{_vpath_builddir}/tests/nordend-tests
 %{zsh_completions_dir}/_nordend
 
 %changelog
+* Thu Dec 03 2026 0rgl <30941756+0rgl@users.noreply.github.com> - 0.14.0-1
+- Built-in Disk Usage analyzer (Treemap + GPU GLES3 Sunburst)
+- Parallel getdents64 folder measurement with SSD/HDD storage detection (6.1x faster)
+- Automatic SaveFile format filter extension matching, switching and appending
+- Sidebar used-space bars, bind-mount filtering, x-gvfs-* hints, hidden mount-root
+  lost+found and expanded FUSE classification
+
 * Wed Dec 02 2026 0rgl <30941756+0rgl@users.noreply.github.com> - 0.13.7-1
 - Compound .tar.* extensions treated as one everywhere names are edited or
   numbered; Enter on an unchanged name with several selected gives it to

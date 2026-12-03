@@ -9,10 +9,10 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/0rgl/nordend-fm/releases/tag/v0.13.7"><img src="https://img.shields.io/badge/release-v0.13.7-2a6a9e" alt="release v0.13.7"></a>
+  <a href="https://github.com/0rgl/nordend-fm/releases/tag/v0.14.0"><img src="https://img.shields.io/badge/release-v0.14.0-2a6a9e" alt="release v0.14.0"></a>
   <img src="https://img.shields.io/badge/C%2B%2B-20-00599C?logo=cplusplus&logoColor=white" alt="C++20">
   <img src="https://img.shields.io/badge/Wayland-native-FFBC00?logo=wayland&logoColor=black" alt="Wayland native">
-  <img src="https://img.shields.io/badge/tests-879%20%C2%B7%20ASan%20%C2%B7%20TSan-4B32C3" alt="879 tests, ASan, TSan">
+  <img src="https://img.shields.io/badge/tests-889%20%C2%B7%20ASan%20%C2%B7%20TSan-4B32C3" alt="889 tests, ASan, TSan">
   <img src="https://img.shields.io/badge/fuzzed-7%20parsers-c0392b" alt="7 parsers fuzzed">
   <a href="https://github.com/0rgl/nordend-fm/actions/workflows/ci.yml"><img src="https://github.com/0rgl/nordend-fm/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
   <img src="https://img.shields.io/badge/license-MIT-3DA639" alt="MIT license">
@@ -25,14 +25,17 @@
 </p>
 
 > [!NOTE]
-> **Latest update · Nordend 0.13.7**
+> **Latest update · Nordend 0.14.0**
 >
-> **Smarter renaming and faster sidecar lookups.** Compound `.tar.*` extensions (`.tar.gz`,
-> `.tar.xz`, `.tar.zst`, `.tar.bz2` and friends) are now treated as one extension everywhere names
-> are edited or numbered. Pressing Enter on an unchanged name with several entries selected gives
-> it to the others, darktable sidecars are indexed once per folder (20 000 photos in 60 ms) and
-> taken only for regular files, `plan_one_name()` folds non-ASCII case on exFAT, and Compress and
-> Create Link are hidden in read-only folders. [Install it](#install).
+> **Built-in Disk Usage analyzer, 6× faster folder measurement and smarter Save dialogs.**
+> Inspect any local folder's space usage right inside Nordend (**Disk Usage…** in the folder menu,
+> sidebar menu or `Ctrl+K`) with an interactive **Treemap** and GPU-rendered SDF **Sunburst** chart,
+> drill-down navigation and one-key Move to Trash. Folder size calculation now uses a parallel
+> `getdents64` walk with SSD/HDD detection (`/usr/share` 202 112 files in **48.7 ms** vs 298.5 ms).
+> The Save file chooser automatically switches and appends format filter extensions, mounted disks
+> in the sidebar show thin used-space bars (red at ≥90%), bind mounts are filtered out while
+> honoring `x-gvfs-*` options, and root-owned `lost+found` at mount roots stays hidden until
+> `Ctrl+H`. [Install it](#install).
 
 ## Install
 
@@ -54,7 +57,7 @@ openSUSE Tumbleweed. Ubuntu 24.04 and Linux Mint 22 cannot build Nordend (their 
 Download it, read it, run it:
 
 ```sh
-curl -fLO https://raw.githubusercontent.com/0rgl/nordend-fm/v0.13.7/scripts/nordend-setup
+curl -fLO https://raw.githubusercontent.com/0rgl/nordend-fm/v0.14.0/scripts/nordend-setup
 less nordend-setup
 sh nordend-setup           # asks what to do; or: sh nordend-setup install
 ```
@@ -103,7 +106,7 @@ cp -r /tmp/nordend-fm/packaging/void/nordend srcpkgs/
 sudo xbps-install -R hostdir/binpkgs nordend
 ```
 
-The package is the latest release, **0.13.7**. What `main` gains after it comes with the next
+The package is the latest release, **0.14.0**. What `main` gains after it comes with the next
 release; to have it at once, build from source.
 
 </details>
@@ -175,7 +178,7 @@ command and it shows where things stand and asks what to do, or name the command
 A new release, for example:
 
 ```sh
-nordend-setup check     # ✓ Nordend 0.13.7 is out: nordend-setup update
+nordend-setup check     # ✓ Nordend 0.14.0 is out: nordend-setup update
 nordend-setup update    # builds and installs it; your settings stay
 ```
 
@@ -236,8 +239,11 @@ method behind it ([Speed](#speed)), and each safety guarantee with how it is kep
 - Type a path (<kbd>Ctrl</kbd>+<kbd>L</kbd>): <kbd>Tab</kbd> completes folder names, red when
   nothing matches
 - Type the start of a name in a folder and the cursor goes to it
-- Info pane beside every view: preview, dates, EXIF, and a folder's size added up on a worker
-  as you stop on it (or several selected)
+- Info pane beside every view: preview, dates, EXIF, and a folder's size added up in parallel on
+  workers as you stop on it (or several selected)
+- Built-in **Disk Usage** analyzer ("Disk Usage…" in folder menus, sidebar or `Ctrl+K`):
+  interactive **Treemap** and GPU-rendered **Sunburst** ring chart with drill-down, Open Folder and
+  Move to Trash
 - Folders follow changes on disk (inotify); history with <kbd>Alt</kbd>+<kbd>←</kbd>
   <kbd>→</kbd> and the mouse's side buttons
 - Keyboard first, mouse always: <kbd>F1</kbd> lists every shortcut
@@ -299,9 +305,9 @@ Everything it does, area by area: [docs/features.md](docs/features.md).
 
 | | |
 |---|---|
-| Binary | **6.88 MB** (5.87 MB stripped), x86-64 (Fedora 45, GCC 16); the decoders and the text and archive readers in `nordend-preview`, 1.30 MB (1.17 stripped), a separate caged helper; the file chooser's service `nordend-portal`, 0.34 MB (0.27 stripped), started only when an application asks |
+| Binary | **7.50 MB** (6.39 MB stripped), x86-64 (Fedora 45, GCC 16); the decoders and the text and archive readers in `nordend-preview`, 1.37 MB, a separate caged helper; the file chooser's service `nordend-portal`, 0.35 MB, started only when an application asks |
 | Libraries | 17 direct (the helper 8, the service 4); no GTK, no Qt, no GLib |
-| Code | about 76 500 lines of C++20, 34 600 of tests (879 test cases, under ASan and TSan too) |
+| Code | about 80 600 lines of C++20, 35 000 of tests (889 test cases, under ASan and TSan too) |
 | Memory | **21 MB** of its own at start (20.5 MB anonymous); pictures are decoded in the helpers, which give their memory back after a quiet second |
 | Idle | **0 CPU**: nothing is drawn while nothing moves |
 
@@ -448,9 +454,9 @@ The latest three; every release is in [CHANGELOG.md](CHANGELOG.md):
 
 | Version | What it brought |
 |---|---|
+| [0.14.0](https://github.com/0rgl/nordend-fm/releases/tag/v0.14.0), 2026-12-03 | Built-in **Disk Usage** analyzer (Treemap + GPU GLES3 Sunburst, #169); parallel `getdents64` folder measurement with SSD/HDD detection (6.1× faster, #168); automatic SaveFile extension switching/appending (#166); sidebar used-space bars, bind-mount filtering, `x-gvfs-*` hints, hidden mount-root `lost+found` and expanded FUSE classification (#167) |
 | [0.13.7](https://github.com/0rgl/nordend-fm/releases/tag/v0.13.7), 2026-12-02 | Compound `.tar.*` extensions treated as one everywhere (#157); Enter on an unchanged name gives it to the others, and each rename field tracks its own outcome (#156); darktable sidecars indexed once per folder (#158) and taken only for regular files (#159); Unicode case folding in `plan_one_name()` (#161); trash/archive rename messages (#160); Compress and Create Link hidden in read-only folders (#162); refreshed benchmarks (#163) |
 | [0.13.6](https://github.com/0rgl/nordend-fm/releases/tag/v0.13.6), 2026-12-01 | F2 on several entries gives them one name in place, numbered only where extensions repeat; the batch rename card on Shift+F2 (#149, #150); the cursor left where a band ends (#148); the file chooser's service loads 7 libraries instead of 10 (#151) |
-| [0.13.5](https://github.com/0rgl/nordend-fm/releases/tag/v0.13.5), 2026-12-01 | Pictures and text dropped from other programs saved as files (#63); several entries renamed at once, with find and replace, regular expressions and numbering (#20); Ctrl+Z and F2 fixes (#144, #145) |
 
 ## What's next
 
@@ -487,8 +493,9 @@ are the author's. Step numbers in code comments ("ROADMAP 6.3") refer to the int
 
 ## License
 
-[MIT](LICENSE). Third-party code and data (the wuffs decoder, the Tabler icons, Noctalia's default
-palette) are listed in [THIRD_PARTY.md](THIRD_PARTY.md).
+[MIT](LICENSE). Third-party code and data (the wuffs decoder, the Tabler icons, fzy, Noctalia's
+default palette, and algorithms/shaders adapted from Luciole) are listed in
+[THIRD_PARTY.md](THIRD_PARTY.md).
 
 ---
 

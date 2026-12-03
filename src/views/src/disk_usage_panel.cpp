@@ -28,6 +28,9 @@ constexpr float kPadding = 14.0F;
 constexpr float kRowHeight = 32.0F;
 constexpr float kTitleSize = 15.0F;
 constexpr float kTextSize = 13.0F;
+// draw_centered keeps 12 px free on each side of a label, so a button needs 24 px beyond its
+// text (and a little more for rounding) or the label is cut with an ellipsis.
+constexpr float kButtonPadding = 26.0F;
 constexpr float kSmallSize = 11.5F;
 constexpr float kButtonHeight = 28.0F;
 constexpr float kIconSize = 16.0F;
@@ -748,15 +751,15 @@ void DiskUsagePanel::draw(ui::Renderer& renderer, const ui::Rect& bounds,
     right = close_button_.x - 8.0F;
 
     const std::string rescan_label = core::tr("Rescan");
-    const float rescan_w = text_width(renderer, rescan_label, kTextSize) + 22.0F;
+    const float rescan_w = text_width(renderer, rescan_label, kTextSize) + kButtonPadding;
     rescan_button_ = {right - rescan_w, btn_y, rescan_w, kButtonHeight};
     draw_btn(rescan_button_, Button::rescan, rescan_label, false, !scanning());
     right = rescan_button_.x - 10.0F;
 
     const std::string sun_label = core::tr("Sunburst");
     const std::string tree_label = core::tr("Treemap");
-    const float sun_w = text_width(renderer, sun_label, kTextSize) + 22.0F;
-    const float tree_w = text_width(renderer, tree_label, kTextSize) + 22.0F;
+    const float sun_w = text_width(renderer, sun_label, kTextSize) + kButtonPadding;
+    const float tree_w = text_width(renderer, tree_label, kTextSize) + kButtonPadding;
     sunburst_button_ = {right - sun_w, btn_y, sun_w, kButtonHeight};
     treemap_button_ = {sunburst_button_.x - 4.0F - tree_w, btn_y, tree_w, kButtonHeight};
     draw_btn(treemap_button_, Button::treemap, tree_label, chart_mode_ == ChartMode::treemap);
@@ -996,8 +999,8 @@ void DiskUsagePanel::draw(ui::Renderer& renderer, const ui::Rect& bounds,
     const float fbtn_y = footer_y + ((kFooterHeight - kButtonHeight) * 0.5F);
     const std::string open_label = core::tr("Open Folder");
     const std::string trash_label = core::tr("Move to Trash");
-    const float open_w = text_width(renderer, open_label, kTextSize) + 22.0F;
-    const float trash_w = text_width(renderer, trash_label, kTextSize) + 22.0F;
+    const float open_w = text_width(renderer, open_label, kTextSize) + kButtonPadding;
+    const float trash_w = text_width(renderer, trash_label, kTextSize) + kButtonPadding;
     open_button_ = {card_.right() - kPadding - open_w, fbtn_y, open_w, kButtonHeight};
     trash_button_ = {open_button_.x - 8.0F - trash_w, fbtn_y, trash_w, kButtonHeight};
     const bool has_tree = snapshot_.tree != nullptr;

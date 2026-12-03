@@ -28,6 +28,7 @@
 #include "nordend/fs/erase.hpp"
 #include "nordend/fs/extract.hpp"
 #include "nordend/fs/icon.hpp"
+#include "nordend/fs/measure.hpp"
 #include "nordend/fs/operations.hpp"
 #include "nordend/fs/places.hpp"
 #include "nordend/fs/trash.hpp"
@@ -1253,6 +1254,55 @@ void Browser::show_places() {
                                                   .devices_hidden = {}});
     std::erase_if(shown, [this](const fs::Place& place) { return hidden_by_menu(place); });
     sidebar_.set_places(std::move(shown));
+    refresh_disk_usage();
+}
+
+void Browser::refresh_disk_usage() {
+    sidebar_space_job_.cancel();
+    std::vector<std::filesystem::path> mounts;
+    for (const fs::Place& place : sidebar_.places()) {
+        if (place.disk.mounted && !place.path.empty() &&
+            (place.section == fs::Place::Section::devices || place.key == "filesystem")) {
+            mounts.push_back(place.path);
+        }
+    }
+    if (mounts.empty()) {
+        sidebar_.set_disk_usage({});
+        return;
+    }
+    sidebar_space_job_ = pool_.submit(
+        core::Priority::prefetch,
+        [mounts = std::move(mounts)](const core::CancelToken& token) {
+            std::map<std::filesystem::path, float> usage;
+            for (const std::filesystem::path& path : mounts) {
+                if (token.cancelled()) {
+                    break;
+                }
+                if (fs::is_remote(path)) {
+                    continue;
+                }
+                struct statvfs info{};
+                if (::statvfs(path.c_str(), &info) != 0 || info.f_blocks == 0) {
+                    continue;
+                }
+                // Used / (used + available to non-root), matching df's percentage.
+                const std::uint64_t used =
+                    info.f_blocks >= info.f_bfree ? info.f_blocks - info.f_bfree : 0;
+                const std::uint64_t usable = used + info.f_bavail;
+                if (usable == 0) {
+                    continue;
+                }
+                const float fraction =
+                    static_cast<float>(static_cast<double>(used) / static_cast<double>(usable));
+                usage.emplace(path, std::clamp(fraction, 0.0F, 1.0F));
+            }
+            return usage;
+        },
+        [this, alive = alive_](std::map<std::filesystem::path, float> usage) {
+            if (*alive) {
+                sidebar_.set_disk_usage(std::move(usage));
+            }
+        });
 }
 
 bool Browser::hidden_by_menu(const fs::Place& place) const {
@@ -1692,6 +1742,7 @@ void Browser::forget_thumbnails(const fs::TransferRequest& request,
 
 void Browser::report_done(const fs::TransferRequest& request, const fs::TransferResult& result) {
     forget_thumbnails(request, result);
+    refresh_disk_usage();
     for_the_rest_.reset();
     copy_started_.reset();
     conflict_.close();
@@ -2299,6 +2350,7 @@ void Browser::start_inverse(const FileOperation& operation, Purpose purpose) {
 Browser::~Browser() {
     *alive_ = false;
     forget_job_.cancel();
+    sidebar_space_job_.cancel();
     loop_.remove(auto_scroll_timer_);
     loop_.remove(band_timer_);
 }

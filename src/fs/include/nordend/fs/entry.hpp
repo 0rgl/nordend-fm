@@ -28,8 +28,12 @@ struct Entry {
     // make_sort_key(name), made where the entry is read; made again when the name changes. Empty:
     // made at each comparison instead.
     std::string sort_key{};  // NOLINT(readability-redundant-member-init): GCC wants one
+    // Hidden even without a leading dot (root-owned lost+found at a mount root).
+    bool is_hidden{false};  // NOLINT(readability-redundant-member-init)
 
-    [[nodiscard]] bool hidden() const noexcept { return !name.empty() && name.front() == '.'; }
+    [[nodiscard]] bool hidden() const noexcept {
+        return is_hidden || (!name.empty() && name.front() == '.');
+    }
 
     [[nodiscard]] bool is_directory() const noexcept { return kind == EntryKind::directory; }
 };

@@ -325,6 +325,30 @@ TEST_CASE("places: mounts") {
     CHECK(places[0].section == Place::Section::devices);
 }
 
+TEST_CASE("places: bind mounts skipped, btrfs subvol kept, x-gvfs hints honored") {
+    CHECK_FALSE(nordend::fs::is_bind_mount("/", "rw"));
+    CHECK(nordend::fs::is_bind_mount("/sub/dir", "rw"));
+    CHECK_FALSE(nordend::fs::is_bind_mount("/@data", "rw,subvol=/@data"));
+    CHECK(nordend::fs::is_bind_mount("/@data/nested", "rw,subvol=/@data"));
+
+    const std::string mountinfo =
+        "22 1 0:21 / / rw - btrfs /dev/nvme0n1p2 rw,subvol=/@\n"
+        "38 27 8:0 /@data /mnt/data rw - btrfs /dev/sda1 rw,subvol=/@data\n"
+        "39 27 8:0 /sub/bind /mnt/bound rw - ext4 /dev/sda1 rw\n"
+        "40 27 8:1 / /mnt/hidden rw - ext4 /dev/sdb1 rw\n"
+        "41 27 8:2 / /srv/photos rw - ext4 /dev/sdc1 rw\n"
+        "42 27 8:3 / /mnt/plain rw - ext4 /dev/sdd1 rw\n";
+    const std::string fstab =
+        "# comment\n"
+        "/dev/sdb1 /mnt/hidden ext4 defaults,x-gvfs-hide 0 2\n"
+        "/dev/sdc1 /srv/photos ext4 defaults,x-gvfs-show,x-gvfs-name=My%20Photos 0 2\n"
+        "/dev/sdd1 /mnt/plain ext4 defaults,x-gvfs-name=Archive 0 2\n";
+    const std::vector<Place> places = nordend::fs::parse_mounts(mountinfo, fstab);
+    CHECK(labels(places) == std::vector<std::string>{"data", "My Photos", "Archive"});
+    CHECK(places[1].path == "/srv/photos");
+    CHECK(places[2].path == "/mnt/plain");
+}
+
 TEST_CASE("places: load, without user-dirs.dirs") {
     Home home;
     fs::create_directories(home.sources.config_home / "gtk-3.0");

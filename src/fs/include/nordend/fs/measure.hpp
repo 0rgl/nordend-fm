@@ -65,11 +65,6 @@ public:
     [[nodiscard]] const Tally& tally() const noexcept { return tally_; }
 
 private:
-    // Counts name in the folder parent (follow: through a symbolic link); the folder opened when
-    // it is one to enter, else nullptr. device: the file system measured (nullptr for a root).
-    DIR* visit(int parent, const char* name, bool follow, std::size_t depth, const dev_t* device);
-    void tell();
-
     MeasureOptions options_;
     const core::CancelToken& token_;
     Progress progress_;

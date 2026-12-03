@@ -4,12 +4,15 @@
 #include <cstdint>
 #include <filesystem>
 #include <format>
+#include <fstream>
 #include <string>
+#include <sys/sysmacros.h>
 #include <unistd.h>
 
 #include <doctest/doctest.h>
 
 #include "nordend/core/worker_pool.hpp"
+#include "nordend/fs/storage_kind.hpp"
 #include "temp_dir.hpp"
 
 using nordend::core::CancelToken;
@@ -166,4 +169,64 @@ TEST_CASE("fs types: network and removable FUSE classification") {
     CHECK(nordend::fs::is_removable_fs_type("fuse.ifuse"));
     CHECK_FALSE(nordend::fs::is_removable_fs_type("fuse.sshfs"));
     CHECK_FALSE(nordend::fs::is_removable_fs_type("vfat"));
+}
+
+TEST_CASE("storage_kind: mountinfo parsing and sysfs rotational flag") {
+    using nordend::fs::block_storage_kind;
+    using nordend::fs::mount_device;
+    using nordend::fs::StorageKind;
+
+    const std::string mountinfo =
+        "22 1 0:21 / / rw,relatime shared:1 - btrfs /dev/nvme0n1p2 rw\n"
+        "38 27 8:17 / /mnt/hdd rw,noatime - ext4 /dev/sdb1 rw\n";
+    const auto root_dev = mount_device(mountinfo, 22);
+    REQUIRE(root_dev.has_value());
+    CHECK(major(root_dev->device) == 0);
+    CHECK(minor(root_dev->device) == 21);
+    CHECK(root_dev->source == "/dev/nvme0n1p2");
+
+    const auto hdd_dev = mount_device(mountinfo, 38);
+    REQUIRE(hdd_dev.has_value());
+    CHECK(major(hdd_dev->device) == 8);
+    CHECK(minor(hdd_dev->device) == 17);
+    CHECK(hdd_dev->source == "/dev/sdb1");
+    CHECK_FALSE(mount_device(mountinfo, 999).has_value());
+
+    const TempDir sysfs;
+    fs::create_directories(sysfs.path / "devices/nvme0/nvme0n1/queue");
+    fs::create_directories(sysfs.path / "devices/nvme0/nvme0n1/nvme0n1p1");
+    fs::create_directories(sysfs.path / "devices/sda/queue");
+    fs::create_directories(sysfs.path / "dev/block");
+    std::ofstream{sysfs.path / "devices/nvme0/nvme0n1/queue/rotational"} << "0\n";
+    std::ofstream{sysfs.path / "devices/nvme0/nvme0n1/nvme0n1p1/partition"} << "1\n";
+    std::ofstream{sysfs.path / "devices/sda/queue/rotational"} << "1\n";
+    fs::create_directory_symlink(sysfs.path / "devices/nvme0/nvme0n1/nvme0n1p1",
+                                 sysfs.path / "dev/block/259:1");
+    fs::create_directory_symlink(sysfs.path / "devices/sda", sysfs.path / "dev/block/8:0");
+
+    CHECK(block_storage_kind(makedev(259, 1), sysfs.path) == StorageKind::solid_state);
+    CHECK(block_storage_kind(makedev(8, 0), sysfs.path) == StorageKind::spinning);
+    CHECK(block_storage_kind(makedev(99, 99), sysfs.path) == StorageKind::unknown);
+}
+
+TEST_CASE("measure: parallel walk counts a large nested tree accurately") {
+    const TempDir dir;
+    // > 4096 items across subdirectories to exercise helper threads.
+    constexpr int kFolders = 48;
+    constexpr int kFilesPerFolder = 100;
+    for (int d = 0; d < kFolders; ++d) {
+        const fs::path sub = dir.path / std::format("dir_{:02d}", d);
+        fs::create_directory(sub);
+        for (int f = 0; f < kFilesPerFolder; ++f) {
+            std::ofstream{sub / std::format("file_{:03d}", f)} << "1234";
+        }
+    }
+    // Cross-folder hard link counted once.
+    fs::create_hard_link(dir.path / "dir_00/file_000", dir.path / "dir_47/hardlink");
+
+    const Tally tally = nordend::fs::measure(dir.path, {}, CancelToken{});
+    CHECK(tally.folders == static_cast<std::uint64_t>(kFolders + 1));
+    CHECK(tally.files == static_cast<std::uint64_t>((kFolders * kFilesPerFolder) + 1));
+    CHECK(tally.bytes == static_cast<std::uint64_t>(kFolders * kFilesPerFolder * 4));
+    CHECK(tally.complete());
 }

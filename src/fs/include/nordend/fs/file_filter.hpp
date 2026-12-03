@@ -37,4 +37,22 @@ private:
     std::shared_ptr<const MimeDatabase> mime_;
 };
 
+// Concrete ".ext" suffix extracted from a glob pattern such as "*.png", "*.tar.gz" or
+// "*.[pP][nN][gG]"; empty for wildcards ("*", "*.*", "*.jp?") or invalid patterns.
+// Adapted from noctalia-dev/luciole (MIT).
+[[nodiscard]] std::string glob_extension(std::string_view pattern);
+
+// Preferred ".ext" extension for saving under filter (glob patterns first, then MIME types through
+// mime); empty for catch-all filters ("*", "*.*", "image/*", "*/*") or when none is concrete.
+[[nodiscard]] std::string primary_extension(const FileFilter& filter, const MimeDatabase* mime);
+
+// Byte length of the longest extension in filter that ends name (case aside, leaving a non-empty
+// stem); 0 when none matches or filter is a catch-all.
+[[nodiscard]] std::size_t matched_extension_length(const FileFilter& filter, std::string_view name,
+                                                   const MimeDatabase* mime);
+
+// Byte length of a recognised extension at the end of name (compound ".tar.*" or a known suffix in
+// mime, leaving a non-empty stem); 0 when none is recognised.
+[[nodiscard]] std::size_t known_extension_length(std::string_view name, const MimeDatabase* mime);
+
 }  // namespace nordend::fs

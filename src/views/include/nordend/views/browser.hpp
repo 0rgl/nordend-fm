@@ -987,6 +987,7 @@ private:
     void save_files_into(const std::filesystem::path& folder);
     void apply_pick_filter();
     void update_pick_items();
+    void sync_save_filter_from_name();
     void pick_item(std::size_t item, float x, float y);
     std::string pick_cursor_;  // folder + cursor name last seen (follow_pick_cursor)
     // F4: a terminal in the cursor's folder, else in the folder shown.

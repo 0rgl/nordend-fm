@@ -176,8 +176,8 @@ TEST_CASE("sidebar menu: Move Up, Move Down and Hide in a place's and a disk's m
         return out;
     };
     f.browser.place_menu(f.place("Home"), 10.0F, 10.0F);
-    CHECK(ids() == Names{"move_place_up", "move_place_down", "hide_place"});
-    CHECK_FALSE(f.browser.context_menu().items()[0].enabled);  // first already
+    CHECK(ids() == Names{"disk_usage", "move_place_up", "move_place_down", "hide_place"});
+    CHECK_FALSE(f.browser.context_menu().items()[1].enabled);  // first already
     f.browser.context_menu().close();
     f.browser.place_menu(f.place("stick"), 10.0F, 10.0F);  // no name, no udisks2: no menu
     CHECK_FALSE(f.browser.context_menu().is_open());

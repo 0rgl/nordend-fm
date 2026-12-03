@@ -20,6 +20,8 @@ add_library(nordend_views
     src/conflict_dialog.cpp
     src/context_menu.cpp
     src/details_view.cpp
+    src/disk_usage_layout.cpp
+    src/disk_usage_panel.cpp
     src/file_clipboard.cpp
     src/draw_helpers.cpp
     src/folder.cpp

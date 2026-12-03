@@ -166,6 +166,91 @@ void main() {
 )glsl";
 
 // Images: one textured quad, cut to a rounded box with the same distance function as the boxes.
+constexpr const char* kSunburstVertexShader = R"glsl(#version 300 es
+// Annular sector SDF instanced renderer. Adapted from noctalia-dev/luciole (MIT).
+layout(location = 0) in vec2 a_corner;
+layout(location = 1) in vec4 a_rect;           // physical x, y, width, height
+layout(location = 2) in vec4 a_center_radii;   // physical cx, cy, innerR, outerR
+layout(location = 3) in vec4 a_angles_border;  // startA, sweepA, borderWidthPx, aaPx
+layout(location = 4) in vec4 a_fill;           // straight RGBA
+layout(location = 5) in vec4 a_border;         // straight RGBA
+
+uniform vec2 u_viewport;
+
+out vec2 v_pos;
+flat out vec4 v_center_radii;
+flat out vec4 v_angles_border;
+flat out vec4 v_fill;
+flat out vec4 v_border;
+
+void main() {
+    vec2 pos = a_rect.xy + a_corner * a_rect.zw;
+    v_pos = pos;
+    v_center_radii = a_center_radii;
+    v_angles_border = a_angles_border;
+    v_fill = a_fill;
+    v_border = a_border;
+    vec2 ndc = pos / u_viewport * 2.0 - 1.0;
+    gl_Position = vec4(ndc.x, -ndc.y, 0.0, 1.0);
+}
+)glsl";
+
+constexpr const char* kSunburstFragmentShader = R"glsl(#version 300 es
+precision highp float;
+
+in vec2 v_pos;
+flat in vec4 v_center_radii;
+flat in vec4 v_angles_border;
+flat in vec4 v_fill;
+flat in vec4 v_border;
+
+out vec4 o_color;
+
+const float TWO_PI = 6.28318530718;
+
+void main() {
+    vec2 p = v_pos - v_center_radii.xy;
+    float r = length(p);
+    float inner_r = v_center_radii.z;
+    float outer_r = v_center_radii.w;
+    float radial_dist = max(r - outer_r, inner_r - r);
+
+    float sector_dist = radial_dist;
+    float start_a = v_angles_border.x;
+    float sweep_a = v_angles_border.y;
+
+    if (sweep_a < TWO_PI - 0.0005) {
+        float mid_a = start_a + sweep_a * 0.5;
+        float half_a = sweep_a * 0.5;
+        float c = cos(mid_a);
+        float s = sin(mid_a);
+        vec2 q = vec2(p.x * c + p.y * s, -p.x * s + p.y * c);
+        q.x = abs(q.x);
+        vec2 n = vec2(cos(half_a), sin(half_a));
+        sector_dist = max(radial_dist, dot(q, n));
+    }
+
+    float aa = v_angles_border.w;
+    float outer_cov = 1.0 - smoothstep(-aa, aa, sector_dist);
+    if (outer_cov <= 0.0) {
+        discard;
+    }
+
+    float bw = max(v_angles_border.z, 0.0);
+    float inner_cov = bw > 0.0 ? (1.0 - smoothstep(-aa, aa, sector_dist + bw)) : outer_cov;
+    float border_cov = clamp(outer_cov - inner_cov, 0.0, 1.0);
+
+    float fill_a = inner_cov * v_fill.a;
+    float border_a = border_cov * v_border.a;
+    float alpha = fill_a + border_a;
+    if (alpha <= 0.0) {
+        discard;
+    }
+    vec3 rgb = v_fill.rgb * fill_a + v_border.rgb * border_a;
+    o_color = vec4(rgb, alpha);
+}
+)glsl";
+
 constexpr const char* kImageVertexShader = R"glsl(#version 300 es
 layout(location = 0) in vec2 a_corner;
 layout(location = 1) in vec4 a_rect;   // physical x, y, width, height
@@ -506,6 +591,15 @@ struct ImageInstance {
     float opacity;
 };
 
+// Mirrors the per-instance attributes of the sunburst shader.
+struct SunburstInstance {
+    std::array<float, 4> rect;
+    std::array<float, 4> center_radii;
+    std::array<float, 4> angles_border;
+    std::array<float, 4> fill;
+    std::array<float, 4> border;
+};
+
 // Mirrors the per-instance attributes of the glyph shader.
 struct Renderer::GlyphInstance {
     std::array<float, 4> rect;
@@ -534,10 +628,19 @@ struct Renderer::Gl {
         {2, 4, offsetof(ImageInstance, radii)},
         {3, 1, offsetof(ImageInstance, opacity)},
     }};
+    static constexpr std::array<Attribute, 5> kSunburstAttributes{{
+        {1, 4, offsetof(SunburstInstance, rect)},
+        {2, 4, offsetof(SunburstInstance, center_radii)},
+        {3, 4, offsetof(SunburstInstance, angles_border)},
+        {4, 4, offsetof(SunburstInstance, fill)},
+        {5, 4, offsetof(SunburstInstance, border)},
+    }};
 
     Pipeline boxes{kBoxVertexShader, kBoxFragmentShader, kBoxAttributes, sizeof(BoxInstance)};
     Pipeline images{kImageVertexShader, kImageFragmentShader, kImageAttributes,
                     sizeof(ImageInstance)};
+    Pipeline sunburst{kSunburstVertexShader, kSunburstFragmentShader, kSunburstAttributes,
+                      sizeof(SunburstInstance)};
     Pipeline glyphs{kGlyphVertexShader, kGlyphFragmentShader, kGlyphAttributes,
                     sizeof(GlyphInstance)};
     GLint frame_content_uniform{glGetUniformLocation(boxes.program(), "u_frame_content")};
@@ -907,6 +1010,60 @@ void Renderer::draw_image(const Texture& texture, const Rect& rect, const Corner
     glBindTexture(GL_TEXTURE_2D, texture.id());
     gl_->images.draw(&instance, 1, sizeof(ImageInstance), view_width_, view_height_);
     touch(x0 - 1.0F, y0 - 1.0F, x1 + 1.0F, y1 + 1.0F, hash_of(instance, mix(3, texture.serial())));
+}
+
+void Renderer::draw_sunburst_sectors(float center_x, float center_y,
+                                     std::span<const SunburstSectorDraw> sectors, float opacity) {
+    if (sectors.empty() || opacity <= 0.0F) {
+        return;
+    }
+    const float cx = center_x * scale_;
+    const float cy = center_y * scale_;
+    constexpr float kAaPx = 0.65F;
+    std::vector<SunburstInstance> batch;
+    batch.reserve(std::min(sectors.size(), kMaxInstancesPerDraw));
+    float max_outer = 0.0F;
+    std::uint64_t hash = mix(4, hash_of(cx));
+    hash = mix(hash, hash_of(cy));
+
+    flush();  // paint order: what is pending goes first
+    const auto emit = [&] {
+        if (batch.empty()) {
+            return;
+        }
+        gl_->sunburst.draw(batch.data(), batch.size(), sizeof(SunburstInstance), view_width_,
+                           view_height_);
+        batch.clear();
+    };
+
+    for (const SunburstSectorDraw& sector : sectors) {
+        if (sector.outer_radius <= sector.inner_radius || sector.sweep_angle <= 0.0F) {
+            continue;
+        }
+        const float inner_r = std::max(0.0F, sector.inner_radius * scale_);
+        const float outer_r = sector.outer_radius * scale_;
+        max_outer = std::max(max_outer, outer_r);
+        const float pad = outer_r + 2.0F;
+        const SunburstInstance instance{
+            .rect = {cx - pad, cy - pad, pad * 2.0F, pad * 2.0F},
+            .center_radii = {cx, cy, inner_r, outer_r},
+            .angles_border = {sector.start_angle, sector.sweep_angle,
+                              std::max(0.0F, sector.border_width * scale_), kAaPx},
+            .fill = {sector.fill.r, sector.fill.g, sector.fill.b, sector.fill.a * opacity},
+            .border = {sector.border.r, sector.border.g, sector.border.b,
+                       sector.border.a * opacity},
+        };
+        hash = hash_of(instance, hash);
+        batch.push_back(instance);
+        if (batch.size() == kMaxInstancesPerDraw) {
+            emit();
+        }
+    }
+    emit();
+    if (max_outer > 0.0F) {
+        const float pad = max_outer + 2.0F;
+        touch(cx - pad, cy - pad, cx + pad, cy + pad, hash);
+    }
 }
 
 float Renderer::draw_text(std::string_view utf8, float x, float y, float size, Color color,

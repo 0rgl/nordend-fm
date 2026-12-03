@@ -269,9 +269,9 @@ TEST_CASE("context menu: the items for one entry, several, empty space; paste on
     f.select({"sub"});
     CHECK(f.press(key(XKB_KEY_F10, {.shift = true})));
     CHECK(ids(f.menu().items()) == Names{"open", "open_with", "open_tab", "open_terminal",
-                                         "add_bookmark", "compress_zip", "compress_tar", "copy",
-                                         "cut", "-paste", "create_link", "rename", "batch_rename",
-                                         "trash", "erase", "sort"});
+                                         "add_bookmark", "disk_usage", "compress_zip",
+                                         "compress_tar", "copy", "cut", "-paste", "create_link",
+                                         "rename", "batch_rename", "trash", "erase", "sort"});
 
     // Copy from the menu; then Paste can be chosen, here and on empty space.
     f.choose("copy");
@@ -280,7 +280,7 @@ TEST_CASE("context menu: the items for one entry, several, empty space; paste on
     f.select({});
     CHECK(f.press(key(XKB_KEY_Menu)));
     CHECK(ids(f.menu().items()) == Names{"new_folder", "new_file", "paste", "add_bookmark",
-                                         "open_terminal", "copy_path", "sort"});
+                                         "open_terminal", "copy_path", "disk_usage", "sort"});
     REQUIRE(f.settle());  // the templates looked for: none
     CHECK(ids(f.menu().items()[1].children) == Names{"empty_file"});
 }
@@ -351,7 +351,8 @@ TEST_CASE("context menu: config.toml's actions where they fit, grouped, run on t
     f.select({});
     CHECK(f.press(key(XKB_KEY_Menu)));
     CHECK(ids(f.menu().items()) == Names{"new_folder", "new_file", "-paste", "add_bookmark",
-                                         "open_terminal", "copy_path", "action:4", "sort"});
+                                         "open_terminal", "copy_path", "disk_usage", "action:4",
+                                         "sort"});
     f.choose("action:4");
     REQUIRE(ran.size() == 2);
     CHECK(ran[1] == std::pair<std::string, Names>{"Shell Here", {"photos"}});

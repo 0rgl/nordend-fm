@@ -22,6 +22,7 @@ add_executable(nordend-tests
     drag_drop_test.cpp
     directory_model_test.cpp
     directory_test.cpp
+    disk_usage_test.cpp
     dng_test.cpp
     event_loop_test.cpp
     file_watcher_test.cpp

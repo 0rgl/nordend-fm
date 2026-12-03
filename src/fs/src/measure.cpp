@@ -68,7 +68,56 @@ std::string mount_type_of(std::string_view mountinfo, dev_t device) {
 
 }  // namespace
 
+bool is_network_fs_type(std::string_view type) {
+    static constexpr std::array<std::string_view, 32> kNetworkTypes{
+        "nfs",
+        "nfs4",
+        "cifs",
+        "smb3",
+        "smbfs",
+        "ncpfs",
+        "9p",
+        "afs",
+        "ceph",
+        "coda",
+        "davfs",
+        "glusterfs",
+        "lustre",
+        "orangefs",
+        "pvfs2",
+        "fuse.afpfs",
+        "fuse.ceph",
+        "fuse.curlftpfs",
+        "fuse.davfs",
+        "fuse.davfs2",
+        "fuse.ftpfs",
+        "fuse.gcsfuse",
+        "fuse.glusterfs",
+        "fuse.google-drive-ocamlfuse",
+        "fuse.kio-fuse",
+        "fuse.onedrive",
+        "fuse.rclone",
+        "fuse.s3fs",
+        "fuse.s3ql",
+        "fuse.sftp",
+        "fuse.smbnetfs",
+        "fuse.sshfs",
+    };
+    return std::ranges::find(kNetworkTypes, type) != kNetworkTypes.end();
+}
+
+bool is_removable_fs_type(std::string_view type) {
+    static constexpr std::array<std::string_view, 6> kRemovableTypes{
+        "fuse.gphotofs", "fuse.ifuse",  "fuse.jmtpfs",
+        "fuse.mtpfs",    "fuse.obexfs", "fuse.simple-mtpfs",
+    };
+    return std::ranges::find(kRemovableTypes, type) != kRemovableTypes.end();
+}
+
 bool is_remote_type(std::int64_t magic, std::string_view mount_type) {
+    if (!mount_type.empty() && is_network_fs_type(mount_type)) {
+        return true;
+    }
     const auto type = static_cast<std::uint32_t>(magic);
     if (type == kFuse) {
         return mount_type != "fuseblk";

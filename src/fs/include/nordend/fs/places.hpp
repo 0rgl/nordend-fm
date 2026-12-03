@@ -50,8 +50,10 @@ struct PlaceSources {
     std::filesystem::path home;
     std::filesystem::path config_home;  // user-dirs.dirs and gtk-3.0/bookmarks are in it
     std::filesystem::path mountinfo{"/proc/self/mountinfo"};
+    // Optional /etc/fstab (set by from_environment()) for x-gvfs-show, x-gvfs-hide and x-gvfs-name.
+    std::filesystem::path fstab{};  // NOLINT(readability-redundant-member-init)
 
-    // $HOME, $XDG_CONFIG_HOME (or ~/.config).
+    // $HOME, $XDG_CONFIG_HOME (or ~/.config), /etc/fstab.
     [[nodiscard]] static PlaceSources from_environment();
 };
 
@@ -112,9 +114,14 @@ struct UserDir {
                                                        const std::filesystem::path& folder,
                                                        int step);
 
-// The mount points in /proc/self/mountinfo's text under /run/media, /media and /mnt: where
-// removable and data disks land. Octal escapes (\040 for a space) decoded.
-[[nodiscard]] std::vector<Place> parse_mounts(std::string_view text);
+// True when a mountinfo entry's root field names a bind mount rather than a file system root or
+// a btrfs subvolume (where options carry subvol=<root>). Adapted from noctalia-dev/luciole (MIT).
+[[nodiscard]] bool is_bind_mount(std::string_view root, std::string_view options);
+
+// The mount points in /proc/self/mountinfo's text under /run/media, /media and /mnt (plus entries
+// marked x-gvfs-show, minus bind mounts and x-gvfs-hide). Octal escapes (\040 for a space) decoded;
+// x-gvfs-name overrides the label. Optional fstab text supplies x-gvfs-* options stripped by mount.
+[[nodiscard]] std::vector<Place> parse_mounts(std::string_view text, std::string_view fstab = {});
 
 // Every place, in the order the sidebar shows them: home, the user dirs that exist (Desktop,
 // Documents, Downloads, Music, Pictures, Videos; without user-dirs.dirs, the folders with those

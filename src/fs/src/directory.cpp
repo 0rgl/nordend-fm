@@ -76,6 +76,28 @@ bool stat_entry(int dir_fd, Entry& entry) {
     return true;
 }
 
+// True when dir_fd is the root of a mounted file system (its device differs from "..", or it is
+// "/" where "." and ".." share the same inode). Adapted from noctalia-dev/luciole (MIT).
+bool is_mount_root(int dir_fd) {
+    struct stat here{};
+    struct stat parent{};
+    if (fstat(dir_fd, &here) != 0 || fstatat(dir_fd, "..", &parent, 0) != 0) {
+        return false;
+    }
+    return here.st_dev != parent.st_dev ||
+           (here.st_dev == parent.st_dev && here.st_ino == parent.st_ino);
+}
+
+// A mount root's root-owned lost+found directory is hidden unless dotfiles are shown.
+bool is_hidden_lost_found(int dir_fd, bool mount_root, std::string_view name) {
+    if (!mount_root || name != "lost+found") {
+        return false;
+    }
+    struct stat info{};
+    return fstatat(dir_fd, "lost+found", &info, AT_SYMLINK_NOFOLLOW | AT_NO_AUTOMOUNT) == 0 &&
+           S_ISDIR(info.st_mode) && info.st_uid == 0 && info.st_gid == 0;
+}
+
 // The type when the kind or the name decides it (no file read), else the name's best guess.
 void type_without_content(const MimeDatabase& db, Entry& entry) {
     switch (entry.kind) {
@@ -109,6 +131,7 @@ ReadResult read_directory(const std::filesystem::path& path, const core::CancelT
         return result;
     }
     const int dir_fd = dirfd(dir.get());
+    const bool mount_root = is_mount_root(dir_fd);
     result.writable = faccessat(dir_fd, ".", W_OK, AT_EACCESS) == 0;
     std::size_t chunk_size = std::max<std::size_t>(options.first_chunk, 1);
     std::vector<Entry> chunk;
@@ -133,6 +156,9 @@ ReadResult read_directory(const std::filesystem::path& path, const core::CancelT
         Entry entry{.name = std::string{name}};
         if (!stat_entry(dir_fd, entry)) {
             continue;
+        }
+        if (is_hidden_lost_found(dir_fd, mount_root, name)) {
+            entry.is_hidden = true;
         }
         if (options.mime) {
             type_without_content(*options.mime, entry);
@@ -167,10 +193,14 @@ std::vector<std::optional<Entry>> read_entries(const std::filesystem::path& path
     if (dir_fd < 0) {
         return result;
     }
+    const bool mount_root = is_mount_root(dir_fd);
     for (std::size_t i = 0; i < names.size(); ++i) {
         Entry entry{.name = names[i]};
         if (!stat_entry(dir_fd, entry)) {
             continue;  // gone
+        }
+        if (is_hidden_lost_found(dir_fd, mount_root, entry.name)) {
+            entry.is_hidden = true;
         }
         if (options.mime) {
             type_without_content(*options.mime, entry);

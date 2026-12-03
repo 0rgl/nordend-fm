@@ -122,6 +122,14 @@ void Sidebar::set_places(std::vector<fs::Place> places) {
     redraw_();
 }
 
+void Sidebar::set_disk_usage(std::map<std::filesystem::path, float> usage) {
+    if (usage == disk_usage_) {
+        return;
+    }
+    disk_usage_ = std::move(usage);
+    redraw_();
+}
+
 void Sidebar::set_tree(std::unique_ptr<FolderTree> tree) {
     tree_ = std::move(tree);
     if (tree_) {
@@ -390,8 +398,33 @@ void Sidebar::draw(ui::Renderer& renderer, const ui::Rect& bounds, const theme::
             continue;
         }
         const std::string name = own ? place_label(place) : row.folder.filename().string();
-        renderer.draw_text(name, bounds.x + kTextLeft + left, y + 8.0F, kTextSize, text,
-                           std::max(1.0F, text_room), ui::Ellipsis::middle);
+        std::optional<float> usage;
+        if (own && place.disk.mounted && !place.path.empty() &&
+            (place.section == fs::Place::Section::devices || place.key == "filesystem")) {
+            if (const auto found = disk_usage_.find(place.path); found != disk_usage_.end()) {
+                usage = std::clamp(found->second, 0.0F, 1.0F);
+            }
+        }
+        renderer.draw_text(name, bounds.x + kTextLeft + left, y + (usage ? 5.5F : 8.0F), kTextSize,
+                           text, std::max(1.0F, text_room), ui::Ellipsis::middle);
+        if (usage && text_room > 8.0F) {
+            constexpr float kBarHeight = 2.0F;
+            constexpr float kWarnFraction = 0.90F;
+            const float bar_x = bounds.x + kTextLeft + left;
+            const float bar_y = y + kRowHeight - 5.0F;
+            const ui::Color track = is_cursor ? palette.on_primary.with_alpha(0.25F)
+                                              : palette.outline_variant.with_alpha(0.55F);
+            const ui::Color used_color = *usage >= kWarnFraction
+                                             ? palette.error
+                                             : (is_cursor ? palette.on_primary : palette.primary);
+            renderer.draw_box({bar_x, bar_y, text_room, kBarHeight},
+                              {.fill = track, .radius = ui::Corners::all(1.0F)});
+            const float fill_w = text_room * (*usage);
+            if (fill_w >= 1.0F) {
+                renderer.draw_box({bar_x, bar_y, fill_w, kBarHeight},
+                                  {.fill = used_color, .radius = ui::Corners::all(1.0F)});
+            }
+        }
     }
     if (bookmark_drop_) {
         // After the last bookmark, or where the first one would go: after the places.

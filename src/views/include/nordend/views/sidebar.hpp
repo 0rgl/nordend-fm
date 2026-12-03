@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <filesystem>
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <span>
@@ -69,6 +70,14 @@ public:
     [[nodiscard]] std::optional<ui::Rect> eject_icon(const std::filesystem::path& path) const;
 
     void set_places(std::vector<fs::Place> places);
+
+    // Used-space fraction (0..1) per mount point for mounted devices; shown as a thin bar under
+    // the label (error colour at >= 0.90). Empty entries show no bar.
+    void set_disk_usage(std::map<std::filesystem::path, float> usage);
+
+    [[nodiscard]] const std::map<std::filesystem::path, float>& disk_usage() const noexcept {
+        return disk_usage_;
+    }
 
     // The folder tree under the places ([sidebar] tree); nullptr: none.
     void set_tree(std::unique_ptr<FolderTree> tree);
@@ -245,6 +254,7 @@ private:
     std::optional<std::size_t> hovered_eject_;
     MenuHandler menu_;
     std::vector<fs::Place> places_;
+    std::map<std::filesystem::path, float> disk_usage_;
     std::vector<Row> rows_;
     float content_height_{0.0F};
     std::optional<std::size_t> current_;  // the place holding the folder shown, as last drawn

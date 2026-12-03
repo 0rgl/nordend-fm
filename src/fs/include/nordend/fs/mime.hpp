@@ -87,6 +87,20 @@ public:
     // e.g. "package-x-generic" for archives, "image-x-generic" for images.
     [[nodiscard]] std::string generic_icon(MimeId mime) const;
 
+    // A concrete ".ext" suffix from shared-mime-info's globs2, with its weight.
+    struct Extension {
+        int weight{0};
+        std::string text;  // starts with '.', lowercase when case-insensitive
+    };
+
+    // Concrete "*.ext" extensions registered for mime, in globs2 order (highest-priority directory
+    // first when duplicated), deduplicated ignoring ASCII case.
+    [[nodiscard]] std::vector<Extension> extensions(MimeId mime) const;
+
+    // True when suffix (e.g. ".png", ".tar.gz", ignoring ASCII case) is a known concrete extension
+    // in shared-mime-info's globs2.
+    [[nodiscard]] bool has_known_extension(std::string_view suffix) const;
+
     [[nodiscard]] std::size_t glob_count() const noexcept;
     [[nodiscard]] std::size_t magic_count() const noexcept;
 

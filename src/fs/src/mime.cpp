@@ -724,6 +724,45 @@ std::string MimeDatabase::generic_icon(MimeId mime) const {
                                            : std::string{type.substr(0, slash)} + "-x-generic";
 }
 
+std::vector<MimeDatabase::Extension> MimeDatabase::extensions(MimeId mime) const {
+    std::vector<Extension> out;
+    if (mime == kUnknownMime) {
+        return out;
+    }
+    // Iterate in reverse so higher-priority directories (added later) appear first, while keeping
+    // globs2 file order within the same directory by scanning globs directly.
+    for (const Glob& glob : impl_->globs) {
+        if (glob.mime != mime || !glob.pattern.starts_with("*.") || glob.pattern.size() < 3) {
+            continue;
+        }
+        const std::string_view suffix = std::string_view{glob.pattern}.substr(1);
+        if (has_wildcard(suffix) || suffix.find('/') != std::string_view::npos ||
+            suffix.find('\\') != std::string_view::npos ||
+            suffix.find("..") != std::string_view::npos || suffix.back() == '.') {
+            continue;
+        }
+        const std::string lower = ascii_lower(suffix);
+        const auto existing = std::ranges::find_if(
+            out, [&](const Extension& item) { return ascii_lower(item.text) == lower; });
+        if (existing == out.end()) {
+            out.push_back({.weight = glob.weight, .text = std::string{suffix}});
+        } else if (glob.weight > existing->weight) {
+            existing->weight = glob.weight;
+        }
+    }
+    return out;
+}
+
+bool MimeDatabase::has_known_extension(std::string_view suffix) const {
+    if (suffix.size() < 2 || suffix.front() != '.') {
+        return false;
+    }
+    if (impl_->suffix.contains(suffix)) {
+        return true;
+    }
+    return impl_->suffix.contains(ascii_lower(suffix));
+}
+
 std::size_t MimeDatabase::glob_count() const noexcept { return impl_->globs.size(); }
 
 std::size_t MimeDatabase::magic_count() const noexcept { return impl_->magic.size(); }

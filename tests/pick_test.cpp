@@ -638,3 +638,79 @@ TEST_CASE("pick: selecting by name works when opening, not while saving") {
         return item.id == "command:select_pattern";
     }));
 }
+
+TEST_CASE("file filter: primary_extension, matched_extension_length and known_extension_length") {
+    using nordend::fs::glob_extension;
+    using nordend::fs::known_extension_length;
+    using nordend::fs::matched_extension_length;
+    using nordend::fs::primary_extension;
+
+    CHECK(glob_extension("*.png") == ".png");
+    CHECK(glob_extension("*.tar.gz") == ".tar.gz");
+    CHECK(glob_extension("*.[pP][nN][gG]") == ".png");
+    CHECK(glob_extension("*").empty());
+    CHECK(glob_extension("*.*").empty());
+    CHECK(glob_extension("*.jp?").empty());
+    CHECK(glob_extension("*.a..b").empty());
+
+    const FileFilter png{.label = "PNG", .globs = {"*.png"}, .types = {}};
+    const FileFilter jpeg{.label = "JPEG", .globs = {}, .types = {"image/jpeg"}};
+    const FileFilter all{.label = "All", .globs = {"*"}, .types = {}};
+    const FileFilter any_image{.label = "Images", .globs = {}, .types = {"image/*"}};
+
+    CHECK(primary_extension(png, mime().get()) == ".png");
+    const std::string jpeg_ext = primary_extension(jpeg, mime().get());
+    CHECK((jpeg_ext == ".jpeg" || jpeg_ext == ".jpg"));
+    CHECK(primary_extension(all, mime().get()).empty());
+    CHECK(primary_extension(any_image, mime().get()).empty());
+
+    CHECK(matched_extension_length(png, "shot.PNG", mime().get()) == 4);
+    CHECK(matched_extension_length(png, ".png", mime().get()) == 0);
+    CHECK(matched_extension_length(jpeg, "photo.jpg", mime().get()) == 4);
+    CHECK(matched_extension_length(all, "photo.jpg", mime().get()) == 0);
+
+    CHECK(known_extension_length("backup.tar.gz", mime().get()) == 7);
+    CHECK(known_extension_length("photo.png", mime().get()) == 4);
+    CHECK(known_extension_length("report.2026", mime().get()) == 0);
+    CHECK(known_extension_length(".bashrc", mime().get()) == 0);
+}
+
+TEST_CASE("pick: saving updates extension with filter, switches filter on type and appends bare") {
+    Fixture f;
+    const FileFilter png{.label = "PNG", .globs = {"*.png"}, .types = {}};
+    const FileFilter txt{.label = "Text", .globs = {"*.txt"}, .types = {}};
+    const FileFilter all{.label = "All files", .globs = {"*"}, .types = {}};
+    Browser::Pick options;
+    options.save = true;
+    options.name = "export.png";
+    options.filters = {png, txt, all};
+    options.filter = 0;
+    f.pick(options);
+
+    // Changing the filter swaps the extension while keeping the stem.
+    f.browser.set_pick_filter(1);
+    CHECK(f.browser.pick_bar().name() == "export.txt");
+    CHECK(f.browser.pick_filter() == 1);
+
+    // Switching to catch-all leaves the extension alone.
+    f.browser.set_pick_filter(2);
+    CHECK(f.browser.pick_bar().name() == "export.txt");
+
+    // Switching back to PNG replaces the known .txt extension.
+    f.browser.set_pick_filter(0);
+    CHECK(f.browser.pick_bar().name() == "export.png");
+
+    // Typing an explicit extension switches the active filter to match.
+    f.press(XKB_KEY_a, {.ctrl = true});
+    f.type("draft.txt");
+    CHECK(f.browser.pick_filter() == 1);
+
+    // Saving a bare name appends the active filter's primary extension.
+    f.browser.set_pick_filter(0);
+    f.press(XKB_KEY_a, {.ctrl = true});
+    f.type("untitled");
+    f.press(XKB_KEY_Return);
+    REQUIRE(f.chosen.size() == 1);
+    CHECK(f.chosen[0] == std::vector<stdfs::path>{f.root / "untitled.png"});
+    CHECK(f.filters[0] == 0);
+}

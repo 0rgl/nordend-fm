@@ -801,6 +801,7 @@ void Browser::paste_text() {
                              sidebar_.paste(*text);
                          } else {
                              pick_bar_.paste(*text);  // nothing unless its name has the keyboard
+                             sync_save_filter_from_name();
                          }
                      });
         return;
@@ -832,6 +833,9 @@ bool Browser::text_field_key(const ui::KeyEvent& event) {
         text = cut ? sidebar_.cut() : sidebar_.field().selected_text();
     } else if (pick_bar_.name_focused()) {
         text = cut ? pick_bar_.cut() : pick_bar_.field().selected_text();
+        if (cut) {
+            sync_save_filter_from_name();
+        }
     }
     if (!text.empty()) {
         copy_text(std::move(text));
@@ -5595,6 +5599,7 @@ bool Browser::take_key(const ui::KeyEvent& event, Clock::time_point now) {
             return true;
         }
         if (pick_bar_.name_key(event)) {
+            sync_save_filter_from_name();
             return true;
         }
     }
@@ -5940,8 +5945,55 @@ void Browser::set_pick_filter(std::size_t index) {
     if (!pick_ || index >= pick_->filters.size() || index == pick_->filter) {
         return;
     }
+    const std::size_t previous = pick_->filter;
     pick_->filter = index;
     apply_pick_filter();
+    if (pick_->save && pick_->files.empty()) {
+        const std::string extension = fs::primary_extension(pick_->filters.at(index), mime_.get());
+        const std::string& current = pick_bar_.name();
+        if (!extension.empty() && !current.empty()) {
+            std::size_t cut_len =
+                fs::matched_extension_length(pick_->filters.at(previous), current, mime_.get());
+            if (cut_len == 0) {
+                cut_len = fs::known_extension_length(current, mime_.get());
+            }
+            if (cut_len < current.size()) {
+                const std::string stem = current.substr(0, current.size() - cut_len);
+                if (!stem.empty() && stem != "." && stem != "..") {
+                    pick_bar_.set_name(stem + extension);
+                }
+            }
+        }
+    }
+}
+
+void Browser::sync_save_filter_from_name() {
+    if (!pick_ || !pick_->save || !pick_->files.empty() || pick_->filters.size() < 2) {
+        return;
+    }
+    const std::string& name = pick_bar_.name();
+    if (name.empty()) {
+        return;
+    }
+    const std::size_t current_match =
+        fs::matched_extension_length(pick_->filters.at(pick_->filter), name, mime_.get());
+    std::size_t best_index = pick_->filter;
+    std::size_t best_length = current_match;
+    for (std::size_t i = 0; i < pick_->filters.size(); ++i) {
+        if (i == pick_->filter) {
+            continue;
+        }
+        const std::size_t length =
+            fs::matched_extension_length(pick_->filters[i], name, mime_.get());
+        if (length > best_length) {
+            best_length = length;
+            best_index = i;
+        }
+    }
+    if (best_index != pick_->filter) {
+        pick_->filter = best_index;
+        apply_pick_filter();
+    }
 }
 
 void Browser::set_pick_choice(std::size_t choice, std::string option) {
@@ -6062,6 +6114,7 @@ void Browser::follow_pick_cursor() {
     pick_cursor_ = key;
     if (same_folder && cursor != nullptr && !cursor->is_directory()) {
         pick_bar_.set_name(cursor->name);
+        sync_save_filter_from_name();
     }
 }
 
@@ -6132,7 +6185,7 @@ void Browser::save_pick() {
     if (!pick_ || !folder) {
         return;
     }
-    const std::string name = pick_bar_.name();
+    std::string name = pick_bar_.name();
     if (name.empty() || name == "." || name == "..") {
         show_message(core::tr("Type a name for the file"), false);
         pick_bar_.set_name_focused(true);
@@ -6151,7 +6204,7 @@ void Browser::save_pick() {
         show_message(core::tr("Nothing can be saved inside an archive"), false);
         return;
     }
-    const std::filesystem::path target = folder->path() / name;
+    std::filesystem::path target = folder->path() / name;
     std::error_code error;
     const std::filesystem::file_status status = std::filesystem::status(target, error);
     if (std::filesystem::is_directory(status)) {
@@ -6159,6 +6212,18 @@ void Browser::save_pick() {
         open(target);  // a folder's name: into it, as a chooser does
         pick_bar_.set_name(proposed);
         return;
+    }
+    sync_save_filter_from_name();
+    if (!pick_->filters.empty()) {
+        const fs::FileFilter& active = pick_->filters.at(pick_->filter);
+        if (fs::matched_extension_length(active, name, mime_.get()) == 0 &&
+            fs::known_extension_length(name, mime_.get()) == 0) {
+            if (const std::string ext = fs::primary_extension(active, mime_.get()); !ext.empty()) {
+                name += ext;
+                pick_bar_.set_name(name);
+                target = folder->path() / name;
+            }
+        }
     }
     if (!std::filesystem::exists(std::filesystem::symlink_status(target, error))) {
         choose({target});

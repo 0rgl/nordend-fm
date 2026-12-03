@@ -14,10 +14,12 @@ add_library(nordend_fs
     src/mime.cpp
     src/operations.cpp
     src/origin.cpp
+    src/parallel_walk.cpp
     src/permissions.cpp
     src/places.cpp
     src/scripts.cpp
     src/sort.cpp
+    src/storage_kind.cpp
     src/transfer.cpp
     src/transfer_queue.cpp
     src/trash.cpp

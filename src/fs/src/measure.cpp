@@ -7,6 +7,8 @@
 #include <dirent.h>
 #include <fcntl.h>
 #include <format>
+#include <memory>
+#include <mutex>
 #include <string>
 #include <string_view>
 #include <sys/stat.h>
@@ -17,7 +19,9 @@
 #include <utility>
 #include <vector>
 
+#include "nordend/fs/parallel_walk.hpp"
 #include "nordend/fs/places.hpp"
+#include "nordend/fs/storage_kind.hpp"
 
 namespace nordend::fs {
 namespace {
@@ -146,43 +150,6 @@ Measurer::Measurer(const MeasureOptions& options, const core::CancelToken& token
       progress_{std::move(progress)},
       told_{std::chrono::steady_clock::now()} {}
 
-DIR* Measurer::visit(int parent, const char* name, bool follow, std::size_t depth,
-                     const dev_t* device) {
-    struct stat info{};
-    if (fstatat(parent, name, &info, follow ? 0 : AT_SYMLINK_NOFOLLOW) != 0) {
-        return nullptr;
-    }
-    if (S_ISREG(info.st_mode)) {
-        ++tally_.files;
-        if (info.st_nlink <= 1 || linked_.emplace(info.st_dev, info.st_ino).second) {
-            tally_.bytes += static_cast<std::uint64_t>(info.st_size);
-        }
-        return nullptr;
-    }
-    if (!S_ISDIR(info.st_mode)) {
-        ++tally_.others;
-        return nullptr;
-    }
-    ++tally_.folders;
-    if ((device != nullptr && options_.one_file_system && info.st_dev != *device) ||
-        depth >= options_.max_depth) {
-        ++tally_.not_entered;
-        return nullptr;
-    }
-    const int fd =
-        openat(parent, name, O_RDONLY | O_DIRECTORY | O_CLOEXEC | (follow ? 0 : O_NOFOLLOW));
-    if (fd < 0) {
-        ++tally_.unreadable;
-        return nullptr;
-    }
-    DIR* const dir = fdopendir(fd);
-    if (dir == nullptr) {
-        close(fd);
-        ++tally_.unreadable;
-    }
-    return dir;
-}
-
 void Measurer::add(const std::filesystem::path& path) {
     if (token_.cancelled()) {
         tally_.cancelled = true;
@@ -192,54 +159,178 @@ void Measurer::add(const std::filesystem::path& path) {
         tally_.remote = true;
         return;
     }
-    DIR* const root = visit(AT_FDCWD, path.c_str(), options_.follow_root, 0, nullptr);
-    if (root == nullptr) {
+    struct stat root_info{};
+    if (::fstatat(AT_FDCWD, path.c_str(), &root_info,
+                  options_.follow_root ? 0 : AT_SYMLINK_NOFOLLOW) != 0) {
         return;
     }
-    struct stat info{};
-    if (fstat(dirfd(root), &info) != 0) {
-        closedir(root);
+    if (S_ISREG(root_info.st_mode)) {
+        ++tally_.files;
+        if (root_info.st_nlink <= 1 || linked_.emplace(root_info.st_dev, root_info.st_ino).second) {
+            tally_.bytes += static_cast<std::uint64_t>(root_info.st_size);
+        }
         return;
     }
-    const dev_t device = info.st_dev;
-    // The folders being listed, outermost first: one open folder per level.
-    std::vector<DIR*> open{root};
-    while (!open.empty()) {
-        if (token_.cancelled()) {
-            tally_.cancelled = true;
-            break;
-        }
-        DIR* const dir = open.back();
-        const dirent* const entry = readdir(dir);
-        if (entry == nullptr) {
-            closedir(dir);
-            open.pop_back();
-            continue;
-        }
-        const std::string_view name{entry->d_name};
-        if (name == "." || name == "..") {
-            continue;
-        }
-        if (DIR* const child = visit(dirfd(dir), entry->d_name, false, open.size(), &device)) {
-            open.push_back(child);
-        }
-        tell();
+    if (!S_ISDIR(root_info.st_mode)) {
+        ++tally_.others;
+        return;
     }
-    for (DIR* const dir : open) {
-        closedir(dir);
+    ++tally_.folders;
+    if (options_.max_depth == 0) {
+        ++tally_.not_entered;
+        return;
     }
-}
+    const int raw_root = ::open(
+        path.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC | (options_.follow_root ? 0 : O_NOFOLLOW));
+    if (raw_root < 0) {
+        ++tally_.unreadable;
+        return;
+    }
+    OwnedFd root_fd{raw_root};
+    struct stat opened_stat{};
+    if (::fstat(root_fd.get(), &opened_stat) != 0) {
+        ++tally_.unreadable;
+        return;
+    }
 
-void Measurer::tell() {
-    if (!progress_ || tally_.entries() % kTellEvery != 0) {
-        return;
+    struct LinkedFile {
+        dev_t dev{0};
+        ino_t ino{0};
+        std::uint64_t size{0};
+    };
+
+    struct MeasureWorker final : WalkThread {
+        std::uint64_t files{0};
+        std::uint64_t folders{0};
+        std::uint64_t others{0};
+        std::uint64_t bytes{0};
+        std::uint64_t unreadable{0};
+        std::uint64_t not_entered{0};
+        std::uint64_t since_report{0};
+        std::vector<LinkedFile> links;
+    };
+
+    class MeasureVisitor final : public TreeWalkVisitor {
+    public:
+        MeasureVisitor(const MeasureOptions& options, const core::CancelToken& token,
+                       const Progress& progress, dev_t root_dev, Tally& tally,
+                       std::set<std::pair<dev_t, ino_t>>& linked,
+                       std::chrono::steady_clock::time_point& told)
+            : options_{options},
+              progress_{progress},
+              root_dev_{root_dev},
+              tally_{tally},
+              linked_{linked},
+              told_{told},
+              walk_{*this, token, {.depth = options.max_depth, .threads = WalkThreads::per_core}} {}
+
+        void run(OwnedFd root_fd, const struct stat& root_stat) {
+            MeasureWorker main_worker;
+            // The root folder itself is already in tally_.folders (entry #1).
+            main_worker.since_report = tally_.entries() % kTellEvery;
+            (void)walk_.reserve_item();
+            auto pinned =
+                std::make_shared<const OpenFolder>(std::move(root_fd), root_stat, nullptr);
+            walk_.schedule(
+                main_worker,
+                {.parent = std::move(pinned), .name = ".", .baseline = root_stat, .depth = 0});
+            walk_.drain(main_worker);
+            walk_.finish();
+
+            flush(main_worker, false);
+            for (const std::unique_ptr<WalkThread>& helper : walk_.helper_threads()) {
+                flush(static_cast<MeasureWorker&>(*helper), false);
+            }
+        }
+
+        std::unique_ptr<WalkThread> start_thread() override {
+            return std::make_unique<MeasureWorker>();
+        }
+
+        void visit(WalkThread& thread, const FolderTask& listed,
+                   const std::shared_ptr<const OpenFolder>& folder, std::string_view name,
+                   const struct stat& value) override {
+            auto& worker = static_cast<MeasureWorker&>(thread);
+            (void)walk_.reserve_item();
+            if (S_ISREG(value.st_mode)) {
+                ++worker.files;
+                const auto size = static_cast<std::uint64_t>(value.st_size);
+                if (value.st_nlink <= 1) {
+                    worker.bytes += size;
+                } else {
+                    worker.links.push_back(
+                        {.dev = value.st_dev, .ino = value.st_ino, .size = size});
+                }
+            } else if (S_ISDIR(value.st_mode)) {
+                ++worker.folders;
+                const std::size_t next_depth = listed.depth + 1;
+                if ((options_.one_file_system && value.st_dev != root_dev_) ||
+                    next_depth >= options_.max_depth) {
+                    ++worker.not_entered;
+                } else {
+                    walk_.schedule(worker, {.parent = folder,
+                                            .name = std::string{name},
+                                            .baseline = value,
+                                            .depth = next_depth});
+                }
+            } else {
+                ++worker.others;
+            }
+            if (++worker.since_report >= kTellEvery) {
+                flush(worker, true);
+            }
+        }
+
+        void failed(WalkThread& thread, const FolderTask* task, int /*err*/) override {
+            if (task != nullptr) {
+                ++static_cast<MeasureWorker&>(thread).unreadable;
+            }
+        }
+
+        void idle(WalkThread& thread) override { flush(static_cast<MeasureWorker&>(thread), true); }
+
+    private:
+        void flush(MeasureWorker& worker, bool notify) {
+            const std::scoped_lock lock{mutex_};
+            tally_.files += std::exchange(worker.files, 0);
+            tally_.folders += std::exchange(worker.folders, 0);
+            tally_.others += std::exchange(worker.others, 0);
+            tally_.bytes += std::exchange(worker.bytes, 0);
+            tally_.unreadable += std::exchange(worker.unreadable, 0);
+            tally_.not_entered += std::exchange(worker.not_entered, 0);
+            for (const LinkedFile& link : worker.links) {
+                if (linked_.emplace(link.dev, link.ino).second) {
+                    tally_.bytes += link.size;
+                }
+            }
+            worker.links.clear();
+            worker.since_report = 0;
+            if (!notify || !progress_) {
+                return;
+            }
+            const auto now = std::chrono::steady_clock::now();
+            if (now - told_ < options_.progress_interval) {
+                return;
+            }
+            told_ = now;
+            progress_(tally_);
+        }
+
+        const MeasureOptions& options_;
+        const Progress& progress_;
+        dev_t root_dev_{0};
+        Tally& tally_;
+        std::set<std::pair<dev_t, ino_t>>& linked_;
+        std::chrono::steady_clock::time_point& told_;
+        std::mutex mutex_;
+        ParallelTreeWalk walk_;
+    };
+
+    MeasureVisitor visitor{options_, token_, progress_, opened_stat.st_dev, tally_, linked_, told_};
+    visitor.run(std::move(root_fd), opened_stat);
+    if (token_.cancelled()) {
+        tally_.cancelled = true;
     }
-    const auto now = std::chrono::steady_clock::now();
-    if (now - told_ < options_.progress_interval) {
-        return;
-    }
-    told_ = now;
-    progress_(tally_);
 }
 
 Tally measure(const std::filesystem::path& path, const MeasureOptions& options,

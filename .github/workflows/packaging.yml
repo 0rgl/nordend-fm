@@ -1,0 +1,135 @@
+name: Packaging
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v0.15.0)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  update-packaging:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Compute release tarball checksums
+        id: sums
+        env:
+          TAG: ${{ github.event.release.tag_name || inputs.tag }}
+        run: |
+          set -euo pipefail
+          VERSION="${TAG#v}"
+          URL="https://github.com/${GITHUB_REPOSITORY}/archive/${TAG}.tar.gz"
+          curl -fsSL "$URL" -o release.tar.gz
+          SHA256="$(sha256sum release.tar.gz | awk '{print $1}')"
+          B2SUM="$(b2sum release.tar.gz | awk '{print $1}')"
+          rm -f release.tar.gz
+          {
+            echo "tag=${TAG}"
+            echo "version=${VERSION}"
+            echo "sha256=${SHA256}"
+            echo "b2sum=${B2SUM}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Update Void template and Arch PKGBUILD in this repo
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.sums.outputs.version }}
+          SHA256: ${{ steps.sums.outputs.sha256 }}
+          B2SUM: ${{ steps.sums.outputs.b2sum }}
+        run: |
+          set -euo pipefail
+          BRANCH="packaging/${VERSION}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "$BRANCH"
+
+          sed -i -E \
+            -e "s/^version=.*/version=${VERSION}/" \
+            -e "s/^revision=.*/revision=1/" \
+            -e "s/^checksum=.*/checksum=${SHA256}/" \
+            packaging/void/nordend/template
+
+          sed -i -E \
+            -e "s/^pkgver=.*/pkgver=${VERSION}/" \
+            -e "s/^pkgrel=.*/pkgrel=1/" \
+            -e "s/^b2sums=\(.*/b2sums=('${B2SUM}')/" \
+            packaging/arch/PKGBUILD
+
+          sed -i -E \
+            -e "s/^(\tpkgver = ).*/\1${VERSION}/" \
+            -e "s/^(\tpkgrel = ).*/\11/" \
+            -e "s|^(\tsource = ).*|\1nordend-${VERSION}.tar.gz::https://github.com/0rgl/nordend-fm/archive/v${VERSION}.tar.gz|" \
+            -e "s/^(\tb2sums = ).*/\1${B2SUM}/" \
+            packaging/arch/.SRCINFO
+
+          if git diff --quiet; then
+            echo "Packaging files already up to date for ${VERSION}."
+            exit 0
+          fi
+
+          git add packaging/void/nordend/template packaging/arch/PKGBUILD packaging/arch/.SRCINFO
+          git commit \
+            -m "Build ${VERSION} in the Void template and the PKGBUILD" \
+            -m "Both point to the tag's tarball, with its sha256 for Void and its b2sum for Arch; .SRCINFO matches the PKGBUILD."
+          git push -u origin "$BRANCH"
+
+          gh pr create \
+            --base main \
+            --head "$BRANCH" \
+            --title "Build ${VERSION} in the Void template and the PKGBUILD" \
+            --body "Automated update for \`v${VERSION}\` (sha256 for Void template, b2sum for Arch PKGBUILD/.SRCINFO)."
+
+      - name: Open update PR in void-linux/void-packages
+        if: ${{ secrets.VOID_PACKAGES_TOKEN != '' }}
+        env:
+          GH_TOKEN: ${{ secrets.VOID_PACKAGES_TOKEN }}
+          VERSION: ${{ steps.sums.outputs.version }}
+          SHA256: ${{ steps.sums.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          gh repo sync 0rgl/void-packages -b master
+          git clone --depth=1 "https://x-access-token:${GH_TOKEN}@github.com/0rgl/void-packages.git" /tmp/void-packages
+          cd /tmp/void-packages
+          if [ ! -f srcpkgs/nordend/template ]; then
+            echo "srcpkgs/nordend/template not yet in void-packages master; skipping."
+            exit 0
+          fi
+
+          BRANCH="nordend-${VERSION}"
+          git config user.name "0rgl"
+          git config user.email "30941756+0rgl@users.noreply.github.com"
+          git checkout -b "$BRANCH"
+
+          sed -i -E \
+            -e "s/^version=.*/version=${VERSION}/" \
+            -e "s/^revision=.*/revision=1/" \
+            -e "s/^checksum=.*/checksum=${SHA256}/" \
+            srcpkgs/nordend/template
+
+          if git diff --quiet; then
+            echo "void-packages already at ${VERSION}."
+            exit 0
+          fi
+
+          git add srcpkgs/nordend/template
+          git commit -m "nordend: update to ${VERSION}."
+          git push -u origin "$BRANCH"
+
+          gh pr create \
+            --repo void-linux/void-packages \
+            --base master \
+            --head "0rgl:${BRANCH}" \
+            --title "nordend: update to ${VERSION}." \
+            --body "#### Testing the changes
+          - I tested the changes in this PR: **NO** (automated release bump for Nordend ${VERSION}; relying on CI)."

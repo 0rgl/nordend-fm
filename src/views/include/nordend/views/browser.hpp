@@ -582,6 +582,12 @@ public:
     // "Link to P1.ORF", selected when it arrives. Ctrl+Z moves the links to the trash, as it does
     // copies.
     void create_links();
+    // "Go to Link Target" (issue #61): the cursor's symbolic link followed one step, read on a
+    // worker; the folder that holds its target opened with the cursor on it, or a message when it
+    // leads nowhere. Not in the trash or an archive.
+    void go_to_link_target();
+    // The cursor's entry is one symbolic link, which go_to_link_target() can follow.
+    [[nodiscard]] bool can_go_to_link_target() const;
 
     // Where a drop would go now, as the views mark it.
     [[nodiscard]] const DropMark& drop_mark() const noexcept { return drop_mark_; }
@@ -1297,6 +1303,7 @@ private:
     std::filesystem::path home_trash_;
     std::vector<fs::Place> places_;
     core::CancelToken sidebar_space_job_;
+    core::CancelToken link_target_job_;
     fs::SidebarRules sidebar_rules_;  // config.toml's
     fs::SidebarRules sidebar_menu_;   // the menu's, over config.toml's
     bool per_folder_{false};

@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <sys/stat.h>
@@ -23,6 +24,7 @@ using nordend::core::CancelToken;
 using nordend::fs::Conflict;
 using nordend::fs::link_contents;
 using nordend::fs::link_name;
+using nordend::fs::link_target;
 using nordend::fs::PlacedItem;
 using nordend::fs::Resolution;
 using nordend::fs::run_link;
@@ -91,6 +93,13 @@ struct Tree {
         fs::create_directory_symlink("Trip", a / "Days");
     }
 };
+
+// link_target(link), which must be there.
+nordend::fs::LinkTarget target_of(const fs::path& link) {
+    std::optional<nordend::fs::LinkTarget> target = link_target(link);
+    REQUIRE(target.has_value());
+    return target.value_or(nordend::fs::LinkTarget{});
+}
 
 }  // namespace
 
@@ -323,4 +332,59 @@ TEST_CASE("links: cancelled between items, what is made stays") {
     CHECK(made.cancelled);
     CHECK(made.placed == Names{"P1.ORF"});
     CHECK(listing(t.b) == Names{"P1.ORF"});
+}
+
+TEST_CASE("links: a link's target is one step, there as the kernel finds it") {
+    using State = nordend::fs::LinkTarget::State;
+    TempDir dir;
+    const fs::path photos = dir.path / "photos";
+    fs::create_directories(photos / "sub");
+    fs::create_directories(dir.path / "x" / "deep");
+    std::ofstream{photos / "a.txt"} << "a";
+    std::ofstream{dir.path / "x" / "f.txt"} << "f";
+    fs::create_symlink("a.txt", photos / "rel");
+    fs::create_symlink(photos / "sub", photos / "abs");
+    fs::create_symlink("rel", photos / "chain");
+    fs::create_symlink("../photos/sub/", photos / "slash");
+    fs::create_symlink("..", photos / "up");
+    fs::create_symlink("gone.txt", photos / "dangling");
+    fs::create_symlink(photos, dir.path / "shortcut");
+    fs::create_symlink(dir.path / "x" / "deep", photos / "deep");
+    fs::create_symlink("deep/../f.txt", photos / "through");
+
+    const nordend::fs::LinkTarget rel = target_of(photos / "rel");
+    CHECK(rel.path == photos / "a.txt");
+    CHECK(rel.contents == "a.txt");
+    CHECK(rel.state == State::there);
+    CHECK(target_of(photos / "abs").path == photos / "sub");
+    CHECK(target_of(photos / "chain").path == photos / "rel");  // not followed further
+    CHECK(target_of(photos / "slash").path == fs::canonical(photos) / "sub");
+    CHECK(target_of(photos / "up").path == fs::canonical(dir.path));
+    CHECK(target_of(dir.path / "shortcut" / "rel").path == dir.path / "shortcut" / "a.txt");
+    CHECK(target_of(photos / "through").path ==
+          fs::canonical(dir.path) / "x" / "f.txt");  // as the kernel
+
+    const nordend::fs::LinkTarget dangling = target_of(photos / "dangling");
+    CHECK(dangling.state == State::missing);
+    CHECK(dangling.contents == "gone.txt");
+
+    CHECK_FALSE(link_target(photos / "a.txt"));
+    CHECK_FALSE(link_target(photos / "nothing"));
+
+    fs::create_symlink("gone/../a.txt", photos / "through_gone");
+    fs::create_symlink("a.txt/../a.txt", photos / "through_file");
+    CHECK(target_of(photos / "through_gone").state == State::missing);
+    CHECK(target_of(photos / "through_file").state == State::missing);
+    fs::create_symlink("loop", photos / "loop");
+    fs::create_symlink("loop/../a.txt", photos / "through_loop");
+    CHECK(target_of(photos / "through_loop").state == State::unreachable);
+
+    if (geteuid() != 0) {  // root looks into any folder
+        fs::create_directories(dir.path / "closed" / "in");
+        fs::create_symlink(dir.path / "closed" / "in" / "file", photos / "closed");
+        fs::permissions(dir.path / "closed", fs::perms::none);
+        const std::optional<nordend::fs::LinkTarget> closed = link_target(photos / "closed");
+        fs::permissions(dir.path / "closed", fs::perms::owner_all);
+        CHECK((closed && closed->state == State::unreachable));
+    }
 }

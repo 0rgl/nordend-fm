@@ -136,6 +136,10 @@ std::vector<PaletteItem> Browser::palette_items() {
     if (!names.empty() && editable && folder->is_writable()) {
         add("command:create_link", core::tr("Create Link"), "", [this] { create_links(); });
     }
+    if (can_go_to_link_target()) {
+        add("command:go_to_link_target", core::tr("Go to Link Target"), "",
+            [this] { go_to_link_target(); });
+    }
     if (editable && can_paste()) {
         command(Command::paste, "paste", core::tr("Paste"));
     }

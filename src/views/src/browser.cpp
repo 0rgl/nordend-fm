@@ -28,6 +28,7 @@
 #include "nordend/fs/erase.hpp"
 #include "nordend/fs/extract.hpp"
 #include "nordend/fs/icon.hpp"
+#include "nordend/fs/links.hpp"
 #include "nordend/fs/measure.hpp"
 #include "nordend/fs/operations.hpp"
 #include "nordend/fs/places.hpp"
@@ -1892,6 +1893,52 @@ void Browser::links_done(const fs::TransferRequest& request, const fs::TransferR
     }
 }
 
+bool Browser::can_go_to_link_target() const {
+    const std::shared_ptr<Folder> folder = current_folder();
+    if (!folder || folder->is_trash() || folder->is_archive()) {
+        return false;
+    }
+    const fs::Entry* const cursor = folder->cursor_entry();
+    const std::vector<std::string> names = targets(*folder);
+    return cursor != nullptr && cursor->is_link && names.size() == 1 &&
+           names.front() == cursor->name;
+}
+
+void Browser::go_to_link_target() {
+    if (!can_go_to_link_target()) {
+        return;
+    }
+    const std::shared_ptr<Folder> folder = current_folder();
+    const std::filesystem::path link = folder->path() / folder->cursor_entry()->name;
+    link_target_job_.cancel();
+    link_target_job_ = pool_.submit(
+        core::Priority::visible,
+        [link](const core::CancelToken& /*token*/) { return fs::link_target(link); },
+        [this, alive = alive_, from = std::weak_ptr<Folder>{folder},
+         link](std::optional<fs::LinkTarget> target) {
+            if (const std::shared_ptr<Folder> origin = from.lock();
+                !*alive || !origin || current_folder() != origin) {
+                return;  // the user moved on meanwhile
+            }
+            const std::string name = link.filename().string();
+            if (!target) {
+                show_message(core::trf("Cannot read the link “{}”", name), true);
+            } else if (target->state == fs::LinkTarget::State::missing) {
+                show_message(
+                    core::trf("“{}” leads to {}, which is not there", name, target->contents),
+                    true);
+            } else if (target->state == fs::LinkTarget::State::unreachable) {
+                show_message(
+                    core::trf("“{}” leads to {}, which cannot be reached", name, target->contents),
+                    true);
+            } else {
+                show_items({target->path}, false);
+                return;
+            }
+            redraw_();
+        });
+}
+
 void Browser::create_links() {
     const std::shared_ptr<Folder> folder = current_folder();
     if (!folder || folder->is_trash() || folder->is_archive()) {
@@ -2694,6 +2741,10 @@ std::vector<MenuItem> Browser::entry_menu(const std::shared_ptr<Folder>& folder)
         can_paste());
     if (folder->is_writable()) {
         add("create_link", core::tr("Create Link"), "", [this] { create_links(); });
+    }
+    if (can_go_to_link_target()) {
+        add("go_to_link_target", core::tr("Go to Link Target"), "",
+            [this] { go_to_link_target(); });
     }
     add("rename", core::tr("Rename…"), keys_for(Command::rename), [this] { start_rename(); }, true);
     add("batch_rename", core::tr("Batch Rename…"), keys_for(Command::batch_rename),

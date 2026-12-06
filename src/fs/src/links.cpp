@@ -100,6 +100,40 @@ std::error_code replace_with_link(int folder, const std::filesystem::path& conte
 
 }  // namespace
 
+std::optional<LinkTarget> link_target(const std::filesystem::path& link) {
+    std::error_code error;
+    const std::filesystem::path contents = std::filesystem::read_symlink(link, error);
+    if (error || contents.empty()) {
+        return std::nullopt;
+    }
+    std::filesystem::path path = link.parent_path() / contents;
+    while (path.has_relative_path() && !path.has_filename()) {
+        path = path.parent_path();  // "sub" from "../sub/"
+    }
+    LinkTarget target{.path = path.lexically_normal(), .contents = contents.string()};
+    const std::filesystem::file_type type = std::filesystem::symlink_status(path, error).type();
+    if (type == std::filesystem::file_type::none) {
+        target.state = LinkTarget::State::unreachable;
+    } else if (type != std::filesystem::file_type::not_found) {
+        target.state = LinkTarget::State::there;
+    }
+    if (target.state == LinkTarget::State::there &&
+        std::ranges::find(path, std::filesystem::path{".."}) != path.end()) {
+        // ".." after a linked folder climbs from where that folder leads, as the kernel reads it.
+        std::filesystem::path name = path.filename();
+        std::filesystem::path folder = path.parent_path();
+        if (name == "." || name == "..") {
+            folder = std::move(path);
+            name.clear();
+        }
+        std::filesystem::path real = std::filesystem::weakly_canonical(folder, error);
+        if (!error) {
+            target.path = name.empty() ? std::move(real) : real / name;
+        }
+    }
+    return target;
+}
+
 bool same_tree(const std::filesystem::path& link_folder, const std::filesystem::path& item_folder,
                bool same_device) {
     if (!same_device || !link_folder.is_absolute() || !item_folder.is_absolute()) {

@@ -12,10 +12,11 @@
 // and ignored, and a file that does not parse is ignored as a whole. Reading a config never fails.
 namespace nordend::core {
 
-// The places [sidebar] places_order and places_hidden name, in the sidebar's usual order.
-inline constexpr std::array<std::string_view, 9> kPlaceNames{"home",      "desktop",    "documents",
-                                                             "downloads", "music",      "pictures",
-                                                             "videos",    "filesystem", "trash"};
+// The places [sidebar] places_order and places_hidden name, in the sidebar's usual order, and
+// "filesystem", in Drives since 0.14.2 (drives_order and drives_hidden name it): still taken here.
+inline constexpr std::array<std::string_view, 9> kPlaceNames{"home",      "desktop", "documents",
+                                                             "downloads", "music",   "pictures",
+                                                             "videos",    "trash",   "filesystem"};
 
 struct Config {
     struct Font {
@@ -78,13 +79,13 @@ struct Config {
         // A folder tree under the places: a chevron unfolds a folder's subfolders, read on a
         // worker one level at a time. Followed live.
         bool tree{false};
-        // Places by name (kPlaceNames, kept in lower case) and devices by file system UUID or
-        // mount point: the listed ones first, in this order, the hidden ones left out. A name in
-        // both lists stays visible. Followed live.
+        // Places by name (kPlaceNames, kept in lower case) and drives by file system UUID or
+        // mount point ("filesystem" for the root's entry): the listed ones first, in this order,
+        // the hidden ones left out. A name in both lists stays visible. Followed live.
         std::vector<std::string> places_order;
         std::vector<std::string> places_hidden;
-        std::vector<std::string> devices_order;
-        std::vector<std::string> devices_hidden;
+        std::vector<std::string> drives_order;
+        std::vector<std::string> drives_hidden;
     };
 
     struct Thumbnails {

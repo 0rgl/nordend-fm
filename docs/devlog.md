@@ -4,6 +4,25 @@ Work log, newest first. Each entry: what was done, decisions, measurements, open
 
 ---
 
+## 2026-12-06 — Drives in the sidebar
+
+**Done**
+- The sidebar's Devices section is Drives, and "File system" moved there from Places, first
+  among the disks, as Thunar lists it with them. Its used-space bar comes with it.
+- `[sidebar] drives_order` and `drives_hidden` replace `devices_order` and `devices_hidden`, which
+  are still read (config.toml and state.toml) unless the new key is there too (then the old one
+  is said and left out); state.toml is written with the new names. An old order gets
+  "filesystem" in front, so the file system stays first, unless it was hidden. The file system
+  goes by "filesystem" (in any case) or "/" in `drives_*`. `with_filesystem_in_drives()` takes
+  it out of `places_order` and moves it from `places_hidden` to `drives_hidden`: from config.toml
+  only when the order did not keep it shown, from state.toml always (Hide from Sidebar leaves a
+  name in the order). `--check-config` notes "filesystem" among the places without failing.
+- `with_volumes()` leaves the file system's entry alone: the volume mounted at "/" would
+  otherwise give it Unmount (and Eject on a system running from a USB stick).
+- "DRIVES" in the eight translations; `po/` refreshed with `scripts/update-po.sh`.
+
+---
+
 ## 2026-12-06 — The Debian packaging in the repository
 
 **Done**

@@ -81,7 +81,8 @@ std::vector<Volume> volumes_from(const std::vector<UdisksObject>& objects) {
 std::vector<fs::Place> with_volumes(std::vector<fs::Place> places,
                                     const std::vector<Volume>& volumes) {
     for (fs::Place& place : places) {
-        if (place.section != fs::Place::Section::devices) {
+        // The file system's entry is no disk to unmount or eject, whatever is mounted at "/".
+        if (place.section != fs::Place::Section::drives || !place.key.empty()) {
             continue;
         }
         const auto volume = std::ranges::find_if(volumes, [&place](const Volume& candidate) {
@@ -109,7 +110,7 @@ std::vector<fs::Place> with_volumes(std::vector<fs::Place> places,
         if (!volume.image.empty()) {
             icon = "disc";
         }
-        places.push_back({.section = fs::Place::Section::devices,
+        places.push_back({.section = fs::Place::Section::drives,
                           .label = volume.name,
                           .path = {},
                           .icon = icon,

@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Nordend\n"
 "Report-Msgid-Bugs-To: https://github.com/0rgl/nordend-fm/issues\n"
-"POT-Creation-Date: 2026-12-01 17:00+0100\n"
+"POT-Creation-Date: 2026-12-03 13:18+0100\n"
 "PO-Revision-Date: 2026-11-30 12:00+0100\n"
 "Last-Translator: Nordend\n"
 "Language-Team: Nordend\n"
@@ -516,16 +516,16 @@ msgstr "{}: rozmiar za bardzo wzrósł podczas kompresji"
 msgid "Archive"
 msgstr "Archiwum"
 
-#: src/fs/src/directory_model.cpp:251
+#: src/fs/src/directory_model.cpp:253
 msgid "no such folder in the archive"
 msgstr "nie ma takiego katalogu w archiwum"
 
-#: src/fs/src/directory_model.cpp:257 src/views/src/archive_text.cpp:47
+#: src/fs/src/directory_model.cpp:259 src/views/src/archive_text.cpp:47
 #, c++-format
 msgid "damaged: {}"
 msgstr "uszkodzone: {}"
 
-#: src/fs/src/directory_model.cpp:259 src/views/src/archive_text.cpp:50
+#: src/fs/src/directory_model.cpp:261 src/views/src/archive_text.cpp:50
 #, c++-format
 msgid "{} entry with unsafe names left out"
 msgid_plural "{} entries with unsafe names left out"
@@ -669,14 +669,14 @@ msgstr "{}: zmienił się w międzyczasie"
 msgid "Home"
 msgstr "Katalog domowy"
 
-#: src/fs/src/places.cpp:614
-msgid "File system"
-msgstr "System plików"
-
-#: src/fs/src/places.cpp:620 src/views/src/breadcrumb.cpp:35
+#: src/fs/src/places.cpp:614 src/views/src/breadcrumb.cpp:35
 #: src/views/src/browser.cpp:492
 msgid "Trash"
 msgstr "Kosz"
+
+#: src/fs/src/places.cpp:624
+msgid "File system"
+msgstr "System plików"
 
 #: src/fs/src/transfer.cpp:567 src/fs/src/transfer.cpp:576
 msgid "changed while being copied"
@@ -1789,7 +1789,7 @@ msgid "Batch Rename…"
 msgstr "Zmień nazwy wsadowo…"
 
 #: src/views/src/browser.cpp:2701 src/views/src/browser_palette.cpp:155
-#: src/views/src/disk_usage_panel.cpp:998
+#: src/views/src/disk_usage_panel.cpp:1001
 msgid "Move to Trash"
 msgstr "Przenieś do kosza"
 
@@ -2089,7 +2089,7 @@ msgstr "Nie udało się wysunąć „{}”: {}"
 msgid "“{}” can be unplugged now"
 msgstr "„{}” można już odłączyć"
 
-#: src/views/src/browser.cpp:5798 src/views/src/browser.cpp:6438
+#: src/views/src/browser.cpp:5798 src/views/src/browser.cpp:6437
 msgid "A terminal cannot open inside an archive"
 msgstr "Terminala nie da się otworzyć wewnątrz archiwum"
 
@@ -2097,7 +2097,7 @@ msgstr "Terminala nie da się otworzyć wewnątrz archiwum"
 msgid "Nothing is being copied, moved or deleted"
 msgstr "Nic nie jest kopiowane, przenoszone ani usuwane"
 
-#: src/views/src/browser.cpp:5956 src/views/src/browser.cpp:6434
+#: src/views/src/browser.cpp:5956 src/views/src/browser.cpp:6433
 msgid "Restore it first to open it"
 msgstr "Najpierw przywróć, by otworzyć"
 
@@ -2109,63 +2109,63 @@ msgstr "Zapisz"
 msgid "Select"
 msgstr "Wybierz"
 
-#: src/views/src/browser.cpp:6291
+#: src/views/src/browser.cpp:6290
 msgid "Choose a file"
 msgstr "Wybierz plik"
 
-#: src/views/src/browser.cpp:6291
+#: src/views/src/browser.cpp:6290
 msgid "Choose files"
 msgstr "Wybierz pliki"
 
-#: src/views/src/browser.cpp:6293
+#: src/views/src/browser.cpp:6292
 msgid "Folders cannot be chosen here, only files"
 msgstr "Tu nie można wybierać katalogów, tylko pliki"
 
-#: src/views/src/browser.cpp:6316
+#: src/views/src/browser.cpp:6315
 msgid "Type a name for the file"
 msgstr "Wpisz nazwę pliku"
 
-#: src/views/src/browser.cpp:6321
+#: src/views/src/browser.cpp:6320
 msgid "A name cannot hold “/”"
 msgstr "Nazwa nie może zawierać „/”"
 
-#: src/views/src/browser.cpp:6326
+#: src/views/src/browser.cpp:6325
 msgid "Nothing can be saved in the trash"
 msgstr "W koszu nie można niczego zapisać"
 
-#: src/views/src/browser.cpp:6330
+#: src/views/src/browser.cpp:6329
 msgid "Nothing can be saved inside an archive"
 msgstr "Wewnątrz archiwum nie można niczego zapisać"
 
-#: src/views/src/browser.cpp:6359
+#: src/views/src/browser.cpp:6358
 #, c++-format
 msgid "Replace “{}”?"
 msgstr "Zastąpić „{}”?"
 
-#: src/views/src/browser.cpp:6360
+#: src/views/src/browser.cpp:6359
 #, c++-format
 msgid "A file with this name is already in {}."
 msgstr "Plik o tej nazwie już jest w {}."
 
-#: src/views/src/browser.cpp:6361 src/views/src/browser.cpp:6395
+#: src/views/src/browser.cpp:6360 src/views/src/browser.cpp:6394
 msgid "Replace"
 msgstr "Zastąp"
 
-#: src/views/src/browser.cpp:6367
+#: src/views/src/browser.cpp:6366
 msgid "The application writes its file over it."
 msgstr "Aplikacja zapisze swój plik w jego miejsce."
 
-#: src/views/src/browser.cpp:6390
+#: src/views/src/browser.cpp:6389
 #, c++-format
 msgid "“{}” already in {}."
 msgstr "„{}” już jest w {}."
 
-#: src/views/src/browser.cpp:6391
+#: src/views/src/browser.cpp:6390
 #, c++-format
 msgid "“{}” and {} more already in {}."
 msgstr "„{}” i jeszcze {} już są w {}."
 
-#: src/views/src/browser.cpp:6394
+#: src/views/src/browser.cpp:6393
 #, c++-format
 msgid "Replace a file?"
 msgid_plural "Replace {} files?"
@@ -2173,19 +2173,19 @@ msgstr[0] "Zastąpić plik?"
 msgstr[1] "Zastąpić {} pliki?"
 msgstr[2] "Zastąpić {} plików?"
 
-#: src/views/src/browser.cpp:6401
+#: src/views/src/browser.cpp:6400
 msgid "The application writes its files over them."
 msgstr "Aplikacja zapisze swoje pliki w ich miejsce."
 
-#: src/views/src/browser.cpp:6409
+#: src/views/src/browser.cpp:6408
 msgid "Choose one file"
 msgstr "Wybierz jeden plik"
 
-#: src/views/src/browser.cpp:6409
+#: src/views/src/browser.cpp:6408
 msgid "Choose one folder"
 msgstr "Wybierz jeden katalog"
 
-#: src/views/src/browser.cpp:6414
+#: src/views/src/browser.cpp:6413
 msgid "What is inside an archive cannot be chosen"
 msgstr "Nie można wybrać niczego z wnętrza archiwum"
 
@@ -2516,7 +2516,7 @@ msgstr "Escape zatrzymuje"
 msgid "Merge   R"
 msgstr "Scal   R"
 
-#: src/views/src/disk_usage_panel.cpp:571
+#: src/views/src/disk_usage_panel.cpp:575
 #, c++-format
 msgid "{} smaller item · {}"
 msgid_plural "{} smaller items · {}"
@@ -2524,36 +2524,36 @@ msgstr[0] "{} mniejszy element · {}"
 msgstr[1] "{} mniejsze elementy · {}"
 msgstr[2] "{} mniejszych elementów · {}"
 
-#: src/views/src/disk_usage_panel.cpp:710
+#: src/views/src/disk_usage_panel.cpp:715
 msgid "Disk Usage"
 msgstr "Zajętość dysku"
 
-#: src/views/src/disk_usage_panel.cpp:748
+#: src/views/src/disk_usage_panel.cpp:753
 msgid "Rescan"
 msgstr "Skanuj ponownie"
 
-#: src/views/src/disk_usage_panel.cpp:754
+#: src/views/src/disk_usage_panel.cpp:759
 msgid "Sunburst"
 msgstr "Słoneczko"
 
-#: src/views/src/disk_usage_panel.cpp:755
+#: src/views/src/disk_usage_panel.cpp:760
 msgid "Treemap"
 msgstr "Mapa drzewa"
 
-#: src/views/src/disk_usage_panel.cpp:830
+#: src/views/src/disk_usage_panel.cpp:834
 #, c++-format
 msgid "Scanning… {} · {} files, {} folders"
 msgstr "Skanowanie… {} · pliki: {}, katalogi: {}"
 
-#: src/views/src/disk_usage_panel.cpp:837
+#: src/views/src/disk_usage_panel.cpp:841
 msgid "Unable to analyze this folder"
 msgstr "Nie udało się przeanalizować tego katalogu"
 
-#: src/views/src/disk_usage_panel.cpp:851
+#: src/views/src/disk_usage_panel.cpp:855
 msgid "This folder is empty"
 msgstr "Ten katalog jest pusty"
 
-#: src/views/src/disk_usage_panel.cpp:938
+#: src/views/src/disk_usage_panel.cpp:940
 #, c++-format
 msgid "{} smaller item"
 msgid_plural "{} smaller items"
@@ -2561,20 +2561,20 @@ msgstr[0] "{} mniejszy element"
 msgstr[1] "{} mniejsze elementy"
 msgstr[2] "{} mniejszych elementów"
 
-#: src/views/src/disk_usage_panel.cpp:997
+#: src/views/src/disk_usage_panel.cpp:1000
 msgid "Open Folder"
 msgstr "Otwórz katalog"
 
-#: src/views/src/disk_usage_panel.cpp:1017
+#: src/views/src/disk_usage_panel.cpp:1020
 #, c++-format
 msgid "{} · {} · {} files, {} folders"
 msgstr "{} · {} · pliki: {}, katalogi: {}"
 
-#: src/views/src/disk_usage_panel.cpp:1026
+#: src/views/src/disk_usage_panel.cpp:1029
 msgid "limit reached"
 msgstr "osiągnięto limit"
 
-#: src/views/src/disk_usage_panel.cpp:1028
+#: src/views/src/disk_usage_panel.cpp:1031
 #, c++-format
 msgid "{} mount skipped"
 msgid_plural "{} mounts skipped"
@@ -2582,7 +2582,7 @@ msgstr[0] "pominięto {} punkt montowania"
 msgstr[1] "pominięto {} punkty montowania"
 msgstr[2] "pominięto {} punktów montowania"
 
-#: src/views/src/disk_usage_panel.cpp:1031
+#: src/views/src/disk_usage_panel.cpp:1034
 #, c++-format
 msgid "{} unreadable"
 msgid_plural "{} unreadable"
@@ -2590,7 +2590,7 @@ msgstr[0] "{} nieczytelny"
 msgstr[1] "{} nieczytelne"
 msgstr[2] "{} nieczytelnych"
 
-#: src/views/src/disk_usage_panel.cpp:1034
+#: src/views/src/disk_usage_panel.cpp:1037
 msgid "partial result"
 msgstr "wynik częściowy"
 
@@ -3307,8 +3307,8 @@ msgid "BOOKMARKS"
 msgstr "ZAKŁADKI"
 
 #: src/views/src/sidebar.cpp:38
-msgid "DEVICES"
-msgstr "URZĄDZENIA"
+msgid "DRIVES"
+msgstr "DYSKI"
 
 #: src/views/src/sidebar.cpp:328
 #, c++-format

@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Nordend\n"
 "Report-Msgid-Bugs-To: https://github.com/0rgl/nordend-fm/issues\n"
-"POT-Creation-Date: 2026-12-01 17:00+0100\n"
+"POT-Creation-Date: 2026-12-03 13:18+0100\n"
 "PO-Revision-Date: 2026-11-30 13:51+0100\n"
 "Last-Translator: Nordend\n"
 "Language-Team: Nordend\n"
@@ -518,16 +518,16 @@ msgstr "{}: creció demasiado durante la compresión"
 msgid "Archive"
 msgstr "Archivo"
 
-#: src/fs/src/directory_model.cpp:251
+#: src/fs/src/directory_model.cpp:253
 msgid "no such folder in the archive"
 msgstr "no existe esa carpeta en el archivo comprimido"
 
-#: src/fs/src/directory_model.cpp:257 src/views/src/archive_text.cpp:47
+#: src/fs/src/directory_model.cpp:259 src/views/src/archive_text.cpp:47
 #, c++-format
 msgid "damaged: {}"
 msgstr "dañado: {}"
 
-#: src/fs/src/directory_model.cpp:259 src/views/src/archive_text.cpp:50
+#: src/fs/src/directory_model.cpp:261 src/views/src/archive_text.cpp:50
 #, c++-format
 msgid "{} entry with unsafe names left out"
 msgid_plural "{} entries with unsafe names left out"
@@ -671,14 +671,14 @@ msgstr "{}: ha cambiado desde entonces"
 msgid "Home"
 msgstr "Carpeta personal"
 
-#: src/fs/src/places.cpp:614
-msgid "File system"
-msgstr "Sistema de archivos"
-
-#: src/fs/src/places.cpp:620 src/views/src/breadcrumb.cpp:35
+#: src/fs/src/places.cpp:614 src/views/src/breadcrumb.cpp:35
 #: src/views/src/browser.cpp:492
 msgid "Trash"
 msgstr "Papelera"
+
+#: src/fs/src/places.cpp:624
+msgid "File system"
+msgstr "Sistema de archivos"
 
 #: src/fs/src/transfer.cpp:567 src/fs/src/transfer.cpp:576
 msgid "changed while being copied"
@@ -1755,7 +1755,7 @@ msgid "Batch Rename…"
 msgstr "Renombrar en lote…"
 
 #: src/views/src/browser.cpp:2701 src/views/src/browser_palette.cpp:155
-#: src/views/src/disk_usage_panel.cpp:998
+#: src/views/src/disk_usage_panel.cpp:1001
 msgid "Move to Trash"
 msgstr "Mover a la papelera"
 
@@ -2048,7 +2048,7 @@ msgstr "No se pudo expulsar «{}»: {}"
 msgid "“{}” can be unplugged now"
 msgstr "«{}» ya se puede desconectar"
 
-#: src/views/src/browser.cpp:5798 src/views/src/browser.cpp:6438
+#: src/views/src/browser.cpp:5798 src/views/src/browser.cpp:6437
 msgid "A terminal cannot open inside an archive"
 msgstr "No se puede abrir un terminal dentro de un archivo comprimido"
 
@@ -2056,7 +2056,7 @@ msgstr "No se puede abrir un terminal dentro de un archivo comprimido"
 msgid "Nothing is being copied, moved or deleted"
 msgstr "No se está copiando, moviendo ni eliminando nada"
 
-#: src/views/src/browser.cpp:5956 src/views/src/browser.cpp:6434
+#: src/views/src/browser.cpp:5956 src/views/src/browser.cpp:6433
 msgid "Restore it first to open it"
 msgstr "Restáurelo primero para abrirlo"
 
@@ -2068,82 +2068,82 @@ msgstr "Guardar"
 msgid "Select"
 msgstr "Seleccionar"
 
-#: src/views/src/browser.cpp:6291
+#: src/views/src/browser.cpp:6290
 msgid "Choose a file"
 msgstr "Elegir un archivo"
 
-#: src/views/src/browser.cpp:6291
+#: src/views/src/browser.cpp:6290
 msgid "Choose files"
 msgstr "Elegir archivos"
 
-#: src/views/src/browser.cpp:6293
+#: src/views/src/browser.cpp:6292
 msgid "Folders cannot be chosen here, only files"
 msgstr "Aquí no se pueden elegir carpetas, solo archivos"
 
-#: src/views/src/browser.cpp:6316
+#: src/views/src/browser.cpp:6315
 msgid "Type a name for the file"
 msgstr "Escriba un nombre para el archivo"
 
-#: src/views/src/browser.cpp:6321
+#: src/views/src/browser.cpp:6320
 msgid "A name cannot hold “/”"
 msgstr "Un nombre no puede contener «/»"
 
-#: src/views/src/browser.cpp:6326
+#: src/views/src/browser.cpp:6325
 msgid "Nothing can be saved in the trash"
 msgstr "No se puede guardar nada en la papelera"
 
-#: src/views/src/browser.cpp:6330
+#: src/views/src/browser.cpp:6329
 msgid "Nothing can be saved inside an archive"
 msgstr "No se puede guardar nada dentro de un archivo comprimido"
 
-#: src/views/src/browser.cpp:6359
+#: src/views/src/browser.cpp:6358
 #, c++-format
 msgid "Replace “{}”?"
 msgstr "¿Reemplazar «{}»?"
 
-#: src/views/src/browser.cpp:6360
+#: src/views/src/browser.cpp:6359
 #, c++-format
 msgid "A file with this name is already in {}."
 msgstr "Ya hay un archivo con este nombre en {}."
 
-#: src/views/src/browser.cpp:6361 src/views/src/browser.cpp:6395
+#: src/views/src/browser.cpp:6360 src/views/src/browser.cpp:6394
 msgid "Replace"
 msgstr "Reemplazar"
 
-#: src/views/src/browser.cpp:6367
+#: src/views/src/browser.cpp:6366
 msgid "The application writes its file over it."
 msgstr "La aplicación escribe su archivo encima."
 
-#: src/views/src/browser.cpp:6390
+#: src/views/src/browser.cpp:6389
 #, c++-format
 msgid "“{}” already in {}."
 msgstr "«{}» ya está en {}."
 
-#: src/views/src/browser.cpp:6391
+#: src/views/src/browser.cpp:6390
 #, c++-format
 msgid "“{}” and {} more already in {}."
 msgstr "«{}» y {} más ya están en {}."
 
-#: src/views/src/browser.cpp:6394
+#: src/views/src/browser.cpp:6393
 #, c++-format
 msgid "Replace a file?"
 msgid_plural "Replace {} files?"
 msgstr[0] "¿Reemplazar un archivo?"
 msgstr[1] "¿Reemplazar {} archivos?"
 
-#: src/views/src/browser.cpp:6401
+#: src/views/src/browser.cpp:6400
 msgid "The application writes its files over them."
 msgstr "La aplicación escribe sus archivos encima."
 
-#: src/views/src/browser.cpp:6409
+#: src/views/src/browser.cpp:6408
 msgid "Choose one file"
 msgstr "Elija un archivo"
 
-#: src/views/src/browser.cpp:6409
+#: src/views/src/browser.cpp:6408
 msgid "Choose one folder"
 msgstr "Elija una carpeta"
 
-#: src/views/src/browser.cpp:6414
+#: src/views/src/browser.cpp:6413
 msgid "What is inside an archive cannot be chosen"
 msgstr "No se puede elegir lo que hay dentro de un archivo comprimido"
 
@@ -2475,77 +2475,77 @@ msgstr "Esc detiene"
 msgid "Merge   R"
 msgstr "Fusionar   R"
 
-#: src/views/src/disk_usage_panel.cpp:571
+#: src/views/src/disk_usage_panel.cpp:575
 #, c++-format
 msgid "{} smaller item · {}"
 msgid_plural "{} smaller items · {}"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/views/src/disk_usage_panel.cpp:710
+#: src/views/src/disk_usage_panel.cpp:715
 msgid "Disk Usage"
 msgstr ""
 
-#: src/views/src/disk_usage_panel.cpp:748
+#: src/views/src/disk_usage_panel.cpp:753
 msgid "Rescan"
 msgstr ""
 
-#: src/views/src/disk_usage_panel.cpp:754
+#: src/views/src/disk_usage_panel.cpp:759
 msgid "Sunburst"
 msgstr ""
 
-#: src/views/src/disk_usage_panel.cpp:755
+#: src/views/src/disk_usage_panel.cpp:760
 msgid "Treemap"
 msgstr ""
 
-#: src/views/src/disk_usage_panel.cpp:830
+#: src/views/src/disk_usage_panel.cpp:834
 #, c++-format
 msgid "Scanning… {} · {} files, {} folders"
 msgstr ""
 
-#: src/views/src/disk_usage_panel.cpp:837
+#: src/views/src/disk_usage_panel.cpp:841
 msgid "Unable to analyze this folder"
 msgstr ""
 
-#: src/views/src/disk_usage_panel.cpp:851
+#: src/views/src/disk_usage_panel.cpp:855
 msgid "This folder is empty"
 msgstr ""
 
-#: src/views/src/disk_usage_panel.cpp:938
+#: src/views/src/disk_usage_panel.cpp:940
 #, c++-format
 msgid "{} smaller item"
 msgid_plural "{} smaller items"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/views/src/disk_usage_panel.cpp:997
+#: src/views/src/disk_usage_panel.cpp:1000
 msgid "Open Folder"
 msgstr ""
 
-#: src/views/src/disk_usage_panel.cpp:1017
+#: src/views/src/disk_usage_panel.cpp:1020
 #, c++-format
 msgid "{} · {} · {} files, {} folders"
 msgstr ""
 
-#: src/views/src/disk_usage_panel.cpp:1026
+#: src/views/src/disk_usage_panel.cpp:1029
 msgid "limit reached"
 msgstr ""
 
-#: src/views/src/disk_usage_panel.cpp:1028
+#: src/views/src/disk_usage_panel.cpp:1031
 #, c++-format
 msgid "{} mount skipped"
 msgid_plural "{} mounts skipped"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/views/src/disk_usage_panel.cpp:1031
+#: src/views/src/disk_usage_panel.cpp:1034
 #, c++-format
 msgid "{} unreadable"
 msgid_plural "{} unreadable"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/views/src/disk_usage_panel.cpp:1034
+#: src/views/src/disk_usage_panel.cpp:1037
 msgid "partial result"
 msgstr ""
 
@@ -3251,8 +3251,8 @@ msgid "BOOKMARKS"
 msgstr "MARCADORES"
 
 #: src/views/src/sidebar.cpp:38
-msgid "DEVICES"
-msgstr "DISPOSITIVOS"
+msgid "DRIVES"
+msgstr "UNIDADES"
 
 #: src/views/src/sidebar.cpp:328
 #, c++-format

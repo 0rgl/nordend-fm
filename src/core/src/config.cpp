@@ -470,7 +470,7 @@ bool read_action(const toml::node& node, std::size_t number, Reader& reader, Con
 }
 
 // A name in both [sidebar] <kind>_order and <kind>_hidden stays visible: said where the order
-// has it. Places in any case, devices too (a UUID is the same in either), but a mount point as
+// has it. Places in any case, drives too (a UUID is the same in either), but a mount point as
 // written.
 void report_both(Reader& reader, const toml::node& sidebar, std::string_view kind) {
     const toml::table* table = sidebar.as_table();
@@ -502,6 +502,44 @@ void report_both(Reader& reader, const toml::node& sidebar, std::string_view kin
                                       "visible",
                                       name->get(), order_key, hidden_key));
         }
+    }
+}
+
+// [sidebar] devices_order and devices_hidden, Drives' keys before 0.14.2, taken unless the new
+// key is there too. The file system, a place before, is first in an old order as it is in Drives,
+// unless places_hidden hid it (and places_order did not keep it shown).
+void take_old_drive_names(Reader& reader, const toml::node& sidebar,
+                          std::vector<std::string>& old_order, std::vector<std::string>& old_hidden,
+                          Config::Sidebar& out) {
+    const toml::table* table = sidebar.as_table();
+    if (table == nullptr) {
+        return;
+    }
+    const auto take = [&](std::string_view old_key, std::string_view new_key,
+                          std::vector<std::string>& old, std::vector<std::string>& now) {
+        const toml::node* node = table->get(old_key);
+        if (node == nullptr) {
+            return false;
+        }
+        if (table->contains(new_key)) {
+            reader.report(node->source(),
+                          std::format("'sidebar.{}' is the old name of 'sidebar.{}', which is "
+                                      "there too; ignored",
+                                      old_key, new_key));
+            return false;
+        }
+        now = std::move(old);
+        return true;
+    };
+    const bool old_order_taken = take("devices_order", "drives_order", old_order, out.drives_order);
+    take("devices_hidden", "drives_hidden", old_hidden, out.drives_hidden);
+    const auto has = [](const std::vector<std::string>& names) {
+        return std::ranges::find(names, "filesystem") != names.end();
+    };
+    const bool hidden = has(out.places_hidden) && !has(out.places_order);
+    if (old_order_taken && !hidden && !out.drives_order.empty() &&
+        std::ranges::find(out.drives_order, "filesystem") == out.drives_order.end()) {
+        out.drives_order.insert(out.drives_order.begin(), "filesystem");
     }
 }
 
@@ -577,6 +615,8 @@ void read_document(const toml::table& root, Reader& reader, Config& config) {
                   }}});
         } else if (key.str() == "sidebar") {
             Config::Sidebar& sidebar = config.sidebar;
+            std::vector<std::string> old_order;
+            std::vector<std::string> old_hidden;
             const auto names = [&](std::span<const std::string_view> allowed,
                                    std::vector<std::string>& out) {
                 return [&reader, allowed, &out](const toml::node& value, const std::string& path) {
@@ -590,10 +630,15 @@ void read_document(const toml::table& root, Reader& reader, Config& config) {
                                   }},
                                  {"places_order", names(kPlaceNames, sidebar.places_order)},
                                  {"places_hidden", names(kPlaceNames, sidebar.places_hidden)},
-                                 {"devices_order", names({}, sidebar.devices_order)},
-                                 {"devices_hidden", names({}, sidebar.devices_hidden)}});
+                                 {"drives_order", names({}, sidebar.drives_order)},
+                                 {"drives_hidden", names({}, sidebar.drives_hidden)},
+                                 // Their names before 0.14.2, when Drives was Devices.
+                                 {"devices_order", names({}, old_order)},
+                                 {"devices_hidden", names({}, old_hidden)}});
             report_both(reader, node, "places");
+            report_both(reader, node, "drives");
             report_both(reader, node, "devices");
+            take_old_drive_names(reader, node, old_order, old_hidden, sidebar);
         } else if (key.str() == "thumbnails") {
             reader.read_section(
                 node, "thumbnails",

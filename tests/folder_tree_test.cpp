@@ -226,7 +226,7 @@ TEST_CASE("folder tree: levels go with their disk and with their place") {
                                   .path = f.home,
                                   .icon = "home",
                                   .disk = {}};
-    const nordend::fs::Place usb{.section = nordend::fs::Place::Section::devices,
+    const nordend::fs::Place usb{.section = nordend::fs::Place::Section::drives,
                                  .label = "USB",
                                  .path = disk,
                                  .icon = "usb",

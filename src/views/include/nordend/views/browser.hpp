@@ -279,7 +279,7 @@ public:
     // A folder tree under the sidebar's places ([sidebar] tree); off lets every level go.
     void set_sidebar_tree(bool on);
 
-    // The places and devices the sidebar hides and puts first ([sidebar] places_order...). The
+    // The places and drives the sidebar hides and puts first ([sidebar] places_order...). The
     // palette's "Go to" still offers the hidden ones.
     void set_sidebar_rules(fs::SidebarRules rules);
 
@@ -520,10 +520,10 @@ public:
     void repoint_bookmark(const std::filesystem::path& from, std::filesystem::path to);
     void move_bookmark(const std::filesystem::path& folder, int step);
 
-    // Places and Devices arranged from the sidebar's menu and Alt+Up, Alt+Down (issue #54),
+    // Places and Drives arranged from the sidebar's menu and Alt+Up, Alt+Down (issue #54),
     // kept in state.toml. Moving one keeps the whole section's order as shown, which goes
-    // before [sidebar] places_order or devices_order; hiding one adds to places_hidden or
-    // devices_hidden, even over a name config.toml's order keeps. A bookmark moves as
+    // before [sidebar] places_order or drives_order; hiding one adds to places_hidden or
+    // drives_hidden, even over a name config.toml's order keeps. A bookmark moves as
     // move_bookmark(); an entry with no name (sidebar_name()) stays where it is.
     void move_place(const fs::Place& place, int step);
     void hide_place(const fs::Place& place);
@@ -538,9 +538,9 @@ public:
     // edits, the trash's "Empty Trash…", and Move Up, Move Down, Hide from Sidebar.
     void place_menu(const fs::Place& place, float x, float y);
 
-    // A place's name in [sidebar]'s keys: its key in Places, a disk's file system UUID or else
-    // its mount point in Devices; empty for a bookmark, a disk with neither, or a name state.toml
-    // could not keep (not UTF-8).
+    // A place's name in [sidebar]'s keys: its key ("filesystem" for the file system in Drives),
+    // else a disk's file system UUID or its mount point; empty for a bookmark, a disk with neither,
+    // or a name state.toml could not keep (not UTF-8).
     [[nodiscard]] static std::string sidebar_name(const fs::Place& place);
 
     // The bookmarks file: fs::bookmarks_file() unless set (tests).

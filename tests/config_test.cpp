@@ -44,8 +44,8 @@ void check_defaults(const Config& config) {
     CHECK_FALSE(config.sidebar.tree);
     CHECK(config.sidebar.places_order.empty());
     CHECK(config.sidebar.places_hidden.empty());
-    CHECK(config.sidebar.devices_order.empty());
-    CHECK(config.sidebar.devices_hidden.empty());
+    CHECK(config.sidebar.drives_order.empty());
+    CHECK(config.sidebar.drives_hidden.empty());
     CHECK(config.thumbnails.skip.empty());
     CHECK(config.thumbnails.skip_removable);
     CHECK(config.actions.empty());
@@ -122,8 +122,8 @@ args = ["--gtk-single-instance=false"]
 tree = true
 places_order = ["downloads", "home"]
 places_hidden = ["music"]
-devices_order = ["/mnt/data"]
-devices_hidden = ["0F1E-2D3C"]
+drives_order = ["/mnt/data"]
+drives_hidden = ["0F1E-2D3C"]
 )");
     CHECK(result.problems.empty());
     CHECK(result.config.font.family == "Inter:weight=medium");
@@ -139,8 +139,8 @@ devices_hidden = ["0F1E-2D3C"]
     CHECK(result.config.sidebar.tree);
     CHECK(result.config.sidebar.places_order == std::vector<std::string>{"downloads", "home"});
     CHECK(result.config.sidebar.places_hidden == std::vector<std::string>{"music"});
-    CHECK(result.config.sidebar.devices_order == std::vector<std::string>{"/mnt/data"});
-    CHECK(result.config.sidebar.devices_hidden == std::vector<std::string>{"0F1E-2D3C"});
+    CHECK(result.config.sidebar.drives_order == std::vector<std::string>{"/mnt/data"});
+    CHECK(result.config.sidebar.drives_hidden == std::vector<std::string>{"0F1E-2D3C"});
 }
 
 TEST_CASE("dotted keys work like sections") {
@@ -287,7 +287,7 @@ TEST_CASE("the example config parses clean and matches the defaults") {
     // Its [sidebar] examples, written in, parse clean too.
     std::string text = nordend::core::read_text_file(NORDEND_EXAMPLE_CONFIG).text;
     for (const std::string_view key :
-         {"places_order", "places_hidden", "devices_order", "devices_hidden"}) {
+         {"places_order", "places_hidden", "drives_order", "drives_hidden"}) {
         const std::size_t at = text.find(std::format("# {} = ", key));
         REQUIRE(at != std::string::npos);
         text.erase(at, 2);
@@ -295,7 +295,7 @@ TEST_CASE("the example config parses clean and matches the defaults") {
     const ConfigResult written_in = parse(text);
     CHECK(written_in.problems.empty());
     CHECK(written_in.config.sidebar.places_hidden == std::vector<std::string>{"desktop", "music"});
-    CHECK(written_in.config.sidebar.devices_hidden == std::vector<std::string>{"/mnt/backup"});
+    CHECK(written_in.config.sidebar.drives_hidden == std::vector<std::string>{"/mnt/backup"});
 }
 
 TEST_CASE("default_config_path follows XDG_CONFIG_HOME, then HOME") {
@@ -443,8 +443,8 @@ TEST_CASE("sidebar: places by name in any case, devices as written; a bad name i
     const auto result = parse(R"([sidebar]
 places_order = ["Home", "downloadz", "DOWNLOADS"]
 places_hidden = ["music", 3, ""]
-devices_order = ["/mnt/data", "0f1e-2d3c"]
-devices_hidden = "music"
+drives_order = ["/mnt/data", "0f1e-2d3c"]
+drives_hidden = "music"
 )");
     REQUIRE(result.problems.size() == 4);
     CHECK(
@@ -457,21 +457,57 @@ devices_hidden = "music"
         result.problems[2].starts_with("test.toml:3:30: 'sidebar.places_hidden' must not hold "
                                        "an empty name"));
     CHECK(result.problems[3].starts_with(
-        "test.toml:5:18: 'sidebar.devices_hidden' must be a list of strings, got a string"));
+        "test.toml:5:17: 'sidebar.drives_hidden' must be a list of strings, got a string"));
     // The good names stay: a typo does not bring the usual order back.
     CHECK(result.config.sidebar.places_order == std::vector<std::string>{"home", "downloads"});
     CHECK(result.config.sidebar.places_hidden == std::vector<std::string>{"music"});
-    CHECK(result.config.sidebar.devices_order ==
-          std::vector<std::string>{"/mnt/data", "0f1e-2d3c"});
-    CHECK(result.config.sidebar.devices_hidden.empty());
+    CHECK(result.config.sidebar.drives_order == std::vector<std::string>{"/mnt/data", "0f1e-2d3c"});
+    CHECK(result.config.sidebar.drives_hidden.empty());
+}
+
+TEST_CASE("sidebar: devices_order and devices_hidden, the names before Drives, still work") {
+    const auto result = parse(R"([sidebar]
+devices_order = ["/mnt/data", "filesystem"]
+devices_hidden = ["/mnt/backup"]
+)");
+    CHECK(result.problems.empty());
+    CHECK(result.config.sidebar.drives_order ==
+          std::vector<std::string>{"/mnt/data", "filesystem"});
+    CHECK(result.config.sidebar.drives_hidden == std::vector<std::string>{"/mnt/backup"});
+
+    // An old order never named the file system, a place then: it stays first in Drives.
+    CHECK(parse("[sidebar]\ndevices_order = [\"/mnt/data\"]\n").config.sidebar.drives_order ==
+          std::vector<std::string>{"filesystem", "/mnt/data"});
+
+    // With the new key there too, the old one is said and left out.
+    const auto both = parse(R"([sidebar]
+drives_order = ["/mnt/a"]
+devices_order = ["/mnt/b"]
+)");
+    REQUIRE(both.problems.size() == 1);
+    CHECK(
+        both.problems[0].starts_with("test.toml:3:17: 'sidebar.devices_order' is the old name "
+                                     "of 'sidebar.drives_order'"));
+    CHECK(both.config.sidebar.drives_order == std::vector<std::string>{"/mnt/a"});
+}
+
+TEST_CASE("sidebar: \"filesystem\" among the places is still read, for Drives to take it") {
+    const auto result = parse(R"([sidebar]
+places_hidden = ["FileSystem", "music"]
+devices_order = ["/mnt/data"]
+)");
+    CHECK(result.problems.empty());  // --check-config's notes say where it goes now
+    CHECK(result.config.sidebar.places_hidden == std::vector<std::string>{"filesystem", "music"});
+    // Hidden among the places, the file system is not put first in the old order: it stays hidden.
+    CHECK(result.config.sidebar.drives_order == std::vector<std::string>{"/mnt/data"});
 }
 
 TEST_CASE("sidebar: a name in both the order and the hidden ones is said where the order has it") {
     const auto result = parse(R"([sidebar]
 places_order = ["home", "Downloads"]
 places_hidden = ["downloads", "music"]
-devices_order = ["0F1E-2D3C", "/mnt/Data"]
-devices_hidden = ["0f1e-2d3c", "/mnt/data"]
+drives_order = ["0F1E-2D3C", "/mnt/Data"]
+drives_hidden = ["0f1e-2d3c", "/mnt/data"]
 )");
     REQUIRE(result.problems.size() == 2);
     CHECK(
@@ -479,8 +515,8 @@ devices_hidden = ["0f1e-2d3c", "/mnt/data"]
                                        "'sidebar.places_order' and 'sidebar.places_hidden'; it "
                                        "stays visible"));
     CHECK(
-        result.problems[1].starts_with("test.toml:4:18: '0F1E-2D3C' is in both "
-                                       "'sidebar.devices_order' and 'sidebar.devices_hidden'"));
+        result.problems[1].starts_with("test.toml:4:17: '0F1E-2D3C' is in both "
+                                       "'sidebar.drives_order' and 'sidebar.drives_hidden'"));
     // Both lists keep it: the sidebar shows it.
     CHECK(result.config.sidebar.places_hidden == std::vector<std::string>{"downloads", "music"});
 }

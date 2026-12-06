@@ -1179,12 +1179,12 @@ TEST_CASE("sidebar disks: a click on the eject icon ejects; the right click offe
         .mount_image = {},
     });
     std::vector<nordend::fs::Place> places = f.browser.sidebar().places();
-    places.push_back({.section = nordend::fs::Place::Section::devices,
+    places.push_back({.section = nordend::fs::Place::Section::drives,
                       .label = "kinetic",
                       .path = f.album,
                       .icon = "usb",
                       .disk = {.volume = "sdb1", .mounted = true, .ejectable = true}});
-    places.push_back({.section = nordend::fs::Place::Section::devices,
+    places.push_back({.section = nordend::fs::Place::Section::drives,
                       .label = "spare",
                       .path = {},
                       .icon = "database-off",

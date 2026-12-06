@@ -1126,7 +1126,7 @@ void Browser::submit_erase() {
 }
 
 void Browser::place_menu(const fs::Place& place, float x, float y) {
-    if (place.section == fs::Place::Section::devices && !place.disk.volume.empty() &&
+    if (place.section == fs::Place::Section::drives && !place.disk.volume.empty() &&
         devices_.mount) {
         ++menu_generation_;
         menu_loaders_.clear();
@@ -1282,8 +1282,8 @@ void Browser::show_places() {
     std::vector<fs::Place> shown = fs::arrange_places(std::move(places), sidebar_rules_);
     shown = fs::arrange_places(std::move(shown), {.places_order = sidebar_menu_.places_order,
                                                   .places_hidden = {},
-                                                  .devices_order = sidebar_menu_.devices_order,
-                                                  .devices_hidden = {}});
+                                                  .drives_order = sidebar_menu_.drives_order,
+                                                  .drives_hidden = {}});
     std::erase_if(shown, [this](const fs::Place& place) { return hidden_by_menu(place); });
     sidebar_.set_places(std::move(shown));
     refresh_disk_usage();
@@ -1294,7 +1294,7 @@ void Browser::refresh_disk_usage() {
     std::vector<std::filesystem::path> mounts;
     for (const fs::Place& place : sidebar_.places()) {
         if (place.disk.mounted && !place.path.empty() &&
-            (place.section == fs::Place::Section::devices || place.key == "filesystem")) {
+            place.section == fs::Place::Section::drives) {
             mounts.push_back(place.path);
         }
     }
@@ -1339,17 +1339,17 @@ void Browser::refresh_disk_usage() {
 
 bool Browser::hidden_by_menu(const fs::Place& place) const {
     const std::string name = sidebar_name(place);
-    const std::vector<std::string>& hidden = place.section == fs::Place::Section::devices
-                                                 ? sidebar_menu_.devices_hidden
+    const std::vector<std::string>& hidden = place.section == fs::Place::Section::drives
+                                                 ? sidebar_menu_.drives_hidden
                                                  : sidebar_menu_.places_hidden;
     return !name.empty() && std::ranges::find(hidden, name) != hidden.end();
 }
 
 std::string Browser::sidebar_name(const fs::Place& place) {
     std::string name;
-    if (place.section == fs::Place::Section::places) {
+    if (place.section == fs::Place::Section::places || !place.key.empty()) {
         name = place.key;
-    } else if (place.section == fs::Place::Section::devices) {
+    } else if (place.section == fs::Place::Section::drives) {
         name = !place.disk.uuid.empty() ? place.disk.uuid : place.path.string();
     }
     return valid_utf8(name) ? name : std::string{};  // state.toml could not keep it
@@ -1364,7 +1364,7 @@ void Browser::move_place(const fs::Place& place, int step) {
     if (name.empty() || pick_) {
         return;
     }
-    const bool devices = place.section == fs::Place::Section::devices;
+    const bool drives = place.section == fs::Place::Section::drives;
     std::vector<std::string> visible;
     for (const fs::Place& shown : sidebar_.places()) {
         std::string each = shown.section == place.section ? sidebar_name(shown) : std::string{};
@@ -1379,7 +1379,7 @@ void Browser::move_place(const fs::Place& place, int step) {
     // menu hid included) and then the rest of config.toml's order (disks away). Each one named
     // as sidebar_name() names what is listed, so a place hidden or a disk away keeps its slot.
     std::vector<std::string>& menu_order =
-        devices ? sidebar_menu_.devices_order : sidebar_menu_.places_order;
+        drives ? sidebar_menu_.drives_order : sidebar_menu_.places_order;
     std::vector<std::string> before = menu_order;
     if (before.empty()) {
         for (const fs::Place& each : fs::arrange_places(places_, sidebar_rules_)) {
@@ -1387,7 +1387,7 @@ void Browser::move_place(const fs::Place& place, int step) {
                 before.push_back(sidebar_name(each));
             }
         }
-        std::ranges::copy(devices ? sidebar_rules_.devices_order : sidebar_rules_.places_order,
+        std::ranges::copy(drives ? sidebar_rules_.drives_order : sidebar_rules_.places_order,
                           std::back_inserter(before));
     }
     std::vector<std::string> order;
@@ -1435,8 +1435,8 @@ void Browser::hide_place(const fs::Place& place) {
     if (name.empty() || pick_) {
         return;
     }
-    std::vector<std::string>& hidden = place.section == fs::Place::Section::devices
-                                           ? sidebar_menu_.devices_hidden
+    std::vector<std::string>& hidden = place.section == fs::Place::Section::drives
+                                           ? sidebar_menu_.drives_hidden
                                            : sidebar_menu_.places_hidden;
     if (std::ranges::find(hidden, name) == hidden.end()) {
         if (hidden.size() >= State::kMaxSidebarNames) {
@@ -1455,10 +1455,10 @@ void Browser::hide_place(const fs::Place& place) {
 
 void Browser::show_in_sidebar(const std::string& name) {
     const std::size_t before =
-        sidebar_menu_.places_hidden.size() + sidebar_menu_.devices_hidden.size();
+        sidebar_menu_.places_hidden.size() + sidebar_menu_.drives_hidden.size();
     std::erase(sidebar_menu_.places_hidden, name);
-    std::erase(sidebar_menu_.devices_hidden, name);
-    if (sidebar_menu_.places_hidden.size() + sidebar_menu_.devices_hidden.size() == before) {
+    std::erase(sidebar_menu_.drives_hidden, name);
+    if (sidebar_menu_.places_hidden.size() + sidebar_menu_.drives_hidden.size() == before) {
         return;
     }
     show_places();
@@ -1473,7 +1473,7 @@ void Browser::show_in_sidebar(const std::string& name) {
 
 void Browser::reset_sidebar_order() {
     sidebar_menu_.places_order.clear();
-    sidebar_menu_.devices_order.clear();
+    sidebar_menu_.drives_order.clear();
     show_places();
 }
 

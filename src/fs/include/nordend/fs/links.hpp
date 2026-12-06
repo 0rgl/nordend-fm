@@ -1,6 +1,8 @@
 #pragma once
 
+#include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -21,6 +23,20 @@ namespace nordend::fs {
 // link_folder ("../a/P1.ORF"), else item itself. Both are real paths.
 [[nodiscard]] std::filesystem::path link_contents(const std::filesystem::path& item,
                                                   const std::filesystem::path& link_folder);
+
+// Where a symbolic link leads, one step: what it holds and the path it names from the link's
+// folder, kept as browsed unless ".." in it has to be resolved through linked folders; a link to a
+// link stops there. there: the kernel finds something at it; missing: nothing (ENOENT, ENOTDIR);
+// unreachable: a folder on the way refuses to be looked into, or loops.
+struct LinkTarget {
+    enum class State : std::uint8_t { there, missing, unreachable };
+    std::filesystem::path path;
+    std::string contents;
+    State state{State::missing};
+};
+
+// link's target; nothing when link is no symbolic link or cannot be read. Blocking.
+[[nodiscard]] std::optional<LinkTarget> link_target(const std::filesystem::path& link);
 
 // The name of a link to name: "Link to name" in the item's own folder, else name. From 2 up a
 // number goes before the item's extension, as free_name() puts it ("Link to P1 2.ORF"), or at

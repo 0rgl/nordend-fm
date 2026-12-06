@@ -279,6 +279,12 @@ README's [What's next](../README.md#whats-next).
   folder Nordend opened, never over anything (a name taken meanwhile takes the next number); the
   items are never opened or followed, their sidecars left alone. Ctrl+Z moves the new links to the
   trash, never what they lead to (0rgl's issue #32 and pull request).
+- **Go to Link Target** (in the menu of a symbolic link and in Ctrl+K): opens the folder that
+  holds what the link leads to, with the cursor on it. The link is read on a worker and followed
+  one step as the kernel reads it, staying on the path being browsed; a link that leads nowhere,
+  or behind a folder that cannot be entered, says where it points instead. Only with the cursor on one link,
+  never in the trash or an archive, and dropped when another folder was opened meanwhile
+  (issue #61).
 - **Never overwrites:** renames use `RENAME_NOREPLACE`, so an existing file is never replaced,
   even one that appears in the meantime. A taken or invalid name is refused with a message and
   the field stays open for another try.
@@ -371,8 +377,9 @@ README's [What's next](../README.md#whats-next).
   - nothing is made, renamed or pasted there, and files are not opened from the trash.
 - **Context menu**: a right click (or a two-finger tap on the touchpad) in any of the three views
   or on the info pane, the Menu key or Shift+F10:
-  - on files and folders: Open, Open With, Copy, Cut, Paste, Create Link, Rename (one entry), Move
-    to Trash, Delete Permanently; on a folder also Open in Terminal and Add to Sidebar;
+  - on files and folders: Open, Open With, Copy, Cut, Paste, Create Link, Go to Link Target (one
+    symbolic link), Rename (one entry), Move to Trash, Delete Permanently; on a folder also Open
+    in Terminal and Add to Sidebar;
     **Allow Running as Program** on files of a type that runs (programs, AppImages, scripts, or
     a type not known yet), or **Stop Running as Program** when every selected file may run
     already (any file with an execute bit, such as photos from a FAT stick): `u+x` only to

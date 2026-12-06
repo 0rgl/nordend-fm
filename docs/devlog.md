@@ -4,6 +4,23 @@ Work log, newest first. Each entry: what was done, decisions, measurements, open
 
 ---
 
+## 2026-12-06 — Go to Link Target
+
+**Done**
+- "Go to Link Target" in the context menu of a symbolic link and in Ctrl+K (issue #61): the
+  folder that holds the link's target opens with the cursor on it, as Dolphin's "Show Target"
+  does. `fs::link_target()` reads the link on a worker and follows it one step: one
+  `symlink_status()` on the path it names says whether the kernel finds something there, nothing
+  (ENOENT, ENOTDIR) or cannot look (EACCES, ELOOP), and the status bar says what the link holds in
+  the last two cases. The path stays the one being browsed; only when it holds `..` are the
+  folders before the last name resolved with `weakly_canonical()`, so `deep/../f.txt` through a
+  linked `deep` leads where the kernel would. A link to a link stops at the second one. The
+  result is dropped when the user opened another folder or tab meanwhile. Shown only for the
+  cursor's one link, never in the trash or an archive.
+- Texts in all eight languages.
+
+---
+
 ## 2026-12-06 — Drives in the sidebar
 
 **Done**

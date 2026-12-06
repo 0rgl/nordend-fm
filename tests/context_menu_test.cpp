@@ -817,3 +817,36 @@ TEST_CASE("context menu and palette: Compress and Create Link are hidden in a re
     CHECK(std::ranges::find(rw_items, "create_link") != rw_items.end());
     f.menu().close();
 }
+
+TEST_CASE("context menu: Go to Link Target opens the target's folder, on it, for one link only") {
+    Fixture f;
+    fs::create_directories(f.dir.path / "elsewhere");
+    std::ofstream{f.dir.path / "elsewhere" / "c.txt"} << "c";
+    fs::create_symlink("../elsewhere/c.txt", f.photos / "to c");
+    fs::create_symlink("gone.txt", f.photos / "nowhere");
+    REQUIRE(run_until(f.loop, [&] { return f.folder()->entries().size() == 7; }));
+
+    f.select({"a.txt"});
+    CHECK(f.press(key(XKB_KEY_Menu)));
+    const Names shown = ids(f.menu().items());
+    CHECK(std::ranges::find(shown, "go_to_link_target") == shown.end());
+    CHECK(f.press(key(XKB_KEY_Escape)));
+    f.select({"to c", "a.txt"});  // the cursor on a.txt
+    CHECK_FALSE(f.browser.can_go_to_link_target());
+
+    f.select({"nowhere"});
+    CHECK(f.press(key(XKB_KEY_Menu)));
+    f.choose("go_to_link_target");
+    REQUIRE(run_until(f.loop, [&] { return !f.browser.status_bar().message().empty(); }));
+    CHECK(f.browser.status_bar().message() == "“nowhere” leads to gone.txt, which is not there");
+    CHECK(f.folder()->path() == f.photos);
+
+    f.select({"to c"});
+    CHECK(f.press(key(XKB_KEY_Menu)));
+    f.choose("go_to_link_target");
+    REQUIRE(run_until(f.loop, [&] {
+        const nordend::fs::Entry* cursor = f.folder()->cursor_entry();
+        return f.folder()->path() == fs::canonical(f.dir.path) / "elsewhere" && cursor != nullptr &&
+               cursor->name == "c.txt";
+    }));
+}

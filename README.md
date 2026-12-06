@@ -103,7 +103,8 @@ zypper asks once to trust the project's signing key. Updates come with `sudo zyp
 <summary><b>On Debian and Ubuntu</b>: packages from the Open Build Service, updated with apt</summary>
 
 The Open Build Service project `home:0rgl:nordend` also builds Nordend for Debian 13 and
-Ubuntu 26.04 and 26.10 (amd64). For Debian 13:
+Ubuntu 26.04 and 26.10 (amd64), from the packaging in [`packaging/debian`](packaging/debian).
+For Debian 13:
 
 ```sh
 curl -fsSL https://download.opensuse.org/repositories/home:/0rgl:/nordend/Debian_13/Release.key | gpg --dearmor | sudo tee /etc/apt/keyrings/nordend.gpg > /dev/null

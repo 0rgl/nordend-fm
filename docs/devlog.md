@@ -4,6 +4,18 @@ Work log, newest first. Each entry: what was done, decisions, measurements, open
 
 ---
 
+## 2026-12-06 — The Debian packaging in the repository
+
+**Done**
+- The `debian/` folder the Open Build Service builds the Debian 13 and Ubuntu 26.04/26.10
+  packages from lived only in OBS. It is now `packaging/debian`, beside the RPM spec and the
+  PKGBUILD. `copyright` names every holder from `THIRD_PARTY.md` (the Luciole adaptations, fzy and
+  the Tabler icons were missing) and carries the MIT text; `Standards-Version` is 4.7.2.
+- Built with `dpkg-buildpackage` in a `debian:13` container from the 0.14.1 tarball; lintian
+  reports no errors, only a missing manual page and `debian/watch`.
+
+---
+
 ## 2026-12-06 — Debian and Ubuntu packages in the README
 
 **Done**

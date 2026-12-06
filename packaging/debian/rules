@@ -1,0 +1,15 @@
+#!/usr/bin/make -f
+# Nordend's Debian packaging, used by the Open Build Service project home:0rgl:nordend for
+# Debian 13 and Ubuntu 26.04 and 26.10. Build it from the release tarball renamed to
+# nordend_<version>.orig.tar.gz, with this folder copied in as debian/, then: dpkg-buildpackage -b
+
+%:
+	dh $@ --buildsystem=cmake+ninja
+
+override_dh_auto_configure:
+	dh_auto_configure -- \
+		-DNORDEND_WERROR=OFF \
+		-DNORDEND_INSTALL_SETUP=OFF \
+		-DNORDEND_BUILD_TESTS=OFF
+
+override_dh_auto_test:

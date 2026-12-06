@@ -4,6 +4,23 @@ Work log, newest first. Each entry: what was done, decisions, measurements, open
 
 ---
 
+## 2026-12-06 — One RPM spec for Fedora and openSUSE
+
+**Done**
+- `packaging/rpm/nordend.spec` builds on openSUSE Tumbleweed as well, for the Open Build Service
+  project `home:0rgl:nordend`. Under `%if 0%{?suse_version}`: openSUSE's names for the build and
+  test dependencies (`ninja`, `gettext-tools`, `Mesa-libGLESv3-devel`, `dbus-1-daemon`, `Mesa-dri`,
+  `Mesa-libEGL1`, `dejavu-fonts`, `adwaita-icon-theme`), Ninja as the builder, and ownership of
+  `/usr/share/fish` and its `vendor_completions.d`.
+- OBS refused the earlier package in `50-check-filelist` for directories nobody owned: the hicolor
+  icon folders (now `BuildRequires: hicolor-icon-theme` there), fish's completion folder and the
+  portal folder (owned by the package).
+- `%cmake` moved into `%build`: openSUSE's `%cmake_build` runs in the folder `%cmake` left it in.
+  `%files` names the completion folders `CMakeLists.txt` installs to, instead of macros that
+  openSUSE does not define.
+
+---
+
 ## 2026-12-03 — Nordend 0.14.0
 
 **Done**

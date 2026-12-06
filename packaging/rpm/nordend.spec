@@ -19,7 +19,7 @@
 %endif
 
 Name:           nordend
-Version:        0.14.1
+Version:        0.14.2
 Release:        1%{?dist}
 Summary:        Native Wayland file manager
 
@@ -156,6 +156,10 @@ test -x %{_vpath_builddir}/tests/nordend-tests
 %{_datadir}/zsh/site-functions/_nordend
 
 %changelog
+* Sun Dec 06 2026 0rgl <30941756+0rgl@users.noreply.github.com> - 0.14.2-1
+- The sidebar's Devices section is Drives, with the file system in it; Go to
+  Link Target in the menu of a symbolic link
+
 * Sun Dec 06 2026 0rgl <30941756+0rgl@users.noreply.github.com> - 0.14.1-1
 - New File in a filtered file chooser can be named; the Disk Usage buttons show
   their whole labels; nordend-setup checks for msgfmt; the spec builds on

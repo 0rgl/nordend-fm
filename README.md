@@ -9,10 +9,10 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/0rgl/nordend-fm/releases/tag/v0.14.1"><img src="https://img.shields.io/badge/release-v0.14.1-2a6a9e" alt="release v0.14.1"></a>
+  <a href="https://github.com/0rgl/nordend-fm/releases/tag/v0.14.2"><img src="https://img.shields.io/badge/release-v0.14.2-2a6a9e" alt="release v0.14.2"></a>
   <img src="https://img.shields.io/badge/C%2B%2B-20-00599C?logo=cplusplus&logoColor=white" alt="C++20">
   <img src="https://img.shields.io/badge/Wayland-native-FFBC00?logo=wayland&logoColor=black" alt="Wayland native">
-  <img src="https://img.shields.io/badge/tests-894%20%C2%B7%20ASan%20%C2%B7%20TSan-4B32C3" alt="894 tests, ASan, TSan">
+  <img src="https://img.shields.io/badge/tests-899%20%C2%B7%20ASan%20%C2%B7%20TSan-4B32C3" alt="899 tests, ASan, TSan">
   <img src="https://img.shields.io/badge/fuzzed-7%20parsers-c0392b" alt="7 parsers fuzzed">
   <a href="https://github.com/0rgl/nordend-fm/actions/workflows/ci.yml"><img src="https://github.com/0rgl/nordend-fm/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
   <img src="https://img.shields.io/badge/license-MIT-3DA639" alt="MIT license">
@@ -25,13 +25,12 @@
 </p>
 
 > [!NOTE]
-> **Latest update · Nordend 0.14.1**
+> **Latest update · Nordend 0.14.2**
 >
-> **Fixes, and packages for openSUSE.** In the file chooser other applications open, New File
-> under a filter such as "Images" now makes a file you can see and name. The Disk Usage buttons
-> show their whole labels, and `nordend-setup` checks for `msgfmt` before it builds. The RPM spec
-> builds on openSUSE Tumbleweed too, and the Open Build Service makes packages from it.
-> [Install it](#install).
+> **Drives, and Go to Link Target.** The sidebar's Devices section is now Drives, and the file
+> system sits first among the disks instead of in Places. The old `devices_*` keys in
+> `config.toml` still work. The menu of a symbolic link and `Ctrl+K` gain "Go to Link Target",
+> which opens the folder that holds what the link points to. [Install it](#install).
 
 ## Install
 
@@ -53,7 +52,7 @@ openSUSE Tumbleweed. Ubuntu 24.04 and Linux Mint 22 cannot build Nordend (their 
 Download it, read it, run it:
 
 ```sh
-curl -fLO https://raw.githubusercontent.com/0rgl/nordend-fm/v0.14.1/scripts/nordend-setup
+curl -fLO https://raw.githubusercontent.com/0rgl/nordend-fm/v0.14.2/scripts/nordend-setup
 less nordend-setup
 sh nordend-setup           # asks what to do; or: sh nordend-setup install
 ```
@@ -137,7 +136,7 @@ cp -r /tmp/nordend-fm/packaging/void/nordend srcpkgs/
 sudo xbps-install -R hostdir/binpkgs nordend
 ```
 
-The package is the latest release, **0.14.1**. What `main` gains after it comes with the next
+The package is the latest release, **0.14.2**. What `main` gains after it comes with the next
 release; to have it at once, build from source.
 
 </details>
@@ -209,7 +208,7 @@ command and it shows where things stand and asks what to do, or name the command
 A new release, for example:
 
 ```sh
-nordend-setup check     # ✓ Nordend 0.14.1 is out: nordend-setup update
+nordend-setup check     # ✓ Nordend 0.14.2 is out: nordend-setup update
 nordend-setup update    # builds and installs it; your settings stay
 ```
 
@@ -485,9 +484,9 @@ The latest three; every release is in [CHANGELOG.md](CHANGELOG.md):
 
 | Version | What it brought |
 |---|---|
+| [0.14.2](https://github.com/0rgl/nordend-fm/releases/tag/v0.14.2), 2026-12-06 | The sidebar's Devices section is Drives, with the file system first among the disks; the old `devices_*` keys still read (#185); Go to Link Target in the menu of a symbolic link and in Ctrl+K (#186) |
 | [0.14.1](https://github.com/0rgl/nordend-fm/releases/tag/v0.14.1), 2026-12-06 | New File in a filtered file chooser makes a file you can see and name (#180); the Disk Usage buttons show their whole labels (#177) and `nordend-setup` checks for `msgfmt` (#176), both from pankaspe; the RPM spec builds on openSUSE Tumbleweed, packaged in the Open Build Service (#178) with Debian 13 and Ubuntu 26.04/26.10; no GCC 16 LTO warning in the TIFF decoder (#179) |
 | [0.14.0](https://github.com/0rgl/nordend-fm/releases/tag/v0.14.0), 2026-12-03 | Built-in **Disk Usage** analyzer (Treemap + GPU GLES3 Sunburst, #171); parallel `getdents64` folder measurement with SSD/HDD detection (6.1× faster, #168); automatic SaveFile extension switching/appending (#166); sidebar used-space bars, bind-mount filtering, `x-gvfs-*` hints, hidden mount-root `lost+found` and expanded FUSE classification (#167) |
-| [0.13.7](https://github.com/0rgl/nordend-fm/releases/tag/v0.13.7), 2026-12-02 | Compound `.tar.*` extensions treated as one everywhere (#157); Enter on an unchanged name gives it to the others, and each rename field tracks its own outcome (#156); darktable sidecars indexed once per folder (#158) and taken only for regular files (#159); Unicode case folding in `plan_one_name()` (#161); trash/archive rename messages (#160); Compress and Create Link hidden in read-only folders (#162); refreshed benchmarks (#163) |
 
 ## What's next
 

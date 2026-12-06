@@ -9,10 +9,10 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/0rgl/nordend-fm/releases/tag/v0.14.0"><img src="https://img.shields.io/badge/release-v0.14.0-2a6a9e" alt="release v0.14.0"></a>
+  <a href="https://github.com/0rgl/nordend-fm/releases/tag/v0.14.1"><img src="https://img.shields.io/badge/release-v0.14.1-2a6a9e" alt="release v0.14.1"></a>
   <img src="https://img.shields.io/badge/C%2B%2B-20-00599C?logo=cplusplus&logoColor=white" alt="C++20">
   <img src="https://img.shields.io/badge/Wayland-native-FFBC00?logo=wayland&logoColor=black" alt="Wayland native">
-  <img src="https://img.shields.io/badge/tests-889%20%C2%B7%20ASan%20%C2%B7%20TSan-4B32C3" alt="889 tests, ASan, TSan">
+  <img src="https://img.shields.io/badge/tests-894%20%C2%B7%20ASan%20%C2%B7%20TSan-4B32C3" alt="894 tests, ASan, TSan">
   <img src="https://img.shields.io/badge/fuzzed-7%20parsers-c0392b" alt="7 parsers fuzzed">
   <a href="https://github.com/0rgl/nordend-fm/actions/workflows/ci.yml"><img src="https://github.com/0rgl/nordend-fm/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
   <img src="https://img.shields.io/badge/license-MIT-3DA639" alt="MIT license">
@@ -25,17 +25,13 @@
 </p>
 
 > [!NOTE]
-> **Latest update · Nordend 0.14.0**
+> **Latest update · Nordend 0.14.1**
 >
-> **Built-in Disk Usage analyzer, 6× faster folder measurement and smarter Save dialogs.**
-> Inspect any local folder's space usage right inside Nordend (**Disk Usage…** in the folder menu,
-> sidebar menu or `Ctrl+K`) with an interactive **Treemap** and GPU-rendered SDF **Sunburst** chart,
-> drill-down navigation and one-key Move to Trash. Folder size calculation now uses a parallel
-> `getdents64` walk with SSD/HDD detection (`/usr/share` 202 112 files in **48.7 ms** vs 298.5 ms).
-> The Save file chooser automatically switches and appends format filter extensions, mounted disks
-> in the sidebar show thin used-space bars (red at ≥90%), bind mounts are filtered out while
-> honoring `x-gvfs-*` options, and root-owned `lost+found` at mount roots stays hidden until
-> `Ctrl+H`. [Install it](#install).
+> **Fixes, and packages for openSUSE.** In the file chooser other applications open, New File
+> under a filter such as "Images" now makes a file you can see and name. The Disk Usage buttons
+> show their whole labels, and `nordend-setup` checks for `msgfmt` before it builds. The RPM spec
+> builds on openSUSE Tumbleweed too, and the Open Build Service makes packages from it.
+> [Install it](#install).
 
 ## Install
 
@@ -57,7 +53,7 @@ openSUSE Tumbleweed. Ubuntu 24.04 and Linux Mint 22 cannot build Nordend (their 
 Download it, read it, run it:
 
 ```sh
-curl -fLO https://raw.githubusercontent.com/0rgl/nordend-fm/v0.14.0/scripts/nordend-setup
+curl -fLO https://raw.githubusercontent.com/0rgl/nordend-fm/v0.14.1/scripts/nordend-setup
 less nordend-setup
 sh nordend-setup           # asks what to do; or: sh nordend-setup install
 ```
@@ -88,6 +84,22 @@ chooser's portal files under `/usr`, so Nordend can be the file chooser of other
 </details>
 
 <details>
+<summary><b>On openSUSE Tumbleweed</b>: packages from the Open Build Service, updated with zypper</summary>
+
+Nordend's RPM for openSUSE is built in the [Open Build Service](https://build.opensuse.org/package/show/home:0rgl:nordend/nordend)
+project `home:0rgl:nordend`, from the same spec as Fedora's, for Tumbleweed (x86_64):
+
+```sh
+sudo zypper addrepo https://download.opensuse.org/repositories/home:0rgl:nordend/openSUSE_Tumbleweed/home:0rgl:nordend.repo
+sudo zypper refresh
+sudo zypper install nordend
+```
+
+zypper asks once to trust the project's signing key. Updates come with `sudo zypper dup`.
+
+</details>
+
+<details>
 <summary><b>On Void Linux</b>: a package built from its xbps-src template</summary>
 
 Nordend comes with an xbps-src template in [`packaging/void`](packaging/void). It builds the
@@ -106,7 +118,7 @@ cp -r /tmp/nordend-fm/packaging/void/nordend srcpkgs/
 sudo xbps-install -R hostdir/binpkgs nordend
 ```
 
-The package is the latest release, **0.14.0**. What `main` gains after it comes with the next
+The package is the latest release, **0.14.1**. What `main` gains after it comes with the next
 release; to have it at once, build from source.
 
 </details>
@@ -178,7 +190,7 @@ command and it shows where things stand and asks what to do, or name the command
 A new release, for example:
 
 ```sh
-nordend-setup check     # ✓ Nordend 0.14.0 is out: nordend-setup update
+nordend-setup check     # ✓ Nordend 0.14.1 is out: nordend-setup update
 nordend-setup update    # builds and installs it; your settings stay
 ```
 
@@ -307,7 +319,7 @@ Everything it does, area by area: [docs/features.md](docs/features.md).
 |---|---|
 | Binary | **7.50 MB** (6.39 MB stripped), x86-64 (Fedora 45, GCC 16); the decoders and the text and archive readers in `nordend-preview`, 1.37 MB, a separate caged helper; the file chooser's service `nordend-portal`, 0.35 MB, started only when an application asks |
 | Libraries | 17 direct (the helper 8, the service 4); no GTK, no Qt, no GLib |
-| Code | about 80 600 lines of C++20, 35 000 of tests (889 test cases, under ASan and TSan too) |
+| Code | about 80 600 lines of C++20, 35 000 of tests (894 test cases, under ASan and TSan too) |
 | Memory | **21 MB** of its own at start (20.5 MB anonymous); pictures are decoded in the helpers, which give their memory back after a quiet second |
 | Idle | **0 CPU**: nothing is drawn while nothing moves |
 
@@ -454,9 +466,9 @@ The latest three; every release is in [CHANGELOG.md](CHANGELOG.md):
 
 | Version | What it brought |
 |---|---|
-| [0.14.0](https://github.com/0rgl/nordend-fm/releases/tag/v0.14.0), 2026-12-03 | Built-in **Disk Usage** analyzer (Treemap + GPU GLES3 Sunburst, #169); parallel `getdents64` folder measurement with SSD/HDD detection (6.1× faster, #168); automatic SaveFile extension switching/appending (#166); sidebar used-space bars, bind-mount filtering, `x-gvfs-*` hints, hidden mount-root `lost+found` and expanded FUSE classification (#167) |
+| [0.14.1](https://github.com/0rgl/nordend-fm/releases/tag/v0.14.1), 2026-12-06 | New File in a filtered file chooser makes a file you can see and name (#180); the Disk Usage buttons show their whole labels (#177) and `nordend-setup` checks for `msgfmt` (#176), both from pankaspe; the RPM spec builds on openSUSE Tumbleweed, packaged in the Open Build Service (#178); no GCC 16 LTO warning in the TIFF decoder (#179) |
+| [0.14.0](https://github.com/0rgl/nordend-fm/releases/tag/v0.14.0), 2026-12-03 | Built-in **Disk Usage** analyzer (Treemap + GPU GLES3 Sunburst, #171); parallel `getdents64` folder measurement with SSD/HDD detection (6.1× faster, #168); automatic SaveFile extension switching/appending (#166); sidebar used-space bars, bind-mount filtering, `x-gvfs-*` hints, hidden mount-root `lost+found` and expanded FUSE classification (#167) |
 | [0.13.7](https://github.com/0rgl/nordend-fm/releases/tag/v0.13.7), 2026-12-02 | Compound `.tar.*` extensions treated as one everywhere (#157); Enter on an unchanged name gives it to the others, and each rename field tracks its own outcome (#156); darktable sidecars indexed once per folder (#158) and taken only for regular files (#159); Unicode case folding in `plan_one_name()` (#161); trash/archive rename messages (#160); Compress and Create Link hidden in read-only folders (#162); refreshed benchmarks (#163) |
-| [0.13.6](https://github.com/0rgl/nordend-fm/releases/tag/v0.13.6), 2026-12-01 | F2 on several entries gives them one name in place, numbered only where extensions repeat; the batch rename card on Shift+F2 (#149, #150); the cursor left where a band ends (#148); the file chooser's service loads 7 libraries instead of 10 (#151) |
 
 ## What's next
 

@@ -4,6 +4,18 @@ Work log, newest first. Each entry: what was done, decisions, measurements, open
 
 ---
 
+## 2026-12-06 — Nordend 0.14.1
+
+**Done**
+- Fixes after 0.14.0: New File in a filtered file chooser (#180), the TIFF decoder's errors with
+  `std::format` (#179), one RPM spec for Fedora and openSUSE (#178), and pankaspe's two fixes
+  below (#176, #177).
+- The version, the spec, `nordend-setup`, the README (an openSUSE install section, from the Open
+  Build Service), the CHANGELOG and features.md for 0.14.1. #169 in the 0.14.0 notes is #171: the
+  Disk Usage analyzer was merged from the second pull request.
+
+---
+
 ## 2026-12-06 — A file made in the file chooser can be named past its filter
 
 **Done**
@@ -47,6 +59,18 @@ Work log, newest first. Each entry: what was done, decisions, measurements, open
 
 ---
 
+## 2026-12-04 — Disk Usage buttons and msgfmt in nordend-setup
+
+**Done**
+- The Disk Usage panel's header and footer buttons showed their labels cut (`Tre…ap`,
+  `Su…urst`): `draw_centered` keeps 12 px free on each side, while the buttons were sized text
+  width + 22 px. The five buttons now share `kButtonPadding = 26` (#177, pankaspe).
+- `nordend-setup` passed its system check on Void without gettext, then CMake failed to find
+  `msgfmt`. The build tools check now looks for `msgfmt` and stops when it is missing (#176,
+  pankaspe).
+
+---
+
 ## 2026-12-03 — Nordend 0.14.0
 
 **Done**
@@ -62,7 +86,7 @@ Work log, newest first. Each entry: what was done, decisions, measurements, open
   multi-threaded `ParallelTreeWalk` (`getdents64` + `fstatat`) wired into `fs::Measurer`.
   `/usr/share` (202 112 files, 12 908 folders, 3.56 GB, Ryzen 7 9800X3D + Samsung 9100 PRO, warm
   cache): 298.5 → 48.7 ms (6.1× faster).
-- Built-in Disk Usage analyzer (#169): parallel allocated-block scanner (`walk_disk_usage`),
+- Built-in Disk Usage analyzer (#171): parallel allocated-block scanner (`walk_disk_usage`),
   squarified Treemap + adaptive-ring Sunburst layouts, instanced GLES 3.00 SDF sunburst pipeline in
   `ui::Renderer`, interactive `DiskUsagePanel` overlay with drill-down, keyboard navigation, Open
   Folder and Move to Trash + automatic rescan; refreshed `po/` with Polish translations.

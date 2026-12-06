@@ -19,7 +19,7 @@
 %endif
 
 Name:           nordend
-Version:        0.14.0
+Version:        0.14.1
 Release:        1%{?dist}
 Summary:        Native Wayland file manager
 
@@ -156,6 +156,11 @@ test -x %{_vpath_builddir}/tests/nordend-tests
 %{_datadir}/zsh/site-functions/_nordend
 
 %changelog
+* Sun Dec 06 2026 0rgl <30941756+0rgl@users.noreply.github.com> - 0.14.1-1
+- New File in a filtered file chooser can be named; the Disk Usage buttons show
+  their whole labels; nordend-setup checks for msgfmt; the spec builds on
+  openSUSE Tumbleweed
+
 * Thu Dec 03 2026 0rgl <30941756+0rgl@users.noreply.github.com> - 0.14.0-1
 - Built-in Disk Usage analyzer (Treemap + GPU GLES3 Sunburst)
 - Parallel getdents64 folder measurement with SSD/HDD storage detection (6.1x faster)

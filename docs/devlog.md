@@ -4,6 +4,16 @@ Work log, newest first. Each entry: what was done, decisions, measurements, open
 
 ---
 
+## 2026-12-06 — Debian and Ubuntu packages in the README
+
+**Done**
+- The README's Install section shows how to add the Open Build Service apt repository for
+  Debian 13 and Ubuntu 26.04 and 26.10, with the key kept in `/etc/apt/keyrings` and trusted
+  through `signed-by` for that repository only. The 0.14.1 packages were installed from it in
+  clean `debian:13`, `ubuntu:26.04` and `ubuntu:26.10` containers.
+
+---
+
 ## 2026-12-06 — Nordend 0.14.1
 
 **Done**

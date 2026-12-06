@@ -100,6 +100,24 @@ zypper asks once to trust the project's signing key. Updates come with `sudo zyp
 </details>
 
 <details>
+<summary><b>On Debian and Ubuntu</b>: packages from the Open Build Service, updated with apt</summary>
+
+The Open Build Service project `home:0rgl:nordend` also builds Nordend for Debian 13 and
+Ubuntu 26.04 and 26.10 (amd64). For Debian 13:
+
+```sh
+curl -fsSL https://download.opensuse.org/repositories/home:/0rgl:/nordend/Debian_13/Release.key | gpg --dearmor | sudo tee /etc/apt/keyrings/nordend.gpg > /dev/null
+echo 'deb [signed-by=/etc/apt/keyrings/nordend.gpg] https://download.opensuse.org/repositories/home:/0rgl:/nordend/Debian_13/ /' | sudo tee /etc/apt/sources.list.d/nordend.list
+sudo apt update
+sudo apt install nordend
+```
+
+On Ubuntu, put `xUbuntu_26.04` or `xUbuntu_26.10` in place of `Debian_13` in both lines. The key
+is trusted for this repository only. Updates come with `sudo apt upgrade`.
+
+</details>
+
+<details>
 <summary><b>On Void Linux</b>: a package built from its xbps-src template</summary>
 
 Nordend comes with an xbps-src template in [`packaging/void`](packaging/void). It builds the
@@ -466,7 +484,7 @@ The latest three; every release is in [CHANGELOG.md](CHANGELOG.md):
 
 | Version | What it brought |
 |---|---|
-| [0.14.1](https://github.com/0rgl/nordend-fm/releases/tag/v0.14.1), 2026-12-06 | New File in a filtered file chooser makes a file you can see and name (#180); the Disk Usage buttons show their whole labels (#177) and `nordend-setup` checks for `msgfmt` (#176), both from pankaspe; the RPM spec builds on openSUSE Tumbleweed, packaged in the Open Build Service (#178); no GCC 16 LTO warning in the TIFF decoder (#179) |
+| [0.14.1](https://github.com/0rgl/nordend-fm/releases/tag/v0.14.1), 2026-12-06 | New File in a filtered file chooser makes a file you can see and name (#180); the Disk Usage buttons show their whole labels (#177) and `nordend-setup` checks for `msgfmt` (#176), both from pankaspe; the RPM spec builds on openSUSE Tumbleweed, packaged in the Open Build Service (#178) with Debian 13 and Ubuntu 26.04/26.10; no GCC 16 LTO warning in the TIFF decoder (#179) |
 | [0.14.0](https://github.com/0rgl/nordend-fm/releases/tag/v0.14.0), 2026-12-03 | Built-in **Disk Usage** analyzer (Treemap + GPU GLES3 Sunburst, #171); parallel `getdents64` folder measurement with SSD/HDD detection (6.1× faster, #168); automatic SaveFile extension switching/appending (#166); sidebar used-space bars, bind-mount filtering, `x-gvfs-*` hints, hidden mount-root `lost+found` and expanded FUSE classification (#167) |
 | [0.13.7](https://github.com/0rgl/nordend-fm/releases/tag/v0.13.7), 2026-12-02 | Compound `.tar.*` extensions treated as one everywhere (#157); Enter on an unchanged name gives it to the others, and each rename field tracks its own outcome (#156); darktable sidecars indexed once per folder (#158) and taken only for regular files (#159); Unicode case folding in `plan_one_name()` (#161); trash/archive rename messages (#160); Compress and Create Link hidden in read-only folders (#162); refreshed benchmarks (#163) |
 

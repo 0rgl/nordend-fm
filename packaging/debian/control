@@ -1,0 +1,35 @@
+Source: nordend
+Section: utils
+Priority: optional
+Maintainer: 0rgl <30941756+0rgl@users.noreply.github.com>
+Build-Depends:
+ debhelper-compat (= 13),
+ cmake,
+ ninja-build,
+ pkgconf,
+ gettext,
+ libwayland-dev,
+ wayland-protocols,
+ libegl-dev,
+ libgles-dev,
+ libxkbcommon-dev,
+ libharfbuzz-dev,
+ libfreetype-dev,
+ libfontconfig-dev,
+ libtomlplusplus-dev,
+ libwebp-dev,
+ libjxl-dev,
+ libpcre2-dev,
+ zlib1g-dev,
+ libsdbus-c++-dev (>= 2.0)
+Standards-Version: 4.7.2
+Homepage: https://github.com/0rgl/nordend-fm
+
+Package: nordend
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}, shared-mime-info, hicolor-icon-theme
+Recommends: udisks2, xdg-desktop-portal
+Description: Fast, native Wayland file manager
+ Nordend is a native file manager for Wayland, written in C++20 on Wayland and
+ OpenGL ES, without GTK or Qt. Previews are decoded by a sandboxed helper
+ process.

@@ -5,6 +5,7 @@
 #include <bit>
 #include <cmath>
 #include <cstring>
+#include <format>
 
 #include "codecs.hpp"
 #include "nordend/picture/wuffs.hpp"
@@ -119,14 +120,13 @@ std::optional<Layout> layout_of(const Ifd& ifd, std::string& error, Problem& pro
                          (l.bits == 1 || l.bits == 2 || l.bits == 4 || l.bits == 8 || l.bits == 16);
     const bool floating = l.format == kFloat && (l.bits == 16 || l.bits == 32 || l.bits == 64);
     if (!integer && !floating) {
-        error = "a TIFF with " + std::to_string(l.bits) + "-bit samples of format " +
-                std::to_string(l.format);
+        error = std::format("a TIFF with {}-bit samples of format {}", l.bits, l.format);
         return std::nullopt;
     }
     l.compression = ifd.number(tag::kCompression).value_or(kNone);
     const bool jpeg = l.compression == kJpegCompression;
     if (!supported_compression(l.compression) && !jpeg) {
-        error = "a TIFF compressed with scheme " + std::to_string(l.compression);
+        error = std::format("a TIFF compressed with scheme {}", l.compression);
         return std::nullopt;
     }
     l.photometric = ifd.number(tag::kPhotometric).value_or(l.samples >= 3 ? kRgb : kBlackIsZero);
@@ -152,7 +152,7 @@ std::optional<Layout> layout_of(const Ifd& ifd, std::string& error, Problem& pro
             l.channels = 3;  // only inside JPEG, whose decoder gives RGB
             break;
         default:
-            error = "a TIFF with photometric interpretation " + std::to_string(l.photometric);
+            error = std::format("a TIFF with photometric interpretation {}", l.photometric);
             return std::nullopt;
     }
     if (jpeg &&
@@ -183,7 +183,7 @@ std::optional<Layout> layout_of(const Ifd& ifd, std::string& error, Problem& pro
     const bool horizontal = l.predictor == 2 && l.bits >= 8 && integer;
     const bool floating_point = l.predictor == 3 && floating;
     if (l.predictor != 1 && !horizontal && !floating_point) {
-        error = "a TIFF with predictor " + std::to_string(l.predictor);
+        error = std::format("a TIFF with predictor {}", l.predictor);
         return std::nullopt;
     }
     const std::uint64_t orientation = ifd.number(tag::kOrientation).value_or(1);

@@ -4,6 +4,16 @@ Work log, newest first. Each entry: what was done, decisions, measurements, open
 
 ---
 
+## 2026-12-06 — TIFF errors built with std::format
+
+**Done**
+- GCC 16 with LTO (the Fedora and openSUSE package builds) warned `-Wstringop-overread` in
+  `layout_of()` of the TIFF decoder, on a message joined from `std::to_string()` pieces. The code
+  was right; the warning came from the inlined concatenation. The four error messages there are
+  now made with `std::format`, and a RelWithDebInfo build with `-flto=auto` no longer warns.
+
+---
+
 ## 2026-12-06 — One RPM spec for Fedora and openSUSE
 
 **Done**

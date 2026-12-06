@@ -1,15 +1,22 @@
-# Nordend's RPM spec for Fedora. Build it with:
+# Nordend's RPM spec for Fedora and openSUSE. Build it with:
 #   spectool -g -C ~/rpmbuild/SOURCES packaging/rpm/nordend.spec
 #   sudo dnf builddep packaging/rpm/nordend.spec
 #   rpmbuild -ba packaging/rpm/nordend.spec
+# On openSUSE, zypper source-install --build-deps-only or osc build in place of dnf builddep.
 # --without check skips the tests. .github/workflows/rpm.yml builds it from every commit, on the
 # Fedora releases it lists; Packit (.packit.yaml) builds each published release in the COPR
-# project 0rgl0/nordend (https://copr.fedorainfracloud.org/coprs/0rgl0/nordend/).
+# project 0rgl0/nordend (https://copr.fedorainfracloud.org/coprs/0rgl0/nordend/). The Open Build
+# Service builds it for openSUSE Tumbleweed in home:0rgl:nordend.
 #
 # Looked after by 0rgl (https://github.com/0rgl): for questions or problems with the RPM, open
 # an issue and mention @0rgl.
 
 %bcond check 1
+
+%if 0%{?suse_version}
+%global __builder ninja
+%global _vpath_builddir build
+%endif
 
 Name:           nordend
 Version:        0.14.0
@@ -21,7 +28,7 @@ License:        MIT AND (MIT OR Apache-2.0)
 URL:            https://github.com/0rgl/nordend-fm
 Source0:        %{url}/archive/v%{version}/%{name}-%{version}.tar.gz
 
-# See THIRD_PARTY.md; not packaged in Fedora, no upstream switch for system copies.
+# See THIRD_PARTY.md; not packaged in Fedora or openSUSE, no upstream switch for system copies.
 Provides:       bundled(wuffs) = 0.4.0~alpha.12
 Provides:       bundled(fzy) = 1.1
 Provides:       bundled(tabler-icons-fonts) = 3.50.0
@@ -29,10 +36,17 @@ Provides:       bundled(tabler-icons-fonts) = 3.50.0
 BuildRequires:  gcc
 BuildRequires:  gcc-c++
 BuildRequires:  cmake
-BuildRequires:  ninja-build
 BuildRequires:  pkgconfig
 BuildRequires:  desktop-file-utils
+%if 0%{?suse_version}
+BuildRequires:  ninja
+BuildRequires:  gettext-tools
+BuildRequires:  hicolor-icon-theme
+BuildRequires:  Mesa-libGLESv3-devel
+%else
+BuildRequires:  ninja-build
 BuildRequires:  gettext
+%endif
 BuildRequires:  pkgconfig(wayland-client)
 BuildRequires:  pkgconfig(wayland-egl)
 BuildRequires:  pkgconfig(wayland-cursor)
@@ -54,6 +68,13 @@ BuildRequires:  pkgconfig(sdbus-c++) >= 2
 %if %{with check}
 BuildRequires:  cmake(doctest)
 BuildRequires:  pkgconfig(shared-mime-info)
+%if 0%{?suse_version}
+BuildRequires:  dbus-1-daemon
+BuildRequires:  Mesa-dri
+BuildRequires:  Mesa-libEGL1
+BuildRequires:  dejavu-fonts
+BuildRequires:  adwaita-icon-theme
+%else
 BuildRequires:  dbus-daemon
 BuildRequires:  mesa-dri-drivers
 BuildRequires:  mesa-libEGL
@@ -61,6 +82,7 @@ BuildRequires:  dejavu-sans-fonts
 # renderer_runs_test draws with the monospace typeface
 BuildRequires:  dejavu-sans-mono-fonts
 BuildRequires:  adwaita-cursor-theme
+%endif
 %endif
 
 Requires:       shared-mime-info
@@ -85,18 +107,17 @@ cp -p third_party/wuffs/LICENSE-APACHE wuffs-LICENSE-APACHE
 cp -p third_party/fzy/LICENSE fzy-LICENSE
 cp -p third_party/tabler-icons/LICENSE tabler-icons-LICENSE
 
-%conf
-%cmake -G Ninja \
+%build
+# openSUSE's %%cmake_build runs where %%cmake left it, so both stay in %%build.
+%cmake %{!?suse_version:-G Ninja} \
     -DBUILD_SHARED_LIBS=OFF \
     -DNORDEND_WERROR=OFF \
     -DNORDEND_INSTALL_SETUP=OFF \
     -DNORDEND_BUILD_TESTS=%{?with_check:ON}%{!?with_check:OFF}
-
-%build
 %if %{with check}
 %cmake_build
 %else
-%cmake_build --target nordend nordend-preview nordend-portal
+%cmake_build %{!?suse_version:--target} nordend nordend-preview nordend-portal
 %endif
 
 %install
@@ -125,9 +146,14 @@ test -x %{_vpath_builddir}/tests/nordend-tests
 %dir %{_datadir}/dbus-1
 %dir %{_datadir}/dbus-1/services
 %{_datadir}/dbus-1/services/org.freedesktop.impl.portal.desktop.nordend.service
-%{bash_completions_dir}/nordend.bash
-%{fish_completions_dir}/nordend.fish
-%{zsh_completions_dir}/_nordend
+# The folders CMakeLists.txt installs the completions to.
+%{_datadir}/bash-completion/completions/nordend.bash
+%if 0%{?suse_version}
+%dir %{_datadir}/fish
+%dir %{_datadir}/fish/vendor_completions.d
+%endif
+%{_datadir}/fish/vendor_completions.d/nordend.fish
+%{_datadir}/zsh/site-functions/_nordend
 
 %changelog
 * Thu Dec 03 2026 0rgl <30941756+0rgl@users.noreply.github.com> - 0.14.0-1

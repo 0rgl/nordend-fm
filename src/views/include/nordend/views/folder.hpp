@@ -180,6 +180,11 @@ public:
     // A file chooser's filter is in use: hidden_count() counts what it leaves out too.
     [[nodiscard]] bool filtered() const noexcept { return model_.listing().has_only(); }
 
+    // While being named, the entry called name is shown whatever the chooser's filter says (a new
+    // file it would leave out), until release_name(name).
+    void hold_name(std::string name);
+    void release_name(const std::string& name);
+
     // The entries left out.
     [[nodiscard]] std::size_t hidden_count() const noexcept {
         return model_.listing().hidden().size();

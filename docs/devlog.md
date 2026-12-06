@@ -4,6 +4,22 @@ Work log, newest first. Each entry: what was done, decisions, measurements, open
 
 ---
 
+## 2026-12-06 — A file made in the file chooser can be named past its filter
+
+**Done**
+- With an application's filter in use (say "Images"), "New File" made the file but the chooser
+  left it out of the listing, so the name field had nothing to sit on and the file could not be
+  named. While a name field is open in a filtered chooser, its entry is shown whatever the filter
+  says (`Listing::hold()`, a name of its own beside the hidden-entry `keep`). The field closing
+  without a rename gives the entry back to the filter and the cursor to the nearest entry still
+  listed; a rename drops the hold with the old name, so the renamed file is listed only when the
+  filter passes it (`draft.jpg` under "Images" stays, `draft.txt` goes).
+- `Listing::add()` applied the filters to new entries only while hidden files were left out: with
+  Ctrl+H on, a file appearing in a filtered chooser was listed whatever the filter. New entries
+  now follow the chooser's filter either way.
+
+---
+
 ## 2026-12-06 — TIFF errors built with std::format
 
 **Done**

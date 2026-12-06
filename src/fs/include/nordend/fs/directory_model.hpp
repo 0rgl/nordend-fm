@@ -81,6 +81,9 @@ public:
     // Only what `only` passes (Listing::set_only).
     void set_only(Listing::Only only);
 
+    // The entry called name listed past the filters (Listing::hold).
+    void hold(std::string name);
+
     [[nodiscard]] const std::filesystem::path& path() const noexcept { return path_; }
 
     [[nodiscard]] const Listing& listing() const noexcept { return listing_; }

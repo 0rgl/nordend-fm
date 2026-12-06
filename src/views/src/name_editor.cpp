@@ -15,7 +15,10 @@ NameEditor::NameEditor(std::function<void()> redraw, Rename rename, RenameSevera
       problem_{std::move(problem)} {}
 
 void NameEditor::start(std::shared_ptr<Folder> folder, std::string name, bool directory) {
+    release();
     folder_ = std::move(folder);
+    held_ = name;
+    folder_->hold_name(name);
     names_.clear();
     busy_ = false;
     ++session_;
@@ -36,6 +39,7 @@ void NameEditor::start(std::shared_ptr<Folder> folder, std::vector<std::string> 
         }
         return;
     }
+    release();
     folder_ = std::move(folder);
     busy_ = false;
     ++session_;
@@ -152,13 +156,25 @@ void NameEditor::finished(std::uint64_t session, bool renamed) {
     }
     busy_ = false;
     if (renamed) {
-        close();
+        close(false);  // the old name leaves the listing, and its hold with it
     } else {
         redraw_();
     }
 }
 
-void NameEditor::close() {
+void NameEditor::release() {
+    if (folder_) {
+        folder_->release_name(held_);
+    }
+    held_.clear();
+}
+
+void NameEditor::close(bool release_hold) {
+    if (release_hold) {
+        release();
+    } else {
+        held_.clear();
+    }
     folder_.reset();
     names_.clear();
     slot_ = EditSlot{};

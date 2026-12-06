@@ -179,7 +179,7 @@ void Listing::merge(std::vector<Entry> chunk) {
 }
 
 void Listing::add(std::vector<Entry> chunk) {
-    if (!show_hidden_) {
+    if (!show_hidden_ || only_) {
         const auto out = std::ranges::stable_partition(
             chunk, [this](const Entry& entry) { return !left_out(entry); });
         hidden_.insert(hidden_.end(), std::make_move_iterator(out.begin()),
@@ -198,6 +198,9 @@ void Listing::replace(const std::unordered_set<std::string>& remove, std::vector
     const auto gone = [&](const Entry& entry) {
         return remove.contains(entry.name) || replaced.contains(entry.name);
     };
+    if (!held_.empty() && remove.contains(held_) && !replaced.contains(held_)) {
+        held_.clear();  // gone, or renamed: a later entry of that name is filtered as any other
+    }
     std::erase_if(entries_, gone);
     std::erase_if(hidden_, gone);
     add(std::move(insert));
@@ -211,6 +214,11 @@ void Listing::set_order(SortOrder order) {
 Listing::Moved Listing::set_filter(bool show_hidden, std::string keep) {
     show_hidden_ = show_hidden;
     keep_ = std::move(keep);
+    return refilter();
+}
+
+Listing::Moved Listing::hold(std::string name) {
+    held_ = std::move(name);
     return refilter();
 }
 

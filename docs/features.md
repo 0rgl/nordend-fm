@@ -797,7 +797,8 @@ FileChooser and portals.conf; org.freedesktop.FileManager1.
 
 ## Next
 
-0.14.1 is out (New File in a filtered file chooser can be named; whole labels on the Disk Usage
+0.14.2 is out (the sidebar's Devices section is Drives, with the file system first among the
+disks; Go to Link Target in the menu of a symbolic link), after 0.14.1 (New File in a filtered file chooser can be named; whole labels on the Disk Usage
 buttons; `nordend-setup` checks for `msgfmt`; packages for openSUSE Tumbleweed in the Open Build
 Service), after 0.14.0 (built-in Disk Usage analyzer with Treemap and GPU Sunburst; parallel `getdents64`
 folder measurement with SSD/HDD detection; SaveFile extension matching and appending; sidebar

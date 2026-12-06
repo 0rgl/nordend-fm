@@ -4,6 +4,17 @@ Work log, newest first. Each entry: what was done, decisions, measurements, open
 
 ---
 
+## 2026-12-06 — Nordend 0.14.2
+
+**Done**
+- Drives in the sidebar (#185) and Go to Link Target (#186).
+- The version, the spec, the Debian changelog, `nordend-setup`, the README, the CHANGELOG and
+  features.md for 0.14.2.
+- The `--pick` modal release barrier planned for 0.14.2 moves to 0.15: the dimmed parent on
+  KWin 6 has not been reproduced yet.
+
+---
+
 ## 2026-12-06 — Go to Link Target
 
 **Done**

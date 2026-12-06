@@ -82,8 +82,8 @@ State changed() {
                                           .sort_descending = false}}};
     s.sidebar_menu = {.places_order = {"music", "home"},
                       .places_hidden = {"desktop"},
-                      .devices_order = {"AAAA-1111"},
-                      .devices_hidden = {"/mnt/backup"}};
+                      .drives_order = {"AAAA-1111"},
+                      .drives_hidden = {"/mnt/backup"}};
     return s;
 }
 
@@ -131,6 +131,25 @@ height = 700
     CHECK(result.problems[1].starts_with("state.toml:3:"));
     CHECK(result.problems[2].starts_with("state.toml:6:"));
     CHECK(result.problems[3].starts_with("state.toml:9:"));
+}
+
+TEST_CASE("state: the sidebar's menu from before Drives is read into Drives") {
+    const StateResult result = parse(R"([sidebar]
+places_order = ["home"]
+places_hidden = ["filesystem"]
+devices_order = ["AAAA-1111"]
+devices_hidden = ["/mnt/backup"]
+)");
+    CHECK(result.problems.empty());
+    CHECK(result.state.sidebar_menu ==
+          nordend::fs::SidebarRules{.places_order = {"home"},
+                                    .places_hidden = {},
+                                    .drives_order = {"filesystem", "AAAA-1111"},
+                                    .drives_hidden = {"/mnt/backup", "filesystem"}});
+    // Written back under the new names only.
+    const std::string written = format_state(result.state);
+    CHECK(written.find("devices_") == std::string::npos);
+    CHECK(written.find("drives_hidden = [\"/mnt/backup\", \"filesystem\"]") != std::string::npos);
 }
 
 TEST_CASE("state: a broken file is the defaults; unknown keys are fine") {

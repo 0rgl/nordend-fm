@@ -27,7 +27,7 @@ namespace {
 using Names = std::vector<std::string>;
 
 Place disk(std::string label, std::string path, std::string uuid) {
-    Place place{.section = Place::Section::devices,
+    Place place{.section = Place::Section::drives,
                 .label = std::move(label),
                 .path = std::move(path),
                 .icon = "device-floppy"};
@@ -109,17 +109,17 @@ TEST_CASE("sidebar menu: a place moves among the places, and the order is kept")
 TEST_CASE("sidebar menu: disks go by UUID, else by mount point; one with neither stays") {
     Fixture f;
     f.browser.move_place(f.place("timeshift"), -1);
-    CHECK(f.shown(Place::Section::devices) == Names{"timeshift", "data2", "stick"});
-    CHECK(f.browser.state().sidebar_menu.devices_order == Names{"/mnt/timeshift", "AAAA-1111"});
+    CHECK(f.shown(Place::Section::drives) == Names{"timeshift", "data2", "stick"});
+    CHECK(f.browser.state().sidebar_menu.drives_order == Names{"/mnt/timeshift", "AAAA-1111"});
     f.browser.move_place(f.place("stick"), -1);
     f.browser.hide_place(f.place("stick"));
-    CHECK(f.shown(Place::Section::devices) == Names{"timeshift", "data2", "stick"});
+    CHECK(f.shown(Place::Section::drives) == Names{"timeshift", "data2", "stick"});
     CHECK(Browser::sidebar_name(f.place("stick")).empty());
     f.browser.hide_place(f.place("data2"));
-    CHECK(f.shown(Place::Section::devices) == Names{"timeshift", "stick"});
-    CHECK(f.browser.state().sidebar_menu.devices_hidden == Names{"AAAA-1111"});
+    CHECK(f.shown(Place::Section::drives) == Names{"timeshift", "stick"});
+    CHECK(f.browser.state().sidebar_menu.drives_hidden == Names{"AAAA-1111"});
     f.browser.show_in_sidebar("AAAA-1111");  // back where it was
-    CHECK(f.shown(Place::Section::devices) == Names{"timeshift", "data2", "stick"});
+    CHECK(f.shown(Place::Section::drives) == Names{"timeshift", "data2", "stick"});
 }
 
 TEST_CASE("sidebar menu: over config.toml's rules, and brought back from Ctrl+K") {
@@ -163,7 +163,7 @@ TEST_CASE("sidebar menu: Alt+Up and Alt+Down move the place under the cursor") {
     CHECK(f.shown(Place::Section::places) == Names{"Downloads", "Home", "Music", "File system"});
     f.browser.sidebar().set_cursor_to("/mnt/data2");
     CHECK(f.browser.key(alt(XKB_KEY_Down), Browser::Clock::now()));
-    CHECK(f.shown(Place::Section::devices) == Names{"timeshift", "data2", "stick"});
+    CHECK(f.shown(Place::Section::drives) == Names{"timeshift", "data2", "stick"});
 }
 
 TEST_CASE("sidebar menu: Move Up, Move Down and Hide in a place's and a disk's menu") {
@@ -187,8 +187,8 @@ TEST_CASE("sidebar menu: written to state.toml and given back") {
     State state;
     state.sidebar_menu = {.places_order = {"music", "home"},
                           .places_hidden = {"desktop"},
-                          .devices_order = {"AAAA-1111", "/mnt/x \"y\""},
-                          .devices_hidden = {"/mnt/timeshift"}};
+                          .drives_order = {"AAAA-1111", "/mnt/x \"y\""},
+                          .drives_hidden = {"/mnt/timeshift"}};
     const auto read = parse_state(format_state(state), "state.toml");
     CHECK(read.problems.empty());
     CHECK(read.state.sidebar_menu == state.sidebar_menu);
@@ -202,14 +202,14 @@ TEST_CASE("sidebar menu: written to state.toml and given back") {
     Fixture f;
     f.browser.apply(state);
     CHECK(f.shown(Place::Section::places) == Names{"Music", "Home", "Downloads", "File system"});
-    CHECK(f.shown(Place::Section::devices) == Names{"data2", "stick"});
+    CHECK(f.shown(Place::Section::drives) == Names{"data2", "stick"});
 }
 
 TEST_CASE("sidebar menu: a disk hidden goes, whatever name config.toml's order gives it") {
     Fixture f;
-    f.browser.set_sidebar_rules({.devices_order = {"/mnt/data2"}});
+    f.browser.set_sidebar_rules({.drives_order = {"/mnt/data2"}});
     f.browser.hide_place(f.place("data2"));  // its UUID, while config.toml names its mount
-    CHECK(f.shown(Place::Section::devices) == Names{"timeshift", "stick"});
+    CHECK(f.shown(Place::Section::drives) == Names{"timeshift", "stick"});
 }
 
 TEST_CASE("sidebar menu: config.toml still hides after a move") {
@@ -251,13 +251,13 @@ TEST_CASE("sidebar menu: the cursor stays on a disk moved, among entries with it
     f.browser.sidebar().set_focused(true);
     f.browser.sidebar().set_cursor_to(f.place("second"));
     CHECK(f.browser.key(alt(XKB_KEY_Up), Browser::Clock::now()));
-    CHECK(f.shown(Place::Section::devices) == Names{"second", "first", "data2"});
+    CHECK(f.shown(Place::Section::drives) == Names{"second", "first", "data2"});
     CHECK(f.browser.key(alt(XKB_KEY_Down), Browser::Clock::now()));  // still "second"
-    CHECK(f.shown(Place::Section::devices) == Names{"first", "second", "data2"});
+    CHECK(f.shown(Place::Section::drives) == Names{"first", "second", "data2"});
     f.browser.sidebar().set_cursor_to(f.place("data2"));
     CHECK(f.browser.key(alt(XKB_KEY_Up), Browser::Clock::now()));
     CHECK(f.browser.key(alt(XKB_KEY_Up), Browser::Clock::now()));
-    CHECK(f.shown(Place::Section::devices) == Names{"data2", "first", "second"});
+    CHECK(f.shown(Place::Section::drives) == Names{"data2", "first", "second"});
 }
 
 TEST_CASE("sidebar menu: the file chooser shows Nordend's arrangement and leaves it alone") {

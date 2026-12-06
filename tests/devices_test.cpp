@@ -122,7 +122,29 @@ TEST_CASE("volumes: the disks worth showing, named and told apart") {
     CHECK(nordend::platform::volumes_from({unnamed}).front().name == "64 GB Volume");
 }
 
-TEST_CASE("volumes: the sidebar's devices learn their disks; a disk not mounted is added") {
+TEST_CASE("volumes: the file system's entry in Drives never becomes the disk mounted at /") {
+    // A system running from a USB stick: its root is an external volume.
+    const std::vector<Volume> volumes{{.object = "/org/freedesktop/UDisks2/block_devices/sdb2",
+                                       .device = "/dev/sdb2",
+                                       .name = "root",
+                                       .drive = "/org/freedesktop/UDisks2/drives/stick",
+                                       .external = true,
+                                       .mount_point = std::filesystem::path{"/"},
+                                       .image = {},
+                                       .uuid = "1111-2222"}};
+    const Place root{.section = Place::Section::drives,
+                     .label = "File system",
+                     .path = "/",
+                     .icon = "server",
+                     .disk = {},
+                     .key = "filesystem"};
+    const std::vector<Place> places = nordend::platform::with_volumes({root}, volumes);
+    // No volume to unmount or eject from its menu or Ctrl+K, and its icon stays.
+    REQUIRE(places.size() == 1);
+    CHECK(places[0] == root);
+}
+
+TEST_CASE("volumes: the sidebar's drives learn their disks; a disk not mounted is added") {
     std::vector<UdisksObject> objects = machine();
     for (UdisksObject& object : objects) {
         if (object.path.ends_with("/sda")) {
@@ -138,7 +160,7 @@ TEST_CASE("volumes: the sidebar's devices learn their disks; a disk not mounted 
          .path = "/home/me",
          .icon = "home",
          .disk = {}},
-        {.section = Place::Section::devices,
+        {.section = Place::Section::drives,
          .label = "DATA",
          .path = "/run/media/me/DATA",
          .icon = "database",
@@ -155,7 +177,7 @@ TEST_CASE("volumes: the sidebar's devices learn their disks; a disk not mounted 
     CHECK(places[2].icon == "usb");
     CHECK_FALSE(places[2].disk.mounted);
     CHECK(places[2].disk.ejectable);
-    // The file system's UUID, for [sidebar] devices_order and devices_hidden.
+    // The file system's UUID, for [sidebar] drives_order and drives_hidden.
     CHECK(places[0].disk.uuid.empty());
     CHECK(places[1].disk.uuid == "6df6a1c2-0000-4000-8000-000000000001");
     CHECK(places[2].disk.uuid == "0F1E-2D3C");
@@ -212,7 +234,7 @@ TEST_CASE("volumes: a disc image on a loop device is shown as a disc that ejects
     CHECK(volumes[2].image.empty());
     CHECK_FALSE(volumes[2].external);
 
-    std::vector<Place> places{{.section = Place::Section::devices,
+    std::vector<Place> places{{.section = Place::Section::drives,
                                .label = "nixos-minimal",
                                .path = "/run/media/me/nixos-minimal",
                                .icon = "database",
@@ -276,7 +298,7 @@ struct Fixture {
     }
 
     [[nodiscard]] Place place(bool mounted) const {
-        return {.section = Place::Section::devices,
+        return {.section = Place::Section::drives,
                 .label = "kinetic",
                 .path = mounted ? disk : fs::path{},
                 .icon = "usb",

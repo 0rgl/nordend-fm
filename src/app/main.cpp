@@ -488,10 +488,11 @@ bool print_choice(const views::Browser::Picked& picked) {
 }
 
 fs::SidebarRules sidebar_rules(const core::Config::Sidebar& sidebar) {
-    return {.places_order = sidebar.places_order,
-            .places_hidden = sidebar.places_hidden,
-            .devices_order = sidebar.devices_order,
-            .devices_hidden = sidebar.devices_hidden};
+    return fs::with_filesystem_in_drives({.places_order = sidebar.places_order,
+                                          .places_hidden = sidebar.places_hidden,
+                                          .drives_order = sidebar.drives_order,
+                                          .drives_hidden = sidebar.drives_hidden},
+                                         true);
 }
 
 // --check-config: every problem on stderr, a one-line verdict on stdout; the scripts folder's
@@ -504,7 +505,11 @@ int check_config(const std::filesystem::path& path, const core::ConfigResult& re
     for (const std::string& problem : fs::find_scripts(fs::default_scripts_folder()).problems) {
         std::fprintf(stderr, "%s\n", problem.c_str());
     }
-    for (const std::string& note : fs::sidebar_rule_notes(sidebar_rules(result.config.sidebar),
+    const core::Config::Sidebar& sidebar = result.config.sidebar;  // as written, "filesystem" too
+    for (const std::string& note : fs::sidebar_rule_notes({.places_order = sidebar.places_order,
+                                                           .places_hidden = sidebar.places_hidden,
+                                                           .drives_order = sidebar.drives_order,
+                                                           .drives_hidden = sidebar.drives_hidden},
                                                           fs::PlaceSources::from_environment())) {
         std::fprintf(stderr, "%s: %s\n", path.c_str(), note.c_str());
     }

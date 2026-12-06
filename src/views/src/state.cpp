@@ -275,7 +275,7 @@ StateResult parse_state(std::string_view text, std::string_view source) {
         }
     }
 
-    // [sidebar] places_order ... devices_hidden: lists of names; what is not a string is left out.
+    // [sidebar] places_order ... drives_hidden: lists of names; what is not a string is left out.
     const auto names = [&](std::string_view key, std::vector<std::string>& out) {
         const toml::node* node = root.at_path(key).node();
         if (node == nullptr) {
@@ -299,8 +299,20 @@ StateResult parse_state(std::string_view text, std::string_view source) {
     };
     names("sidebar.places_order", s.sidebar_menu.places_order);
     names("sidebar.places_hidden", s.sidebar_menu.places_hidden);
-    names("sidebar.devices_order", s.sidebar_menu.devices_order);
-    names("sidebar.devices_hidden", s.sidebar_menu.devices_hidden);
+    names("sidebar.drives_order", s.sidebar_menu.drives_order);
+    names("sidebar.drives_hidden", s.sidebar_menu.drives_hidden);
+    // Drives' keys before 0.14.2, when the file system was a place: first in an old order.
+    if (root.at_path("sidebar.drives_order").node() == nullptr) {
+        names("sidebar.devices_order", s.sidebar_menu.drives_order);
+        std::vector<std::string>& order = s.sidebar_menu.drives_order;
+        if (!order.empty() && std::ranges::find(order, "filesystem") == order.end()) {
+            order.insert(order.begin(), "filesystem");
+        }
+    }
+    if (root.at_path("sidebar.drives_hidden").node() == nullptr) {
+        names("sidebar.devices_hidden", s.sidebar_menu.drives_hidden);
+    }
+    s.sidebar_menu = fs::with_filesystem_in_drives(std::move(s.sidebar_menu), false);
 
     // [[tab]]: folder, mode, root (the columns'), shown. A tab that cannot be used is left out.
     if (const toml::node* tabs = root.get("tab")) {
@@ -519,8 +531,8 @@ std::string format_state(const State& s) {
                "width = {}\n"
                "places_order = [{}]\n"
                "places_hidden = [{}]\n"
-               "devices_order = [{}]\n"
-               "devices_hidden = [{}]\n"
+               "drives_order = [{}]\n"
+               "drives_hidden = [{}]\n"
                "\n"
                "[info]\n"
                "visible = {}\n"
@@ -544,7 +556,7 @@ std::string format_state(const State& s) {
                word_of(kModes, s.mode), flag(s.show_hidden), word_of(kListSizeWords, s.list_size),
                s.grid_icon, flag(s.sidebar_visible), s.sidebar_width,
                names(s.sidebar_menu.places_order), names(s.sidebar_menu.places_hidden),
-               names(s.sidebar_menu.devices_order), names(s.sidebar_menu.devices_hidden),
+               names(s.sidebar_menu.drives_order), names(s.sidebar_menu.drives_hidden),
                flag(s.info_visible), s.info_width, flag(s.info_expanded),
                word_of(kSortKeys, s.sort_key), flag(s.sort_descending), s.details_widths[0],
                s.details_widths[1], s.details_widths[2], s.window_width, s.window_height,

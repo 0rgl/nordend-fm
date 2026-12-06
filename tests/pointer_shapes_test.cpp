@@ -103,7 +103,7 @@ struct Fixture {
                              .path = root,
                              .icon = "folder",
                              .disk = {}},
-                            {.section = Place::Section::devices,
+                            {.section = Place::Section::drives,
                              .label = "kinetic",
                              .path = photos,
                              .icon = "usb",

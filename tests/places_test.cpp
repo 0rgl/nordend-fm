@@ -322,7 +322,7 @@ TEST_CASE("places: mounts") {
         "short line\n");
     CHECK(labels(places) == std::vector<std::string>{"DATA", "MY STICK", "backup"});
     CHECK(places[1].path == "/run/media/me/MY STICK");
-    CHECK(places[0].section == Place::Section::devices);
+    CHECK(places[0].section == Place::Section::drives);
 }
 
 TEST_CASE("places: bind mounts skipped, btrfs subvol kept, x-gvfs hints honored") {
@@ -356,12 +356,15 @@ TEST_CASE("places: load, without user-dirs.dirs") {
     std::ofstream{home.sources.mountinfo}
         << "38 27 8:0 / /run/media/me/DATA rw - ext4 /dev/sda rw\n";
     const std::vector<Place> places = nordend::fs::load_places(home.sources);
-    // The usual names that exist, in the sidebar's order.
-    CHECK(labels(places) == std::vector<std::string>{"Home", "Downloads", "Pictures", "File system",
-                                                     "Trash", "Served", "DATA"});
+    // The usual names that exist, in the sidebar's order; the file system first in Drives.
+    CHECK(labels(places) == std::vector<std::string>{"Home", "Downloads", "Pictures", "Trash",
+                                                     "Served", "File system", "DATA"});
     CHECK(places[0].path == home.sources.home);
-    CHECK(places[3].path == "/");
-    CHECK(places[4].path == nordend::fs::trash_path());
+    CHECK(places[3].path == nordend::fs::trash_path());
+    CHECK(places[5].path == "/");
+    CHECK(places[5].section == Place::Section::drives);
+    CHECK(places[5].key == "filesystem");
+    CHECK(places[6].section == Place::Section::drives);
 }
 
 TEST_CASE("places: load, with user-dirs.dirs") {
@@ -371,7 +374,7 @@ TEST_CASE("places: load, with user-dirs.dirs") {
         << "XDG_PICTURES_DIR=\"$HOME/Immagini\"\nXDG_MUSIC_DIR=\"$HOME/Musica\"\n";
     // Downloads exists but the file does not name it; Musica is named but missing.
     CHECK(labels(nordend::fs::load_places(home.sources)) ==
-          std::vector<std::string>{"Home", "Immagini", "File system", "Trash"});
+          std::vector<std::string>{"Home", "Immagini", "Trash", "File system"});
 }
 
 TEST_CASE("places: each place has its name for [sidebar], whatever its folder is called") {
@@ -409,7 +412,7 @@ TEST_CASE("places: [sidebar]'s order first, its hidden ones left out, sections k
                      .key = std::move(key)};
     };
     const auto device = [](std::string label, std::string path, std::string uuid) {
-        return Place{.section = Place::Section::devices,
+        return Place{.section = Place::Section::drives,
                      .label = std::move(label),
                      .path = std::move(path),
                      .icon = "database",
@@ -423,7 +426,6 @@ TEST_CASE("places: [sidebar]'s order first, its hidden ones left out, sections k
         place("Home", "home"),
         place("Downloads", "downloads"),
         place("Music", "music"),
-        place("File system", "filesystem"),
         place("Trash", "trash"),
         {.section = Place::Section::bookmarks,
          .label = "work",
@@ -433,6 +435,12 @@ TEST_CASE("places: [sidebar]'s order first, its hidden ones left out, sections k
          .label = "notes",
          .path = "/srv/notes",
          .icon = "folder"},
+        {.section = Place::Section::drives,
+         .label = "File system",
+         .path = "/",
+         .icon = "server",
+         .disk = {},
+         .key = "filesystem"},
         device("data", "/mnt/data", "aaaa-1111"),
         device("backup", "/mnt/backup", ""),
         device("pen", "", "bbbb-2222"),  // not mounted
@@ -445,11 +453,51 @@ TEST_CASE("places: [sidebar]'s order first, its hidden ones left out, sections k
         places, {.places_order = {"trash", "music", "trash"},
                  .places_hidden = {"downloads"},
                  // A UUID in any case, a mount point with its end slash or not.
-                 .devices_order = {"BBBB-2222", "/mnt/backup/", "/mnt/data"},
+                 .drives_order = {"BBBB-2222", "/mnt/backup/", "/mnt/data", "filesystem"},
                  // data is hidden by its UUID, but put first by its mount point: it stays.
-                 .devices_hidden = {"CCCC", "aaaa-1111"}});
-    CHECK(labels(arranged) == std::vector<std::string>{"Trash", "Music", "Home", "File system",
-                                                       "work", "notes", "pen", "backup", "data"});
+                 .drives_hidden = {"CCCC", "aaaa-1111"}});
+    CHECK(labels(arranged) == std::vector<std::string>{"Trash", "Music", "Home", "work", "notes",
+                                                       "pen", "backup", "data", "File system"});
+
+    // The file system goes by its name in Drives, in any case, or by its mount point.
+    CHECK(labels(nordend::fs::arrange_places(places, {.drives_hidden = {"filesystem"}})) ==
+          std::vector<std::string>{"Home", "Downloads", "Music", "Trash", "work", "notes", "data",
+                                   "backup", "pen", "root a", "root b"});
+    // By its mount point too, as the other drives.
+    CHECK(labels(nordend::fs::arrange_places(places, {.drives_hidden = {"/"}})).size() ==
+          places.size() - 1);
+    CHECK(labels(nordend::fs::arrange_places(places, {.drives_order = {"FileSystem"}}))[6] ==
+          "File system");
+}
+
+TEST_CASE("places: \"filesystem\" from places_order and places_hidden goes to Drives") {
+    using nordend::fs::SidebarRules;
+    using nordend::fs::with_filesystem_in_drives;
+    // Hidden among the places before 0.14.2: hidden among the drives; its place in the order is
+    // dropped, the file system being first in Drives.
+    const SidebarRules hidden{.places_order = {"home"},
+                              .places_hidden = {"music", "filesystem"},
+                              .drives_order = {"/mnt/data"},
+                              .drives_hidden = {"/mnt/backup"}};
+    const SidebarRules moved{.places_order = {"home"},
+                             .places_hidden = {"music"},
+                             .drives_order = {"/mnt/data"},
+                             .drives_hidden = {"/mnt/backup", "filesystem"}};
+    CHECK(with_filesystem_in_drives(hidden, true) == moved);
+    CHECK(with_filesystem_in_drives(hidden, false) == moved);
+    CHECK(with_filesystem_in_drives({.places_order = {"filesystem", "trash"}}, true) ==
+          SidebarRules{.places_order = {"trash"}});
+    // In both lists: config.toml showed it, and still does; the sidebar's menu hid it, and still
+    // does (Hide from Sidebar leaves a name in the order).
+    const SidebarRules both{.places_order = {"filesystem"}, .places_hidden = {"filesystem"}};
+    CHECK(with_filesystem_in_drives(both, true) == SidebarRules{});
+    CHECK(with_filesystem_in_drives(both, false) == SidebarRules{.drives_hidden = {"filesystem"}});
+    // Once only, and rules without it stay as they are.
+    CHECK(with_filesystem_in_drives(
+              {.places_hidden = {"filesystem"}, .drives_hidden = {"filesystem"}}, true) ==
+          SidebarRules{.drives_hidden = {"filesystem"}});
+    const SidebarRules plain{.places_order = {"trash"}, .drives_hidden = {"/mnt/backup"}};
+    CHECK(with_filesystem_in_drives(plain, true) == plain);
 }
 
 TEST_CASE("places: --check-config says what [sidebar] names that is not there now") {
@@ -458,18 +506,21 @@ TEST_CASE("places: --check-config says what [sidebar] names that is not there no
     const fs::path uuids = home.dir.path / "by-uuid";
     fs::create_directories(uuids);
     std::ofstream{uuids / "AAAA-1111"} << "";
-    const nordend::fs::SidebarRules rules{.places_order = {"pictures", "desktop"},
-                                          .places_hidden = {"music"},
-                                          .devices_order = {"/mnt/data/", "/data", "aaaa-1111"},
-                                          .devices_hidden = {"/mnt/gone", "dead-beef"}};
+    const nordend::fs::SidebarRules rules{
+        .places_order = {"pictures", "desktop"},
+        .places_hidden = {"music", "filesystem"},
+        .drives_order = {"/mnt/data/", "/data", "aaaa-1111", "filesystem", "/"},
+        .drives_hidden = {"/mnt/gone", "dead-beef"}};
     CHECK(nordend::fs::sidebar_rule_notes(rules, home.sources, uuids) ==
           std::vector<std::string>{
               "sidebar.places_order: 'desktop' is not a folder here",
               "sidebar.places_hidden: 'music' is not a folder here",
-              "sidebar.devices_order: '/data' is not under /run/media, /media or /mnt, where the "
+              "sidebar.places_hidden: 'filesystem' is in Drives since 0.14.2: name it in "
+              "sidebar.drives_hidden",
+              "sidebar.drives_order: '/data' is not under /run/media, /media or /mnt, where the "
               "sidebar lists mounts",
-              "sidebar.devices_hidden: '/mnt/gone' is not mounted now",
-              "sidebar.devices_hidden: 'dead-beef' is the UUID of no disk here now"});
+              "sidebar.drives_hidden: '/mnt/gone' is not mounted now",
+              "sidebar.drives_hidden: 'dead-beef' is the UUID of no disk here now"});
     CHECK(nordend::fs::sidebar_rule_notes({}, home.sources, uuids).empty());
 }
 
@@ -482,7 +533,10 @@ TEST_CASE("places: the watcher follows the bookmarks") {
     CHECK(watcher.places().size() == 5);
     std::ofstream{home.sources.config_home / "gtk-3.0" / "bookmarks"} << "file:///srv\n";
     CHECK(run_until(loop, [&] { return changes > 0; }));
-    CHECK(labels(watcher.places()).back() == "srv");
+    const std::vector<std::string> shown = labels(watcher.places());
+    REQUIRE(shown.size() == 6);
+    CHECK(shown[4] == "srv");
+    CHECK(shown[5] == "File system");
 }
 
 TEST_CASE("places: icons exist in the icon font") {

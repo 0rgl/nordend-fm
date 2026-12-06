@@ -532,7 +532,7 @@ std::vector<Place> parse_mounts(std::string_view text, std::string_view fstab) {
         if (!under && !(hints.show && norm_point != "/")) {
             return;
         }
-        Place place{.section = Place::Section::devices,
+        Place place{.section = Place::Section::drives,
                     .label = hints.name.empty() ? label_of(point) : hints.name,
                     .path = point,
                     .icon = "database",
@@ -611,12 +611,6 @@ std::vector<Place> load_places(const PlaceSources& sources) {
         }
     }
     places.push_back({.section = Place::Section::places,
-                      .label = core::translatable("File system"),
-                      .path = "/",
-                      .icon = "server",
-                      .disk = {},
-                      .key = "filesystem"});
-    places.push_back({.section = Place::Section::places,
                       .label = core::translatable("Trash"),
                       .path = trash_path(),
                       .icon = "trash",
@@ -626,6 +620,12 @@ std::vector<Place> load_places(const PlaceSources& sources) {
     std::ranges::move(
         parse_bookmarks(core::read_text_file(sources.config_home / "gtk-3.0" / "bookmarks").text),
         std::back_inserter(places));
+    places.push_back({.section = Place::Section::drives,
+                      .label = core::translatable("File system"),
+                      .path = "/",
+                      .icon = "server",
+                      .disk = {},
+                      .key = "filesystem"});
     const std::string fstab_text =
         sources.fstab.empty() ? std::string{} : core::read_text_file(sources.fstab).text;
     std::ranges::move(parse_mounts(read_proc_file(sources.mountinfo), fstab_text),
@@ -662,7 +662,14 @@ bool device_named(const Place& place, std::string_view name) {
 }
 
 bool named(const Place& place, std::string_view name) {
-    return place.section == Place::Section::devices ? device_named(place, name) : place.key == name;
+    if (!place.key.empty()) {
+        // config.toml keeps the places' names in lower case, not the drives'; the file system
+        // goes by its mount point too.
+        return place.section == Place::Section::drives
+                   ? same_ignoring_case(place.key, name) || device_named(place, name)
+                   : place.key == name;
+    }
+    return place.section == Place::Section::drives && device_named(place, name);
 }
 
 bool named_in(const Place& place, const std::vector<std::string>& names) {
@@ -673,6 +680,16 @@ bool named_in(const Place& place, const std::vector<std::string>& names) {
 }  // namespace
 
 bool names_place(const Place& place, std::string_view name) { return named(place, name); }
+
+SidebarRules with_filesystem_in_drives(SidebarRules rules, bool order_shows) {
+    constexpr std::string_view file_system{"filesystem"};
+    const bool shown = std::erase(rules.places_order, file_system) > 0 && order_shows;
+    if (std::erase(rules.places_hidden, file_system) > 0 && !shown &&
+        std::ranges::find(rules.drives_hidden, file_system) == rules.drives_hidden.end()) {
+        rules.drives_hidden.emplace_back(file_system);
+    }
+    return rules;
+}
 
 std::vector<Place> arrange_places(std::vector<Place> places, const SidebarRules& rules) {
     if (rules == SidebarRules{}) {
@@ -691,10 +708,9 @@ std::vector<Place> arrange_places(std::vector<Place> places, const SidebarRules&
             first = last;
             continue;
         }
-        const bool devices = section == Place::Section::devices;
-        const std::vector<std::string>& order = devices ? rules.devices_order : rules.places_order;
-        const std::vector<std::string>& hidden =
-            devices ? rules.devices_hidden : rules.places_hidden;
+        const bool drives = section == Place::Section::drives;
+        const std::vector<std::string>& order = drives ? rules.drives_order : rules.places_order;
+        const std::vector<std::string>& hidden = drives ? rules.drives_hidden : rules.places_hidden;
         std::vector<Place> run(std::make_move_iterator(first), std::make_move_iterator(last));
         std::erase_if(run, [&](const Place& place) {
             return named_in(place, hidden) && !named_in(place, order);
@@ -721,7 +737,12 @@ std::vector<std::string> sidebar_rule_notes(const SidebarRules& rules, const Pla
     const std::vector<Place> places = load_places(sources);
     const auto place_notes = [&](std::string_view key, const std::vector<std::string>& names) {
         for (const std::string& name : names) {
-            if (std::ranges::find(places, name, &Place::key) == places.end()) {
+            if (name == "filesystem") {
+                notes.push_back(
+                    std::format("sidebar.{}: 'filesystem' is in Drives since 0.14.2: "
+                                "name it in sidebar.drives_{}",
+                                key, key == "places_order" ? "order" : "hidden"));
+            } else if (std::ranges::find(places, name, &Place::key) == places.end()) {
                 notes.push_back(std::format("sidebar.{}: '{}' is not a folder here", key, name));
             }
         }
@@ -735,8 +756,14 @@ std::vector<std::string> sidebar_rule_notes(const SidebarRules& rules, const Pla
          std::filesystem::directory_iterator{uuid_dir, error}) {
         uuids.push_back(entry.path().filename().string());
     }
-    const auto device_notes = [&](std::string_view key, const std::vector<std::string>& names) {
+    const auto drive_notes = [&](std::string_view key, const std::vector<std::string>& names) {
         for (const std::string& name : names) {
+            if (std::ranges::any_of(places, [&name](const Place& place) {
+                    return place.section == Place::Section::drives && !place.key.empty() &&
+                           named(place, name);
+                })) {
+                continue;  // "filesystem"
+            }
             if (!name.starts_with('/')) {
                 if (std::ranges::none_of(uuids, [&name](const std::string& uuid) {
                         return same_ignoring_case(uuid, name);
@@ -755,15 +782,15 @@ std::vector<std::string> sidebar_rule_notes(const SidebarRules& rules, const Pla
                     "lists mounts",
                     key, name));
             } else if (std::ranges::none_of(places, [&name](const Place& place) {
-                           return place.section == Place::Section::devices &&
+                           return place.section == Place::Section::drives &&
                                   device_named(place, name);
                        })) {
                 notes.push_back(std::format("sidebar.{}: '{}' is not mounted now", key, name));
             }
         }
     };
-    device_notes("devices_order", rules.devices_order);
-    device_notes("devices_hidden", rules.devices_hidden);
+    drive_notes("drives_order", rules.drives_order);
+    drive_notes("drives_hidden", rules.drives_hidden);
     return notes;
 }
 

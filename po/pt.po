@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Nordend\n"
 "Report-Msgid-Bugs-To: https://github.com/0rgl/nordend-fm/issues\n"
-"POT-Creation-Date: 2026-12-01 17:00+0100\n"
+"POT-Creation-Date: 2026-12-03 13:18+0100\n"
 "PO-Revision-Date: 2026-11-30 13:51+0100\n"
 "Last-Translator: Nordend\n"
 "Language-Team: Nordend\n"
@@ -520,16 +520,16 @@ msgstr "{}: cresceu demasiado durante a compressão"
 msgid "Archive"
 msgstr "Arquivo"
 
-#: src/fs/src/directory_model.cpp:251
+#: src/fs/src/directory_model.cpp:253
 msgid "no such folder in the archive"
 msgstr "essa pasta não existe no arquivo"
 
-#: src/fs/src/directory_model.cpp:257 src/views/src/archive_text.cpp:47
+#: src/fs/src/directory_model.cpp:259 src/views/src/archive_text.cpp:47
 #, c++-format
 msgid "damaged: {}"
 msgstr "danificado: {}"
 
-#: src/fs/src/directory_model.cpp:259 src/views/src/archive_text.cpp:50
+#: src/fs/src/directory_model.cpp:261 src/views/src/archive_text.cpp:50
 #, c++-format
 msgid "{} entry with unsafe names left out"
 msgid_plural "{} entries with unsafe names left out"
@@ -672,14 +672,14 @@ msgstr "{}: foi alterado entretanto"
 msgid "Home"
 msgstr "Pasta pessoal"
 
-#: src/fs/src/places.cpp:614
-msgid "File system"
-msgstr "Sistema de ficheiros"
-
-#: src/fs/src/places.cpp:620 src/views/src/breadcrumb.cpp:35
+#: src/fs/src/places.cpp:614 src/views/src/breadcrumb.cpp:35
 #: src/views/src/browser.cpp:492
 msgid "Trash"
 msgstr "Lixo"
+
+#: src/fs/src/places.cpp:624
+msgid "File system"
+msgstr "Sistema de ficheiros"
 
 #: src/fs/src/transfer.cpp:567 src/fs/src/transfer.cpp:576
 msgid "changed while being copied"
@@ -1758,7 +1758,7 @@ msgid "Batch Rename…"
 msgstr "Renomear em lote…"
 
 #: src/views/src/browser.cpp:2701 src/views/src/browser_palette.cpp:155
-#: src/views/src/disk_usage_panel.cpp:998
+#: src/views/src/disk_usage_panel.cpp:1001
 msgid "Move to Trash"
 msgstr "Mover para o Lixo"
 
@@ -2051,7 +2051,7 @@ msgstr "Não foi possível ejetar “{}”: {}"
 msgid "“{}” can be unplugged now"
 msgstr "“{}” já pode ser desligado"
 
-#: src/views/src/browser.cpp:5798 src/views/src/browser.cpp:6438
+#: src/views/src/browser.cpp:5798 src/views/src/browser.cpp:6437
 msgid "A terminal cannot open inside an archive"
 msgstr "Não é possível abrir um terminal dentro de um arquivo"
 
@@ -2059,7 +2059,7 @@ msgstr "Não é possível abrir um terminal dentro de um arquivo"
 msgid "Nothing is being copied, moved or deleted"
 msgstr "Não está a ser copiado, movido nem eliminado nada"
 
-#: src/views/src/browser.cpp:5956 src/views/src/browser.cpp:6434
+#: src/views/src/browser.cpp:5956 src/views/src/browser.cpp:6433
 msgid "Restore it first to open it"
 msgstr "Restaure-o primeiro para o abrir"
 
@@ -2071,82 +2071,82 @@ msgstr "Guardar"
 msgid "Select"
 msgstr "Selecionar"
 
-#: src/views/src/browser.cpp:6291
+#: src/views/src/browser.cpp:6290
 msgid "Choose a file"
 msgstr "Escolher um ficheiro"
 
-#: src/views/src/browser.cpp:6291
+#: src/views/src/browser.cpp:6290
 msgid "Choose files"
 msgstr "Escolher ficheiros"
 
-#: src/views/src/browser.cpp:6293
+#: src/views/src/browser.cpp:6292
 msgid "Folders cannot be chosen here, only files"
 msgstr "Aqui não é possível escolher pastas, apenas ficheiros"
 
-#: src/views/src/browser.cpp:6316
+#: src/views/src/browser.cpp:6315
 msgid "Type a name for the file"
 msgstr "Escreva um nome para o ficheiro"
 
-#: src/views/src/browser.cpp:6321
+#: src/views/src/browser.cpp:6320
 msgid "A name cannot hold “/”"
 msgstr "Um nome não pode conter “/”"
 
-#: src/views/src/browser.cpp:6326
+#: src/views/src/browser.cpp:6325
 msgid "Nothing can be saved in the trash"
 msgstr "Não é possível guardar nada no Lixo"
 
-#: src/views/src/browser.cpp:6330
+#: src/views/src/browser.cpp:6329
 msgid "Nothing can be saved inside an archive"
 msgstr "Não é possível guardar nada dentro de um arquivo"
 
-#: src/views/src/browser.cpp:6359
+#: src/views/src/browser.cpp:6358
 #, c++-format
 msgid "Replace “{}”?"
 msgstr "Substituir “{}”?"
 
-#: src/views/src/browser.cpp:6360
+#: src/views/src/browser.cpp:6359
 #, c++-format
 msgid "A file with this name is already in {}."
 msgstr "Já existe um ficheiro com este nome em {}."
 
-#: src/views/src/browser.cpp:6361 src/views/src/browser.cpp:6395
+#: src/views/src/browser.cpp:6360 src/views/src/browser.cpp:6394
 msgid "Replace"
 msgstr "Substituir"
 
-#: src/views/src/browser.cpp:6367
+#: src/views/src/browser.cpp:6366
 msgid "The application writes its file over it."
 msgstr "A aplicação escreve o seu ficheiro por cima."
 
-#: src/views/src/browser.cpp:6390
+#: src/views/src/browser.cpp:6389
 #, c++-format
 msgid "“{}” already in {}."
 msgstr "“{}” já está em {}."
 
-#: src/views/src/browser.cpp:6391
+#: src/views/src/browser.cpp:6390
 #, c++-format
 msgid "“{}” and {} more already in {}."
 msgstr "“{}” e mais {} já estão em {}."
 
-#: src/views/src/browser.cpp:6394
+#: src/views/src/browser.cpp:6393
 #, c++-format
 msgid "Replace a file?"
 msgid_plural "Replace {} files?"
 msgstr[0] "Substituir um ficheiro?"
 msgstr[1] "Substituir {} ficheiros?"
 
-#: src/views/src/browser.cpp:6401
+#: src/views/src/browser.cpp:6400
 msgid "The application writes its files over them."
 msgstr "A aplicação escreve os seus ficheiros por cima."
 
-#: src/views/src/browser.cpp:6409
+#: src/views/src/browser.cpp:6408
 msgid "Choose one file"
 msgstr "Escolha um ficheiro"
 
-#: src/views/src/browser.cpp:6409
+#: src/views/src/browser.cpp:6408
 msgid "Choose one folder"
 msgstr "Escolha uma pasta"
 
-#: src/views/src/browser.cpp:6414
+#: src/views/src/browser.cpp:6413
 msgid "What is inside an archive cannot be chosen"
 msgstr "Não é possível escolher o que está dentro de um arquivo"
 
@@ -2478,77 +2478,77 @@ msgstr "Esc para"
 msgid "Merge   R"
 msgstr "Unir   R"
 
-#: src/views/src/disk_usage_panel.cpp:571
+#: src/views/src/disk_usage_panel.cpp:575
 #, c++-format
 msgid "{} smaller item · {}"
 msgid_plural "{} smaller items · {}"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/views/src/disk_usage_panel.cpp:710
+#: src/views/src/disk_usage_panel.cpp:715
 msgid "Disk Usage"
 msgstr ""
 
-#: src/views/src/disk_usage_panel.cpp:748
+#: src/views/src/disk_usage_panel.cpp:753
 msgid "Rescan"
 msgstr ""
 
-#: src/views/src/disk_usage_panel.cpp:754
+#: src/views/src/disk_usage_panel.cpp:759
 msgid "Sunburst"
 msgstr ""
 
-#: src/views/src/disk_usage_panel.cpp:755
+#: src/views/src/disk_usage_panel.cpp:760
 msgid "Treemap"
 msgstr ""
 
-#: src/views/src/disk_usage_panel.cpp:830
+#: src/views/src/disk_usage_panel.cpp:834
 #, c++-format
 msgid "Scanning… {} · {} files, {} folders"
 msgstr ""
 
-#: src/views/src/disk_usage_panel.cpp:837
+#: src/views/src/disk_usage_panel.cpp:841
 msgid "Unable to analyze this folder"
 msgstr ""
 
-#: src/views/src/disk_usage_panel.cpp:851
+#: src/views/src/disk_usage_panel.cpp:855
 msgid "This folder is empty"
 msgstr ""
 
-#: src/views/src/disk_usage_panel.cpp:938
+#: src/views/src/disk_usage_panel.cpp:940
 #, c++-format
 msgid "{} smaller item"
 msgid_plural "{} smaller items"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/views/src/disk_usage_panel.cpp:997
+#: src/views/src/disk_usage_panel.cpp:1000
 msgid "Open Folder"
 msgstr ""
 
-#: src/views/src/disk_usage_panel.cpp:1017
+#: src/views/src/disk_usage_panel.cpp:1020
 #, c++-format
 msgid "{} · {} · {} files, {} folders"
 msgstr ""
 
-#: src/views/src/disk_usage_panel.cpp:1026
+#: src/views/src/disk_usage_panel.cpp:1029
 msgid "limit reached"
 msgstr ""
 
-#: src/views/src/disk_usage_panel.cpp:1028
+#: src/views/src/disk_usage_panel.cpp:1031
 #, c++-format
 msgid "{} mount skipped"
 msgid_plural "{} mounts skipped"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/views/src/disk_usage_panel.cpp:1031
+#: src/views/src/disk_usage_panel.cpp:1034
 #, c++-format
 msgid "{} unreadable"
 msgid_plural "{} unreadable"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/views/src/disk_usage_panel.cpp:1034
+#: src/views/src/disk_usage_panel.cpp:1037
 msgid "partial result"
 msgstr ""
 
@@ -3254,8 +3254,8 @@ msgid "BOOKMARKS"
 msgstr "MARCADORES"
 
 #: src/views/src/sidebar.cpp:38
-msgid "DEVICES"
-msgstr "DISPOSITIVOS"
+msgid "DRIVES"
+msgstr "UNIDADES"
 
 #: src/views/src/sidebar.cpp:328
 #, c++-format

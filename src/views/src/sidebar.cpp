@@ -34,8 +34,8 @@ std::string_view title_of(fs::Place::Section section) {
             return core::tr("PLACES");
         case fs::Place::Section::bookmarks:
             return core::tr("BOOKMARKS");
-        case fs::Place::Section::devices:
-            return core::tr("DEVICES");
+        case fs::Place::Section::drives:
+            return core::tr("DRIVES");
     }
     return {};
 }
@@ -400,7 +400,7 @@ void Sidebar::draw(ui::Renderer& renderer, const ui::Rect& bounds, const theme::
         const std::string name = own ? place_label(place) : row.folder.filename().string();
         std::optional<float> usage;
         if (own && place.disk.mounted && !place.path.empty() &&
-            (place.section == fs::Place::Section::devices || place.key == "filesystem")) {
+            place.section == fs::Place::Section::drives) {
             if (const auto found = disk_usage_.find(place.path); found != disk_usage_.end()) {
                 usage = std::clamp(found->second, 0.0F, 1.0F);
             }
@@ -430,7 +430,7 @@ void Sidebar::draw(ui::Renderer& renderer, const ui::Rect& bounds, const theme::
         // After the last bookmark, or where the first one would go: after the places.
         float line = kTop;
         for (const Row& row : rows_) {
-            if (row.place && row.section != fs::Place::Section::devices) {
+            if (row.place && row.section != fs::Place::Section::drives) {
                 line = row.top + kRowHeight;
             }
         }

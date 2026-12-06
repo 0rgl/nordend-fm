@@ -547,13 +547,13 @@ int main(int argc, char** argv) {
                     nordend::fs::load_places(nordend::fs::PlaceSources::from_environment());
                 if (fake_disks) {
                     places.push_back(
-                        {.section = nordend::fs::Place::Section::devices,
+                        {.section = nordend::fs::Place::Section::drives,
                          .label = "kinetic",
                          .path = {},
                          .icon = "usb",
                          .disk = {.volume = "sdb1", .mounted = false, .ejectable = true}});
                     places.push_back(
-                        {.section = nordend::fs::Place::Section::devices,
+                        {.section = nordend::fs::Place::Section::drives,
                          .label = "SD card",
                          .path = columns_dir,
                          .icon = "usb",

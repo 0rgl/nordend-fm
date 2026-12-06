@@ -275,7 +275,7 @@ std::vector<PaletteItem> Browser::palette_items() {
         const std::string where = place.path.empty() ? place.disk.volume : place.path.string();
         add("go:" + where, core::trf("Go to {}", place_label(place)), "",
             [this, place] { open_place(place); });
-        if (place.section == fs::Place::Section::devices && place.disk.mounted &&
+        if (place.section == fs::Place::Section::drives && place.disk.mounted &&
             !place.disk.volume.empty()) {
             add("eject:" + place.disk.volume,
                 place.disk.ejectable ? core::trf("Eject {}", place_label(place))
@@ -302,11 +302,11 @@ std::vector<PaletteItem> Browser::palette_items() {
             [this, name] { show_in_sidebar(name); });
     }
     for (const std::string& name :
-         pick_ ? std::vector<std::string>{} : sidebar_menu_.devices_hidden) {
+         pick_ ? std::vector<std::string>{} : sidebar_menu_.drives_hidden) {
         add("show_in_sidebar:" + name, core::trf("Show in Sidebar: {}", hidden_label(name)), "",
             [this, name] { show_in_sidebar(name); });
     }
-    if (!pick_ && (!sidebar_menu_.places_order.empty() || !sidebar_menu_.devices_order.empty())) {
+    if (!pick_ && (!sidebar_menu_.places_order.empty() || !sidebar_menu_.drives_order.empty())) {
         add("reset_sidebar_order", core::tr("Reset Sidebar Order"), "",
             [this] { reset_sidebar_order(); });
     }

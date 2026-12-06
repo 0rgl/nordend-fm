@@ -17,14 +17,14 @@ namespace nordend::fs {
 
 // A place the sidebar lists: a folder worth one click.
 struct Place {
-    enum class Section : std::uint8_t { places, bookmarks, devices };
+    enum class Section : std::uint8_t { places, bookmarks, drives };
 
     Section section{Section::places};
     std::string label;
     std::filesystem::path path;  // empty for a disk not mounted
     std::string_view icon;       // a Tabler icon name
 
-    // A disk (Section::devices) as udisks2 knows it; empty without udisks2.
+    // A disk (Section::drives) as udisks2 knows it; empty without udisks2.
     struct Disk {
         std::string volume;     // its object
         bool mounted{true};     // false: listed by udisks2, not mounted (path empty)
@@ -38,7 +38,8 @@ struct Place {
 
     Disk disk{};
     // Its name in [sidebar] places_order and places_hidden (core::kPlaceNames): "home",
-    // "downloads"...; empty for a bookmark or a mount.
+    // "downloads"...; "filesystem" for the file system in Drives (drives_order, drives_hidden);
+    // empty for a bookmark or a mount.
     std::string key{};  // NOLINT(readability-redundant-member-init): GCC wants one for
                         // designated initializers that leave it out
 
@@ -125,33 +126,39 @@ struct UserDir {
 
 // Every place, in the order the sidebar shows them: home, the user dirs that exist (Desktop,
 // Documents, Downloads, Music, Pictures, Videos; without user-dirs.dirs, the folders with those
-// names in the home), the file system, the bookmarks, the mounts.
+// names in the home), the trash, the bookmarks, then the drives: the file system, the mounts.
 [[nodiscard]] std::vector<Place> load_places(const PlaceSources& sources);
 
-// The sidebar's own rules from config.toml ([sidebar] places_order ... devices_hidden).
+// The sidebar's own rules from config.toml ([sidebar] places_order ... drives_hidden).
 struct SidebarRules {
     // NOLINTBEGIN(readability-redundant-member-init): GCC's -Wmissing-field-initializers
     std::vector<std::string> places_order{};   // Place::key
     std::vector<std::string> places_hidden{};  // Place::key
-    std::vector<std::string> devices_order{};  // a file system's UUID, or a mount point
-    std::vector<std::string> devices_hidden{};
+    std::vector<std::string> drives_order{};   // a file system's UUID, or a mount point
+    std::vector<std::string> drives_hidden{};
     // NOLINTEND(readability-redundant-member-init)
 
     bool operator==(const SidebarRules&) const = default;
 };
 
-// name, as [sidebar]'s keys write it, is place's: its key in Places; in Devices its mount
-// point, or its file system's UUID in any case.
+// rules with "filesystem" taken out of places_order and places_hidden, where it was before the
+// file system moved to Drives (0.14.2): hidden there, it stays hidden in drives_hidden. In
+// config.toml (order_shows) a name in both lists was shown, and stays so; the sidebar's menu
+// (state.toml) hides a place whatever its order.
+[[nodiscard]] SidebarRules with_filesystem_in_drives(SidebarRules rules, bool order_shows);
+
+// name, as [sidebar]'s keys write it, is place's: its key (Places, and "filesystem" in Drives);
+// in Drives a mount point, or a file system's UUID in any case.
 [[nodiscard]] bool names_place(const Place& place, std::string_view name);
 
-// places with the listed places and devices first, in the order given, and the hidden ones left
-// out; a place named in both lists stays. A device's UUID matches in any case and every mount of
+// places with the listed places and drives first, in the order given, and the hidden ones left
+// out; a place named in both lists stays. A drive's UUID matches in any case and every mount of
 // it; a mount point matches that mount only. The bookmarks stay as they are, and every section
 // stays in one piece.
 [[nodiscard]] std::vector<Place> arrange_places(std::vector<Place> places,
                                                 const SidebarRules& rules);
 
-// What the rules name that is not there now, one line each ("sidebar.devices_hidden: ..."), for
+// What the rules name that is not there now, one line each ("sidebar.drives_hidden: ..."), for
 // --check-config: a place that is no folder here, a mount point outside where mounts are listed
 // or not mounted, a UUID no disk has (uuid_dir holds a link for each one udev knows).
 [[nodiscard]] std::vector<std::string> sidebar_rule_notes(

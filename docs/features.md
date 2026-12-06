@@ -472,13 +472,16 @@ README's [What's next](../README.md#whats-next).
   unless Ctrl+H shows them; links are not followed and other disks mounted inside are not entered;
   the search stops at 300 000 entries and says so. The memory the paths took (about 85 bytes
   each) goes back to the system when the card closes.
-- **Sidebar:** your home and its folders (Downloads, Pictures… in your language, from
-  `user-dirs.dirs`), the file system, your GTK bookmarks (shared with other file managers) and
-  the mounted disks. A disk appears as soon as it is mounted and disappears when it is unmounted.
+- **Sidebar:** Places (your home and its folders: Downloads, Pictures… in your language, from
+  `user-dirs.dirs`, and the Trash), your GTK bookmarks (shared with other file managers) and
+  Drives: the file system first, then the disks. A disk appears as soon as it is mounted and
+  disappears when it is unmounted.
   Ctrl+B hides the sidebar, and F6 moves the keyboard into it and back.
-  **Order and hiding** (`places_order`, `places_hidden`, `devices_order`, `devices_hidden` under
-  `[sidebar]` in `config.toml`, read live): the places by name (home, downloads, trash…), the
-  disks by mount point or by their file system's UUID; the others follow in their usual order.
+  **Order and hiding** (`places_order`, `places_hidden`, `drives_order`, `drives_hidden` under
+  `[sidebar]` in `config.toml`, read live; `devices_order` and `devices_hidden`, their names
+  before 0.14.2, still work): the places by name (home, downloads, trash…), the drives by mount
+  point or by their file system's UUID, and the file system as "filesystem"; the others follow in
+  their usual order.
   Ctrl+K still offers a hidden place, and `nordend --check-config` reports a name it does not know.
   From the sidebar itself, as bookmarks already could: a place's or a disk's right click has
   **Move Up**, **Move Down** (Alt+↑ and Alt+↓ with the keyboard in the sidebar) and **Hide from
@@ -495,7 +498,7 @@ README's [What's next](../README.md#whats-next).
   past them, and follows changes on disk while unfolded; hidden folders only with Ctrl+H. A link
   back to a folder above it, or a folder that cannot be read, loses its chevron and says why.
   Levels on a disk are let go before it is unmounted (0rgl's issue #33 and pull request).
-- **Disks:** through udisks2, a disk plugged in appears among the devices, quieter, without
+- **Disks:** through udisks2, a disk plugged in appears among the drives, quieter, without
   mounting itself (encrypted ones come later); a click mounts it and opens it, and a disk that
   mounts read-only says why (an NTFS disk not closed properly) and what fixes it. Mounted local
   disks show a thin used-space bar under their label (red at ≥90% used), measured asynchronously on
@@ -533,7 +536,7 @@ README's [What's next](../README.md#whats-next).
   only when complete. Shift+Esc stops it, Ctrl+Z sends it to the trash.
 - **Disc images:** Enter (or a double click) on an `.iso` mounts it read-only through udisks2 and
   opens it: Nordend opens the file itself and hands udisks2 the open file, never a path; the
-  kernel reads the file system, no parser of Nordend's. It shows among the devices with a disc
+  kernel reads the file system, no parser of Nordend's. It shows among the drives with a disc
   icon; ejecting it unmounts it and lets its loop device go. An image mounted already just opens;
   a file without a file system the kernel can read says so and leaves nothing behind.
 - **Favourites:** Ctrl+D adds the folder shown, "Add to Sidebar" the folders selected (or the

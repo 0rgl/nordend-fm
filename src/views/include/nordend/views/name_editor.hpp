@@ -91,13 +91,16 @@ public:
     void draw(ui::Renderer& renderer, const theme::Palette& palette);
 
 private:
-    void close();
+    // The entry named last is no longer held past the chooser's filter.
+    void release();
+    void close(bool release_hold = true);
 
     std::function<void()> redraw_;
     Rename rename_;
     RenameSeveral rename_several_;
     std::function<void(std::string)> problem_;
     std::shared_ptr<Folder> folder_;
+    std::string held_;  // listed past a file chooser's filter while its name is edited
     std::vector<std::string> names_;  // the entries renamed, when several
     std::string original_;            // the field's text at the start
     ui::TextField field_;

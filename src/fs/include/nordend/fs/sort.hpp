@@ -77,11 +77,18 @@ public:
 
     [[nodiscard]] bool has_only() const noexcept { return static_cast<bool>(only_); }
 
+    // Lists the entry called name whatever the filters say (a name field open on it in a file
+    // chooser) until hold({}), clear() or replace() removing it; empty: none.
+    Moved hold(std::string name);
+
+    [[nodiscard]] const std::string& held() const noexcept { return held_; }
+
     [[nodiscard]] bool shows_hidden() const noexcept { return show_hidden_; }
 
     void clear() {
         entries_.clear();
         hidden_.clear();
+        held_.clear();
     }
 
     [[nodiscard]] const SortOrder& order() const noexcept { return order_; }
@@ -94,7 +101,7 @@ public:
 
 private:
     [[nodiscard]] bool left_out(const Entry& entry) const {
-        if (!keep_.empty() && entry.name == keep_) {
+        if ((!keep_.empty() && entry.name == keep_) || (!held_.empty() && entry.name == held_)) {
             return false;
         }
         return (!show_hidden_ && entry.hidden()) || (only_ && !only_(entry));
@@ -109,6 +116,7 @@ private:
     std::vector<Entry> hidden_;
     bool show_hidden_{true};
     std::string keep_;
+    std::string held_;
     Only only_;
 };
 

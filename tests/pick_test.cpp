@@ -220,6 +220,36 @@ TEST_CASE("listing: only what a filter passes, the rest kept aside and back when
     CHECK(listing.entries().size() == 4);
 }
 
+TEST_CASE("listing: with hidden files shown, a new entry still follows the filter") {
+    nordend::fs::Listing listing;
+    listing.set_only([](const Entry& entry) { return entry.name.ends_with(".jpg"); });
+    listing.add({file("a.jpg"), file("notes.txt")});
+    REQUIRE(listing.entries().size() == 1);
+    CHECK(listing.entries()[0].name == "a.jpg");
+}
+
+TEST_CASE("listing: a held name lets its entry past the filter until it is let go or removed") {
+    nordend::fs::Listing listing;
+    listing.set_only([](const Entry& entry) { return entry.name.ends_with(".jpg"); });
+    listing.set_filter(false, ".notes");  // a hidden entry under the cursor, kept on its own
+    listing.hold("New File");
+    listing.add({file("a.jpg"), file("New File"), file(".notes")});
+    CHECK(listing.entries().size() == 3);
+    listing.hold({});
+    CHECK(listing.entries().size() == 2);  // the hidden one stays kept
+
+    listing.hold("New File");
+    CHECK(listing.entries().size() == 3);
+    listing.replace({"New File"}, {file("draft.txt")});  // renamed to a name the filter refuses
+    CHECK(listing.held().empty());
+    REQUIRE(listing.entries().size() == 2);
+    listing.add({file("New File")});  // another one later: filtered as any other
+    CHECK(listing.entries().size() == 2);
+    listing.hold("New File");
+    listing.clear();
+    CHECK(listing.held().empty());
+}
+
 TEST_CASE("pick: the filter decides the files listed; folders always show") {
     Fixture f;
     Browser::Pick options;
@@ -258,6 +288,46 @@ TEST_CASE("pick: the filter decides the files listed; folders always show") {
 
     f.press(XKB_KEY_Escape);
     CHECK(f.cancelled == 1);
+}
+
+TEST_CASE("pick: a file made in the chooser shows past the filter while it is named") {
+    Fixture f;
+    Browser::Pick options;
+    options.filters = {kImages};
+    f.pick(options);
+    const auto new_file = [&f] {
+        f.press(XKB_KEY_k, {.ctrl = true});
+        REQUIRE(f.browser.command_palette().is_open());
+        f.browser.command_palette().set_query("New Empty File");
+        REQUIRE(f.browser.command_palette().highlighted());
+        f.press(XKB_KEY_Return);
+        REQUIRE(run_until(f.loop, [&f] {
+            const Entry* const entry = f.shown()->cursor_entry();
+            return entry != nullptr && entry->name == "New File";
+        }));
+        REQUIRE(f.browser.name_editor().active());
+        CHECK(f.browser.name_editor().field().text() == "New File");
+    };
+
+    // Named as an image: it stays, under the cursor.
+    new_file();
+    f.type("draft.jpg");
+    f.press(XKB_KEY_Return);
+    REQUIRE(run_until(f.loop, [&f] {
+        const Entry* const entry = f.shown()->cursor_entry();
+        return entry != nullptr && entry->name == "draft.jpg";
+    }));
+    CHECK_FALSE(f.browser.name_editor().active());
+    CHECK(names(*f.shown()) == std::vector<std::string>{"photos", "a.jpg", "B.JPG", "draft.jpg"});
+
+    // Left unnamed: the filter has it again once the field closes.
+    new_file();
+    f.press(XKB_KEY_Escape);
+    CHECK_FALSE(f.browser.name_editor().active());
+    REQUIRE(f.shown()->cursor_entry() != nullptr);  // on the nearest entry still listed
+    CHECK(f.shown()->cursor_entry()->name == "draft.jpg");
+    CHECK(names(*f.shown()) == std::vector<std::string>{"photos", "a.jpg", "B.JPG", "draft.jpg"});
+    CHECK(stdfs::exists(f.root / "New File"));
 }
 
 TEST_CASE("pick: several files with --multiple; no filter, every file and no filter line") {

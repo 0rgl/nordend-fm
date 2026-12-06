@@ -129,6 +129,8 @@ void DirectoryModel::set_filter(bool show_hidden, std::string keep) {
 
 void DirectoryModel::set_only(Listing::Only only) { moved(listing_.set_only(std::move(only))); }
 
+void DirectoryModel::hold(std::string name) { moved(listing_.hold(std::move(name))); }
+
 void DirectoryModel::moved(Listing::Moved moved) {
     if (moved.hidden.empty() && moved.shown.empty()) {
         return;

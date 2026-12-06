@@ -425,6 +425,27 @@ void Folder::set_show_hidden(bool show, bool keep_cursor) {
     move_cursor_to(next);
 }
 
+void Folder::hold_name(std::string name) {
+    if (filtered()) {
+        model_.hold(std::move(name));
+    }
+}
+
+void Folder::release_name(const std::string& name) {
+    if (name.empty() || model_.listing().held() != name) {
+        return;
+    }
+    std::string next;
+    if (const fs::Entry* const entry = cursor_entry(); entry != nullptr && entry->name == name) {
+        next = nearest_shown([&name](const fs::Entry& other) { return other.name != name; });
+    }
+    model_.hold({});
+    if (model_.listing().entries().end() ==
+        std::ranges::find(model_.listing().entries(), name, &fs::Entry::name)) {
+        move_cursor_to(next);
+    }
+}
+
 void Folder::set_only(fs::Listing::Only only) {
     std::string next;
     if (const fs::Entry* const entry = cursor_entry(); entry != nullptr && only && !only(*entry)) {

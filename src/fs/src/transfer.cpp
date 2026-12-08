@@ -4,11 +4,14 @@
 #include <array>
 #include <atomic>
 #include <cerrno>
+#include <charconv>
 #include <condition_variable>
 #include <cstdio>
 #include <deque>
 #include <fcntl.h>
+#include <filesystem>
 #include <format>
+#include <fstream>
 #include <functional>
 #include <linux/magic.h>
 #include <linux/mman.h>
@@ -16,11 +19,13 @@
 #include <optional>
 #include <ranges>
 #include <set>
+#include <sstream>
 #include <string_view>
 #include <sys/stat.h>
 #include <sys/statfs.h>
 #include <sys/statvfs.h>
 #include <sys/syscall.h>
+#include <sys/sysmacros.h>
 #include <system_error>
 #include <thread>
 #include <unistd.h>
@@ -172,12 +177,13 @@ private:
     int fd_;
 };
 
-// A copy's smaller files reach their disk as the copy goes, not after it. A copier takes room for
-// a file's bytes before writing it, waiting for the oldest files while more than kUnwritten bytes
-// (or kWaitingFiles files) wait for the disk; each file's writeback starts once it is copied, and
-// the end waits for the rest and the disk's metadata (syncfs: FAT keeps its table apart). So a copy
-// is done when its disk has it. On a disk writing 10 MB/s, 50 files of 10 MiB were "done" in 28 ms
-// and on it 50 s later: a USB stick pulled out meanwhile lost them, and a cancel came too late
+// A copy's smaller files reach their disk as the copy goes, not after it. Each one's writeback
+// starts once it is copied; before a copier takes the next file, it waits for the oldest while more
+// than kUnwritten bytes (the files being copied counted) or kWaitingFiles files wait for the disk.
+// The end waits for the rest, and a disk that may be pulled out or keeps its metadata apart (FAT,
+// exFAT, NTFS, USB and SD) is synced whole (syncfs), whatever the files' sizes. So a copy is done
+// when its disk has it. On a disk writing 10 MB/s, 50 files of 10 MiB were "done" in 28 ms and on
+// it 50 s later: a USB stick pulled out meanwhile lost them, and a cancel came too late
 // (docs/benchmarks.md). Files of kDropCacheFrom and more pace themselves (DropBehind); a move
 // syncs each file before deleting its original. Cancelled, nothing is waited for.
 class PacedWriter {
@@ -209,8 +215,11 @@ public:
         std::uint64_t size_;
     };
 
-    PacedWriter(Failed failed, Cancelled cancelled)
-        : failed_{std::move(failed)}, cancelled_{std::move(cancelled)} {}
+    // destination: what a disk's error is said of.
+    PacedWriter(std::string destination, Failed failed, Cancelled cancelled)
+        : destination_{std::move(destination)},
+          failed_{std::move(failed)},
+          cancelled_{std::move(cancelled)} {}
 
     PacedWriter(const PacedWriter&) = delete;
     PacedWriter& operator=(const PacedWriter&) = delete;
@@ -221,8 +230,10 @@ public:
         for (const Waiting& file : waiting_) {
             close(file.fd);
         }
-        if (disk_ >= 0) {
-            close(disk_);
+        for (const Disk& disk : disks_) {
+            if (disk.fd >= 0) {
+                close(disk.fd);
+            }
         }
     }
 
@@ -232,10 +243,6 @@ public:
         sync_file_range(file.get(), 0, 0, SYNC_FILE_RANGE_WRITE);  // its errors come with the wait
         {
             const std::scoped_lock lock{mutex_};
-            if (disk_ < 0) {
-                disk_ = fcntl(file.get(), F_DUPFD_CLOEXEC, 0);
-                disk_where_ = where;
-            }
             waiting_.push_back({.fd = -1, .size = room.size_, .where = std::move(where)});
             waiting_.back().fd = file.release();
             room.writer_ = nullptr;
@@ -243,7 +250,38 @@ public:
         changed_.notify_all();
     }
 
-    // Waits for every file still waiting, and for the disk; the copiers are done.
+    // The disk of a file copied (any size): synced whole at the end if it needs it.
+    void copied_to(int fd) {
+        struct stat info{};
+        if (fstat(fd, &info) != 0) {
+            return;
+        }
+        const auto known = [&] {
+            return std::ranges::any_of(
+                disks_, [&](const Disk& disk) { return disk.device == info.st_dev; });
+        };
+        {
+            const std::scoped_lock lock{mutex_};
+            if (known()) {
+                return;
+            }
+        }
+        const bool whole = synced_whole(fd, info.st_dev);
+        const int kept = whole ? fcntl(fd, F_DUPFD_CLOEXEC, 0) : -1;
+        if (whole && kept < 0) {
+            return;  // no descriptor left: the next file tries again
+        }
+        const std::scoped_lock lock{mutex_};
+        if (known()) {
+            if (kept >= 0) {
+                close(kept);
+            }
+            return;
+        }
+        disks_.push_back({.device = info.st_dev, .fd = kept});
+    }
+
+    // Waits for every file still waiting, and for the disks that need it; the copiers are done.
     void finish() {
         std::deque<Waiting> rest;
         {
@@ -251,22 +289,30 @@ public:
             rest.swap(waiting_);
             unwritten_ = 0;
         }
-        const bool stopped = cancelled_();
         for (const Waiting& file : rest) {
-            if (stopped) {
+            if (cancelled_()) {
                 close(file.fd);
             } else if (const std::error_code code = written(file)) {
                 failed_(file.where, code);
             }
         }
-        if (disk_ >= 0 && !stopped && syncfs(disk_) != 0) {
-            failed_(disk_where_, last_error());
+        for (Disk& disk : disks_) {
+            if (disk.fd >= 0 && !cancelled_() && syncfs(disk.fd) != 0) {
+                failed_(destination_, last_error());
+            }
+            if (disk.fd >= 0) {
+                close(std::exchange(disk.fd, -1));
+            }
         }
     }
 
 private:
     static constexpr std::uint64_t kUnwritten = std::uint64_t{64} << 20U;
-    static constexpr std::size_t kWaitingFiles = 64;  // descriptors held open, of RLIMIT_NOFILE
+    static constexpr std::uint64_t kInFlight = 2 * kUnwritten;
+    static constexpr std::size_t kWaitingFiles = 64;      // descriptors held open, of RLIMIT_NOFILE
+    static constexpr unsigned long kNtfs = 0x5346544eUL;  // NOLINT(google-runtime-int)
+    static constexpr unsigned long kNtfs3 = 0x7366746eUL;  // NOLINT(google-runtime-int)
+    static constexpr int kDeepest = 4;
 
     struct Waiting {
         int fd;
@@ -274,26 +320,35 @@ private:
         std::string where;
     };
 
+    struct Disk {
+        dev_t device;
+        int fd;  // -1: not synced whole
+    };
+
+    // Files being copied count too, up to kInFlight: past it a copier waits for one of them to be
+    // added (or given up), never for one being written, so the next file is read while the last
+    // is written.
     void reserve(std::uint64_t size) {
         std::unique_lock lock{mutex_};
-        while (((unwritten_ > 0 && unwritten_ + size > kUnwritten) ||
-                waiting_.size() >= kWaitingFiles) &&
-               !cancelled_()) {
-            if (waiting_.empty()) {
-                changed_.wait(lock);  // files being copied, or written by other copiers
-                continue;
-            }
-            const Waiting oldest = std::move(waiting_.front());
-            waiting_.pop_front();
-            lock.unlock();
-            const std::error_code code = written(oldest);
-            lock.lock();
-            unwritten_ -= oldest.size;
-            changed_.notify_all();
-            if (code) {
+        while (!cancelled_()) {
+            if (!waiting_.empty() &&
+                (unwritten_ + size > kUnwritten || waiting_.size() >= kWaitingFiles)) {
+                const Waiting oldest = std::move(waiting_.front());
+                waiting_.pop_front();
                 lock.unlock();
-                failed_(oldest.where, code);
+                const std::error_code code = written(oldest);
                 lock.lock();
+                unwritten_ -= oldest.size;
+                changed_.notify_all();
+                if (code) {
+                    lock.unlock();
+                    failed_(oldest.where, code);
+                    lock.lock();
+                }
+            } else if (waiting_.empty() && unwritten_ > 0 && unwritten_ + size > kInFlight) {
+                changed_.wait(lock);
+            } else {
+                break;
             }
         }
         unwritten_ += size;
@@ -309,15 +364,20 @@ private:
 
     // On its disk, then out of the cache, then closed. sync_file_range sends nothing to a server:
     // a network or FUSE file system syncs the file instead, and its close() may give the error.
+    // A write error is told once per open file, so fdatasync is only for a file system without
+    // sync_file_range: after an EIO it would say nothing.
     static std::error_code written(const Waiting& file) {
         int done = -1;
-        if (!remote(file.fd)) {
+        if (remote(file.fd)) {
+            done = fdatasync(file.fd);
+        } else {
             done = sync_file_range(
                 file.fd, 0, 0,
                 SYNC_FILE_RANGE_WAIT_BEFORE | SYNC_FILE_RANGE_WRITE | SYNC_FILE_RANGE_WAIT_AFTER);
-        }
-        if (done != 0) {
-            done = fdatasync(file.fd);
+            if (done != 0 &&
+                (errno == EINVAL || errno == ESPIPE || errno == ENOSYS || errno == EOPNOTSUPP)) {
+                done = fdatasync(file.fd);
+            }
         }
         std::error_code code = done == 0 ? std::error_code{} : last_error();
         if (!code) {
@@ -350,14 +410,110 @@ private:
         }
     }
 
+    // A disk whose files are not safe once written: FAT, exFAT and NTFS write their tables apart
+    // from the files, and a USB or SD disk (by sysfs) can be pulled out before the journal's
+    // next commit (fuseblk, ntfs-3g or exfat-fuse on a stick, too). An internal disk with a
+    // journal is not synced whole: syncfs would wait for every other program's writes on it too
+    // (1 GiB at 100 MB/s held a copy of one file 10 s), and a share has no disk here.
+    static bool synced_whole(int fd, dev_t device) {
+        struct statfs disk{};
+        if (fstatfs(fd, &disk) == 0) {
+            switch (static_cast<unsigned long>(disk.f_type)) {  // NOLINT(google-runtime-int)
+                case MSDOS_SUPER_MAGIC:
+                case EXFAT_SUPER_MAGIC:
+                case kNtfs:
+                case kNtfs3:
+                    return true;
+                default:
+                    break;
+            }
+        }
+        return removable(device, 0);
+    }
+
+    // A USB disk, an SD card (an eMMC soldered in is not) or a disk sysfs calls removable, through
+    // what it is made of: LUKS, LVM and md (slaves), a loop file, or for btrfs, whose files have a
+    // device number of their own, the device mountinfo names.
+    // NOLINTNEXTLINE(misc-no-recursion): at most kDeepest layers
+    static bool removable(dev_t device, int depth) {
+        if (depth > kDeepest) {
+            return false;
+        }
+        std::error_code error;
+        std::filesystem::path block = std::filesystem::canonical(
+            std::format("/sys/dev/block/{}:{}", major(device), minor(device)), error);
+        if (error) {
+            struct stat source{};
+            const std::string name = mount_source(device);
+            return name.starts_with("/dev/") && stat(name.c_str(), &source) == 0 &&
+                   S_ISBLK(source.st_mode) && source.st_rdev != device &&
+                   removable(source.st_rdev, depth + 1);
+        }
+        if (block.string().find("/usb") != std::string::npos) {
+            return true;
+        }
+        if (std::filesystem::exists(block / "partition", error)) {
+            block = block.parent_path();
+        }
+        if (block.string().find("/mmc") != std::string::npos) {
+            return first_line(block / "device" / "type") == "SD";
+        }
+        if (first_line(block / "removable") == "1") {
+            return true;
+        }
+        for (std::filesystem::directory_iterator slave{block / "slaves", error};
+             slave != std::filesystem::directory_iterator{}; slave.increment(error)) {
+            const std::string text = first_line(slave->path() / "dev");
+            const char* const end = text.data() + text.size();
+            unsigned major_number = 0;
+            unsigned minor_number = 0;
+            const auto [colon, bad_major] = std::from_chars(text.data(), end, major_number);
+            if (bad_major == std::errc{} && colon != end && *colon == ':' &&
+                std::from_chars(colon + 1, end, minor_number).ec == std::errc{} &&
+                removable(makedev(major_number, minor_number), depth + 1)) {
+                return true;
+            }
+        }
+        struct stat backing{};
+        const std::string file = first_line(block / "loop" / "backing_file");
+        return !file.empty() && stat(file.c_str(), &backing) == 0 &&
+               removable(backing.st_dev, depth + 1);
+    }
+
+    static std::string first_line(const std::filesystem::path& file) {
+        std::ifstream in{file};
+        std::string line;
+        std::getline(in, line);
+        return line;
+    }
+
+    // What mountinfo says is mounted as device: "/dev/sdb1" for a btrfs on it.
+    static std::string mount_source(dev_t device) {
+        std::ifstream in{"/proc/self/mountinfo"};
+        const std::string wanted = std::format(" {}:{} ", major(device), minor(device));
+        for (std::string line; std::getline(in, line);) {
+            const std::size_t at = line.find(wanted);
+            const std::size_t dash = line.find(" - ");
+            if (at == std::string::npos || dash == std::string::npos || at > dash) {
+                continue;
+            }
+            std::istringstream fields{line.substr(dash + 3)};
+            std::string type;
+            std::string source;
+            fields >> type >> source;
+            return source;
+        }
+        return {};
+    }
+
+    std::string destination_;
     Failed failed_;
     Cancelled cancelled_;
     std::mutex mutex_;
     std::condition_variable changed_;  // a file added, written or not coming
     std::deque<Waiting> waiting_;
     std::uint64_t unwritten_{0};
-    int disk_{-1};  // a file on the destination's disk, for syncfs
-    std::string disk_where_;
+    std::vector<Disk> disks_;
 };
 
 std::optional<struct stat> status_of(const std::filesystem::path& path) {
@@ -610,6 +766,7 @@ private:
     std::vector<std::filesystem::path> mount_points_;  // under it, once a move copies
     std::atomic<unsigned> temporaries_{0};             // copiers ask for temporaries too
     PacedWriter paced_{
+        request_.destination.string(),
         [this](const std::string& where, const std::error_code& code) { error(where, code); },
         [this] { return cancelled(); }};
 
@@ -829,6 +986,9 @@ bool Engine::copy_file(const std::filesystem::path& source, const struct stat& i
         error(where, last_error());
         give_up();
         return false;
+    }
+    if (!moving_) {
+        paced_.copied_to(to.get());
     }
     Fd kept{room ? fcntl(to.get(), F_DUPFD_CLOEXEC, 0) : -1};
     if (const std::error_code closed = to.close_now()) {

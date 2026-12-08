@@ -4,6 +4,34 @@ Work log, newest first. Each entry: what was done, decisions, measurements, open
 
 ---
 
+## 2026-12-08 — Pre-release review: copies on the disk, done right
+
+**Done**
+- A write error of a paced file was lost: after `sync_file_range` reported EIO, the fallback
+  `fdatasync` on the same open file found it already told and returned 0. `fdatasync` is now
+  only for a file system without `sync_file_range` (EINVAL, ESPIPE, ENOSYS, EOPNOTSUPP), as in
+  `DropBehind`.
+- A copy of files of 64 MiB and more never reached `syncfs`, so FAT's table could stay unwritten
+  after the end. The disk of every copied file is noted, one per device, whatever its size.
+- `syncfs` waits for every program's writes on the disk: one small file took 10.2 s while another
+  program had 1 GiB to write at 100 MB/s. Only a disk that needs it is synced whole: FAT, exFAT
+  and NTFS (`fstatfs`), or by sysfs a USB disk, an SD card (not an eMMC), a removable one, and
+  what LUKS, LVM, md or a loop file sit on; for btrfs, the device mountinfo names. fuseblk on a
+  stick counts, a share never. The copy above takes 0.009 s. Its error is said of the
+  destination, not of a file that arrived well.
+- A copier waited for files still being copied, so with files of 32 to 64 MiB reading never
+  overlapped writing: 10 x 40 MiB at 20 MB/s each way took 40.3 s, as `cp` + `sync`. Files being
+  copied now count against twice the limit (128 MiB), so one is read while the last is written;
+  a copier waits for one to be added, never for one being written: 27.3 s.
+- A cancel is looked at before each file the end waits for and before each `syncfs`.
+
+**Open**
+- A cancel on a slow disk ends a little later (6 s after it at 10 MB/s, 4 s before): more is in
+  flight.
+- A copy of only folders and links never notes its disk, so FAT is not synced whole then.
+
+---
+
 ## 2026-12-08 — What the fstab check missed
 
 **Done**

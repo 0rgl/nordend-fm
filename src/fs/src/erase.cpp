@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <format>
 #include <limits>
+#include <map>
 #include <optional>
 #include <set>
 #include <string>
@@ -20,6 +21,7 @@
 #include "nordend/core/i18n.hpp"
 #include "nordend/fs/measure.hpp"
 #include "nordend/fs/operations.hpp"
+#include "nordend/fs/places.hpp"
 #include "nordend/fs/trash.hpp"
 
 namespace nordend::fs {
@@ -70,8 +72,50 @@ std::vector<std::string> names_in(const std::filesystem::path& folder) {
     return names;
 }
 
-// The items of request (ErasePlan's comment), grouped with their sidecars.
-std::vector<Group> groups_of(const TransferRequest& request, std::vector<std::string>& errors) {
+using Mounted = std::vector<MountedItem>;
+
+// The groups a file system is mounted at or in, at the item or a sidecar, leave groups for mounted
+// (ErasePlan::mounted).
+void leave_mounted(std::vector<Group>& groups, Mounted& mounted) {
+    const std::vector<std::filesystem::path> points =
+        every_mount_point(read_proc_file("/proc/self/mountinfo"));
+    // As the mount table names a path: the folders on the way resolved (once each), the path
+    // itself not, as a link to a mount point is only a link.
+    std::map<std::filesystem::path, std::filesystem::path> resolved;
+    const auto named = [&](const std::filesystem::path& path) {
+        const std::filesystem::path folder = path.parent_path();
+        auto [found, fresh] = resolved.try_emplace(folder);
+        if (fresh) {
+            std::error_code error;
+            found->second = std::filesystem::weakly_canonical(folder, error);
+            if (error) {
+                found->second = folder;
+            }
+        }
+        return found->second / path.filename();
+    };
+    std::erase_if(groups, [&](const Group& group) {
+        std::vector<std::filesystem::path> paths{group.item};
+        paths.insert(paths.end(), group.sidecars.begin(), group.sidecars.end());
+        for (const std::filesystem::path& path : paths) {
+            const std::filesystem::path name = named(path);
+            const std::vector<std::filesystem::path> within = mounts_within(name, points);
+            if (!within.empty()) {
+                const bool at_item = std::ranges::find(within, name) != within.end();
+                mounted.push_back({.name = group.name,
+                                   .point = at_item ? name : within.front(),
+                                   .at_item = at_item && path == group.item});
+                return true;
+            }
+        }
+        return false;
+    });
+}
+
+// The items of request (ErasePlan's comment), grouped with their sidecars; those a file system is
+// mounted at or in go to mounted instead.
+std::vector<Group> groups_of(const TransferRequest& request, std::vector<std::string>& errors,
+                             Mounted& mounted) {
     std::vector<Group> groups;
     if (request.kind == TransferKind::empty_trash) {
         for (const std::string& trash : request.names) {
@@ -83,6 +127,7 @@ std::vector<Group> groups_of(const TransferRequest& request, std::vector<std::st
                                   .trash = trash});
             }
         }
+        leave_mounted(groups, mounted);
         return groups;
     }
     if (is_trash(request.source)) {
@@ -125,6 +170,7 @@ std::vector<Group> groups_of(const TransferRequest& request, std::vector<std::st
             return std::ranges::find(other.sidecars, group.item) != other.sidecars.end();
         });
     });
+    leave_mounted(groups, mounted);
     return groups;
 }
 
@@ -215,14 +261,30 @@ bool Eraser::remove(int parent, const std::string& name, const std::string& show
 // NOLINTNEXTLINE(misc-no-recursion): as deep as the tree
 bool Eraser::empty_folder(int parent, const std::string& name, const struct stat& info,
                           const std::string& shown) {
+    // Opened, then looked at: what is mounted there between the two is never what gets emptied.
+    const int at = openat(parent, name.c_str(), O_PATH | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    if (at < 0) {
+        result_.errors.push_back(std::format("{}: {}", shown, error_text(errno)));
+        return false;
+    }
+    if (is_mount_root(at, parent, name)) {
+        // Mounted since it was planned: another disk's files, never this delete's.
+        close(at);
+        result_.errors.push_back(core::trf("{}: a disk is mounted there", shown));
+        return false;
+    }
     constexpr mode_t open_up = S_IRWXU;
     if ((info.st_mode & open_up) != open_up && info.st_uid == geteuid()) {
-        // Read-only folders (a Go module cache): opened up, they are going anyway. A failure shows
-        // as the open's or the removal's error below.
-        [[maybe_unused]] const int opened_up =
-            fchmodat(parent, name.c_str(), (info.st_mode & 07777U) | open_up, 0);
+        // Read-only folders (a Go module cache): opened up, they are going anyway. Through the
+        // descriptor, so it is this folder (by name without /proc: it was just found no mount
+        // point); a failure shows as the open's or the removal's error.
+        const mode_t mode = (info.st_mode & 07777U) | open_up;
+        if (chmod(std::format("/proc/self/fd/{}", at).c_str(), mode) != 0) {
+            [[maybe_unused]] const int opened_up = fchmodat(parent, name.c_str(), mode, 0);
+        }
     }
-    const int fd = openat(parent, name.c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    const int fd = openat(at, ".", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    close(at);
     if (fd < 0) {
         result_.errors.push_back(std::format("{}: {}", shown, error_text(errno)));
         return false;
@@ -251,7 +313,15 @@ void Eraser::forget(const Group& group, const std::filesystem::path& item, bool 
 }
 
 TransferResult Eraser::run() {
-    const std::vector<Group> groups = groups_of(request_, result_.errors);
+    Mounted mounted;
+    std::vector<Group> groups = groups_of(request_, result_.errors, mounted);
+    // empty_trash leaves them, as its card said; erase was asked for all or nothing.
+    if (!mounted.empty() && request_.kind != TransferKind::empty_trash) {
+        for (const MountedItem& item : mounted) {
+            result_.errors.push_back(core::trf("{}: a disk is mounted in it", item.name));
+        }
+        groups.clear();
+    }
     progress_.preparing = true;
     report();
     Measurer counter{counting(), token_};
@@ -327,8 +397,12 @@ TransferResult Eraser::run() {
 
 ErasePlan plan_erase(const TransferRequest& request, const core::CancelToken& token) {
     ErasePlan plan;
+    std::vector<Group> groups = groups_of(request, plan.errors, plan.mounted);
+    if (!plan.mounted.empty() && request.kind != TransferKind::empty_trash) {
+        return plan;  // refused whole: nothing counted, nothing to read on a dead share
+    }
     Measurer counter{counting(), token};
-    for (Group& group : groups_of(request, plan.errors)) {
+    for (Group& group : groups) {
         counter.add(group.item);
         plan.items.push_back(std::move(group.item));
         plan.names.push_back(std::move(group.name));

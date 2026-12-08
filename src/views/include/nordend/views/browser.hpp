@@ -1355,8 +1355,9 @@ private:
     struct PendingErase {
         std::uint64_t id{0};
         fs::TransferRequest request;
-        bool planned{false};    // added up: request is complete (empty_trash: its trashes)
-        bool confirmed{false};  // submitted once planned
+        bool planned{false};          // added up: request is complete (empty_trash: its trashes)
+        bool confirmed{false};        // submitted once planned
+        std::function<void()> after;  // as it is submitted: the cursor off what goes
     };
 
     std::optional<PendingErase> erase_;

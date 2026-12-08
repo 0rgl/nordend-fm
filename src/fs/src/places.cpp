@@ -12,6 +12,7 @@
 #include <poll.h>
 #include <string>
 #include <string_view>
+#include <sys/stat.h>
 #include <system_error>
 #include <unistd.h>
 #include <utility>
@@ -494,6 +495,42 @@ std::vector<std::filesystem::path> every_mount_point(std::string_view text) {
         }
     }
     return points;
+}
+
+std::vector<std::filesystem::path> mounts_within(const std::filesystem::path& path,
+                                                 std::span<const std::filesystem::path> points) {
+    std::vector<std::filesystem::path> found;
+    for (const std::filesystem::path& point : points) {
+        const std::filesystem::path inside = point.lexically_relative(path);
+        if (!inside.empty() && *inside.begin() != "..") {
+            found.push_back(point);
+        }
+    }
+    return found;
+}
+
+bool is_mount_root(int fd, int parent, const std::string& name) {
+    struct statx info{};
+    if (statx(fd, "", AT_EMPTY_PATH, STATX_TYPE, &info) == 0 &&
+        (info.stx_attributes_mask & STATX_ATTR_MOUNT_ROOT) != 0) {
+        return (info.stx_attributes & STATX_ATTR_MOUNT_ROOT) != 0;
+    }
+    struct stat here{};
+    struct stat above{};
+    const bool parent_known =
+        parent == AT_FDCWD ? stat(std::filesystem::path{name}.parent_path().c_str(), &above) == 0
+                           : fstat(parent, &above) == 0;
+    return !parent_known || fstat(fd, &here) != 0 || here.st_dev != above.st_dev;
+}
+
+bool is_mount_point_at(int parent, const std::string& name) {
+    const int fd = openat(parent, name.c_str(), O_PATH | O_NOFOLLOW | O_CLOEXEC);
+    if (fd < 0) {
+        return false;  // nothing there
+    }
+    const bool mounted = is_mount_root(fd, parent, name);
+    close(fd);
+    return mounted;
 }
 
 std::vector<Place> parse_mounts(std::string_view text, std::string_view fstab) {

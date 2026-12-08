@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Nordend\n"
 "Report-Msgid-Bugs-To: https://github.com/0rgl/nordend-fm/issues\n"
-"POT-Creation-Date: 2026-12-08 18:27+0100\n"
+"POT-Creation-Date: 2026-12-08 20:38+0100\n"
 "PO-Revision-Date: 2026-11-30 12:00+0100\n"
 "Last-Translator: Nordend\n"
 "Language-Team: Nordend\n"
@@ -549,7 +549,7 @@ msgstr "{}: finns inte längre i papperskorgen"
 msgid "{}: a disk is mounted there"
 msgstr "{}: en disk är monterad där"
 
-#: src/fs/src/erase.cpp:322
+#: src/fs/src/erase.cpp:327
 #, c++-format
 msgid "{}: a disk is mounted in it"
 msgstr "{}: en disk är monterad i den"
@@ -577,7 +577,7 @@ msgstr "arkivet är skadat: {}"
 msgid "{}: not in the archive"
 msgstr "{}: finns inte i arkivet"
 
-#: src/fs/src/extract.cpp:358 src/fs/src/transfer.cpp:1232
+#: src/fs/src/extract.cpp:358 src/fs/src/transfer.cpp:1439
 #, c++-format
 msgid "Not enough space: {} needed, {} free"
 msgstr "Inte tillräckligt med utrymme: {} behövs, {} ledigt"
@@ -695,57 +695,57 @@ msgstr "Papperskorg"
 msgid "File system"
 msgstr "Filsystem"
 
-#: src/fs/src/transfer.cpp:588 src/fs/src/transfer.cpp:597
+#: src/fs/src/transfer.cpp:785 src/fs/src/transfer.cpp:794
 msgid "changed while being copied"
 msgstr "ändrades under kopieringen"
 
-#: src/fs/src/transfer.cpp:727 src/fs/src/transfer.cpp:812
-#: src/fs/src/transfer.cpp:1034
+#: src/fs/src/transfer.cpp:934 src/fs/src/transfer.cpp:1019
+#: src/fs/src/transfer.cpp:1241
 msgid "a disk is mounted there: not moved"
 msgstr "en disk är monterad där: inte flyttad"
 
-#: src/fs/src/transfer.cpp:734
+#: src/fs/src/transfer.cpp:941
 #, c++-format
 msgid "it is on a disk mounted at {}: not moved"
 msgstr "ligger på en disk monterad på {}: inte flyttad"
 
-#: src/fs/src/transfer.cpp:736
+#: src/fs/src/transfer.cpp:943
 #, c++-format
 msgid "a disk is mounted in {} ({}): not moved"
 msgstr "en disk är monterad i {} ({}): inte flyttad"
 
-#: src/fs/src/transfer.cpp:746
+#: src/fs/src/transfer.cpp:953
 msgid "a folder inside a copy: not expected here"
 msgstr "en mapp i en kopia: oväntad här"
 
-#: src/fs/src/transfer.cpp:832 src/fs/src/transfer.cpp:1121
+#: src/fs/src/transfer.cpp:1039 src/fs/src/transfer.cpp:1328
 msgid "a special file (device, socket, pipe): not copied"
 msgstr "en specialfil (enhet, socket, pipe): inte kopierad"
 
-#: src/fs/src/transfer.cpp:1086
+#: src/fs/src/transfer.cpp:1293
 msgid "a file has its name; a folder does not replace a file"
 msgstr "en fil har det namnet; en mapp ersätter inte en fil"
 
-#: src/fs/src/transfer.cpp:1087
+#: src/fs/src/transfer.cpp:1294
 msgid "a folder has its name; a file does not replace a folder"
 msgstr "en mapp har det namnet; en fil ersätter inte en mapp"
 
-#: src/fs/src/transfer.cpp:1140
+#: src/fs/src/transfer.cpp:1347
 #, c++-format
 msgid "{} is not a folder"
 msgstr "{} är inte en mapp"
 
-#: src/fs/src/transfer.cpp:1163
+#: src/fs/src/transfer.cpp:1370
 #, c++-format
 msgid "Cannot move {} into itself"
 msgstr "Kan inte flytta {} till sig själv"
 
-#: src/fs/src/transfer.cpp:1164
+#: src/fs/src/transfer.cpp:1371
 #, c++-format
 msgid "Cannot copy {} into itself"
 msgstr "Kan inte kopiera {} till sig själv"
 
-#: src/fs/src/transfer.cpp:1191
+#: src/fs/src/transfer.cpp:1398
 #, c++-format
 msgid ""
 "“{}” cannot be moved to another disk: a disk is mounted at its sidecar “{}”. "
@@ -754,7 +754,7 @@ msgstr ""
 "”{}” kan inte flyttas till en annan disk: en disk är monterad på dess "
 "sidofil ”{}”. Avmontera den först."
 
-#: src/fs/src/transfer.cpp:1196
+#: src/fs/src/transfer.cpp:1403
 #, c++-format
 msgid ""
 "“{}” cannot be moved to another disk: a disk is mounted there. Unmount it "
@@ -763,7 +763,7 @@ msgstr ""
 "”{}” kan inte flyttas till en annan disk: en disk är monterad där. Avmontera "
 "den först."
 
-#: src/fs/src/transfer.cpp:1201
+#: src/fs/src/transfer.cpp:1408
 #, c++-format
 msgid ""
 "“{}” cannot be moved to another disk: a disk is mounted in it ({}). Unmount "
@@ -772,7 +772,7 @@ msgstr ""
 "”{}” kan inte flyttas till en annan disk: en disk är monterad i den ({}). "
 "Avmontera den först."
 
-#: src/fs/src/transfer.cpp:1272 src/views/src/format.cpp:16
+#: src/fs/src/transfer.cpp:1479 src/views/src/format.cpp:16
 #, c++-format
 msgid "{} byte"
 msgid_plural "{} bytes"
@@ -2139,7 +2139,7 @@ msgstr "”{}” kunde inte matas ut: {}"
 msgid "“{}” can be unplugged now"
 msgstr "”{}” kan kopplas ur nu"
 
-#: src/views/src/browser.cpp:6062 src/views/src/browser.cpp:6739
+#: src/views/src/browser.cpp:6062 src/views/src/browser.cpp:6741
 msgid "A terminal cannot open inside an archive"
 msgstr "En terminal kan inte öppnas i ett arkiv"
 
@@ -2147,7 +2147,7 @@ msgstr "En terminal kan inte öppnas i ett arkiv"
 msgid "Nothing is being copied, moved or deleted"
 msgstr "Inget kopieras, flyttas eller tas bort"
 
-#: src/views/src/browser.cpp:6220 src/views/src/browser.cpp:6735
+#: src/views/src/browser.cpp:6220 src/views/src/browser.cpp:6737
 msgid "Restore it first to open it"
 msgstr "Återställ den först för att öppna den"
 
@@ -2197,7 +2197,7 @@ msgstr "Ersätta ”{}”?"
 msgid "A file with this name is already in {}."
 msgstr "En fil med det här namnet finns redan i {}."
 
-#: src/views/src/browser.cpp:6630 src/views/src/browser.cpp:6696
+#: src/views/src/browser.cpp:6630 src/views/src/browser.cpp:6698
 msgid "Replace"
 msgstr "Ersätt"
 
@@ -2205,36 +2205,41 @@ msgstr "Ersätt"
 msgid "The application writes its file over it."
 msgstr "Programmet skriver sin fil över den."
 
-#: src/views/src/browser.cpp:6691
+#: src/views/src/browser.cpp:6643
+#, c++-format
+msgid "Still waiting for {} to answer"
+msgstr "Väntar fortfarande på svar från {}"
+
+#: src/views/src/browser.cpp:6693
 #, c++-format
 msgid "“{}” already in {}."
 msgstr "”{}” finns redan i {}."
 
-#: src/views/src/browser.cpp:6692
+#: src/views/src/browser.cpp:6694
 #, c++-format
 msgid "“{}” and {} more already in {}."
 msgstr "”{}” och {} till finns redan i {}."
 
-#: src/views/src/browser.cpp:6695
+#: src/views/src/browser.cpp:6697
 #, c++-format
 msgid "Replace a file?"
 msgid_plural "Replace {} files?"
 msgstr[0] "Ersätta en fil?"
 msgstr[1] "Ersätta {} filer?"
 
-#: src/views/src/browser.cpp:6702
+#: src/views/src/browser.cpp:6704
 msgid "The application writes its files over them."
 msgstr "Programmet skriver sina filer över dem."
 
-#: src/views/src/browser.cpp:6710
+#: src/views/src/browser.cpp:6712
 msgid "Choose one file"
 msgstr "Välj en fil"
 
-#: src/views/src/browser.cpp:6710
+#: src/views/src/browser.cpp:6712
 msgid "Choose one folder"
 msgstr "Välj en mapp"
 
-#: src/views/src/browser.cpp:6715
+#: src/views/src/browser.cpp:6717
 msgid "What is inside an archive cannot be chosen"
 msgstr "Det som finns i ett arkiv kan inte väljas"
 

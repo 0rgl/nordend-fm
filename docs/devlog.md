@@ -4,6 +4,25 @@ Work log, newest first. Each entry: what was done, decisions, measurements, open
 
 ---
 
+## 2026-12-08 — Pre-release review: links to a share, and two small regressions
+
+**Done**
+- A folder reached through a link into another mount (`~/NAS` to `/mnt/nas`) was looked at on
+  the link's mount, so a share that stopped answering held every folder of the home disk behind
+  it. The lane now follows the path's links with `readlink` alone, only for the parts on its own
+  mount, and hands the look to the thread of the mount the path reaches (through the loop
+  thread, which owns the lanes), which reads the name it was handed before going on: a link
+  there may lead on to a third mount. At most 8 such hand-overs and 40 links.
+- Shift+Delete opened each folder it empties as `openat(folder, ".")`, which needs the right
+  to enter it: an empty folder of someone else's readable but not searchable (r--) could no
+  longer be deleted. It is reopened through `/proc/self/fd` instead, which needs only the
+  right to read, as before 0.15.
+- Save in the file chooser did nothing while a share that does not answer held the question
+  before it; it now says "Still waiting for /mnt/nas to answer". One new text, in all eight
+  languages.
+
+---
+
 ## 2026-12-08 — Pre-release review: copies on the disk, done right
 
 **Done**
@@ -312,7 +331,8 @@ then on a local folder, with a 10 ms timer on the loop)
 - The process itself still ends only when the share answers: a FUSE or `hard` NFS request
   already sent to the server waits in the kernel, whatever the threads do. The window goes at
   once.
-- A folder reached through a link into another mount is looked at on the link's mount.
+- ~~A folder reached through a link into another mount is looked at on the link's mount.~~
+  Followed to its own mount since (pre-release review).
 - The shared workers (listing, thumbnails) still read a dead share's folders and can be taken by
   them; a listing waits behind its watch now, so that happens less.
 - Events between the kernel watch being added and its handler being in place on the loop

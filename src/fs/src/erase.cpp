@@ -284,7 +284,12 @@ bool Eraser::empty_folder(int parent, const std::string& name, const struct stat
             [[maybe_unused]] const int opened_up = fchmodat(parent, name.c_str(), mode, 0);
         }
     }
-    const int fd = openat(at, ".", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    // Reopened through /proc, which needs only the right to read it, as opening it by name did:
+    // "." would need the right to enter it too (an empty folder of someone else's, r--).
+    int fd = open(std::format("/proc/self/fd/{}", at).c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    if (fd < 0 && errno == ENOENT) {
+        fd = openat(at, ".", O_RDONLY | O_DIRECTORY | O_CLOEXEC);  // no /proc
+    }
     close(at);
     if (fd < 0) {
         result_.errors.push_back(std::format("{}: {}", shown, error_text(errno)));

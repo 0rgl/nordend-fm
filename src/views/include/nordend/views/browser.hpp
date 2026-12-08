@@ -1208,7 +1208,7 @@ private:
     std::function<void()> quit_;
     std::function<void()> cancel_;
     std::optional<Pick> pick_;
-    bool pick_asking_{false};  // when_mounted() waits for its worker
+    std::optional<std::filesystem::path> pick_asking_;  // the folder when_mounted() waits for
     Chosen chosen_;
     fs::Listing::Only only_;            // what the chooser's filter lets the views list
     std::uint64_t menu_generation_{0};  // a submenu found late fills only the menu it was for

@@ -608,11 +608,16 @@ void read_document(const toml::table& root, Reader& reader, Config& config) {
                                     reader.read_bool(value, path, config.open.programs);
                                 }}});
         } else if (key.str() == "view") {
-            reader.read_section(
-                node, "view",
-                {{"per_folder", [&](const toml::node& value, const std::string& path) {
-                      reader.read_bool(value, path, config.view.per_folder);
-                  }}});
+            reader.read_section(node, "view",
+                                {{"per_folder",
+                                  [&](const toml::node& value, const std::string& path) {
+                                      reader.read_bool(value, path, config.view.per_folder);
+                                  }},
+                                 {"scrollbar_always_visible",
+                                  [&](const toml::node& value, const std::string& path) {
+                                      reader.read_bool(value, path,
+                                                       config.view.scrollbar_always_visible);
+                                  }}});
         } else if (key.str() == "sidebar") {
             Config::Sidebar& sidebar = config.sidebar;
             std::vector<std::string> old_order;

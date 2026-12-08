@@ -41,11 +41,15 @@ public:
     // The fingers left the touchpad: start inertia from the recent movement.
     void release(Clock::time_point now);
 
-    // Glides to an offset, as a wheel turn would (keeping a cursor in view, revealing a column).
-    void glide_to(float offset, Clock::time_point now);
+    // Glides to an offset, as a wheel turn would (keeping a cursor in view, revealing a column);
+    // by_user: the user's doing (a key, the cursor moved), not the program's.
+    void glide_to(float offset, Clock::time_point now, bool by_user = true);
 
-    // Jumps without animation (keyboard Home/End, opening a folder).
+    // Jumps without animation (opening a folder, a new size): the program's doing.
     void jump_to(float offset);
+
+    // Moves by pixels at once, as the user drags past an edge (a band, a text selection).
+    void drag_by(float pixels);
 
     // Moves the animation to `now`. Returns true if the offset changed.
     bool advance(Clock::time_point now);
@@ -65,6 +69,10 @@ public:
 
     [[nodiscard]] float max_offset() const noexcept;
 
+    // The offset last moved through the wheel, the fingers, a glide by_user or drag_by() (a
+    // scrollbar shows for it); not by jump_to(), a glide of the program's or a shorter extent.
+    [[nodiscard]] bool moved_by_user() const noexcept { return by_user_; }
+
 private:
     enum class Mode : std::uint8_t { idle, glide, finger, inertia };
 
@@ -81,6 +89,7 @@ private:
     float velocity_{0.0F};  // inertia, logical pixels per second
     float content_{0.0F};
     float viewport_{0.0F};
+    bool by_user_{false};
     Clock::time_point last_;
     std::deque<Sample> samples_;  // recent finger movement, for the release velocity
 };

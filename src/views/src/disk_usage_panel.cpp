@@ -906,7 +906,7 @@ void DiskUsagePanel::draw(ui::Renderer& renderer, const ui::Rect& bounds,
                 }
             }
         }
-        scroll_bar_.place(list_area_, scroller_);
+        scroll_bar_.place(list_area_, scroller_, now);
         scroll_bar_.draw(renderer, palette);
         renderer.pop_clip();
 

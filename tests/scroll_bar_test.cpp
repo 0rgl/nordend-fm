@@ -9,6 +9,7 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <vector>
 #include <xkbcommon/xkbcommon-keysyms.h>
 
 #include <doctest/doctest.h>
@@ -45,21 +46,54 @@ bool near(float value, float expected, float tolerance = 0.01F) {
     return std::abs(value - expected) <= tolerance;
 }
 
+// From the last use until a faded bar is gone.
+constexpr auto kGone = ScrollBar::kLinger + (ScrollBar::kFadeStep * (ScrollBar::kFadeSteps - 1));
+
 // 1000 px of content in a 200 px area: a 40 px thumb travelling 160 px for an offset of 0-800.
 struct Bar {
     Scroller scroller;
     ScrollBar bar;
     Rect track{0.0F, 0.0F, 100.0F, 200.0F};
+    Scroller::Clock::time_point start = Scroller::Clock::now();
 
     Bar() {
         scroller.set_extent(1000.0F, 200.0F);
-        bar.place(track, scroller);
+        bar.place(track, scroller, start);
     }
 
-    void jump(float offset) {
-        scroller.jump_to(offset);
-        bar.place(track, scroller);
+    // The user scrolls there.
+    void jump(float offset, Scroller::Clock::time_point at) {
+        scroller.drag_by(offset - scroller.offset());
+        bar.place(track, scroller, at);
     }
+
+    void jump(float offset) { jump(offset, start); }
+
+    // The bar as drawn after since.
+    float after(Scroller::Clock::duration since) {
+        bar.place(track, scroller, start + since);
+        return bar.visibility();
+    }
+};
+
+// The window's bars as a test sets them, put back after it.
+struct Showing {
+    std::vector<Scroller::Clock::time_point> wakes;
+
+    explicit Showing(bool always) {
+        ScrollBar::set_always_visible(always);
+        ScrollBar::set_wake([this](Scroller::Clock::time_point when) { wakes.push_back(when); });
+    }
+
+    ~Showing() {
+        ScrollBar::set_always_visible(false);
+        ScrollBar::set_wake({});
+    }
+
+    Showing(const Showing&) = delete;
+    Showing& operator=(const Showing&) = delete;
+    Showing(Showing&&) = delete;
+    Showing& operator=(Showing&&) = delete;
 };
 
 }  // namespace
@@ -79,12 +113,12 @@ TEST_CASE("scroll bar: a thin thumb sized and placed by the scroller") {
 
     // A long list still gets a thumb one can take.
     b.scroller.set_extent(1'000'000.0F, 200.0F);
-    b.bar.place(b.track, b.scroller);
+    b.bar.place(b.track, b.scroller, b.start);
     CHECK(near(b.bar.thumb().height, ScrollBar::kMinThumb));
 
     // Nothing to scroll: no bar, and nothing to take.
     b.scroller.set_extent(150.0F, 200.0F);
-    b.bar.place(b.track, b.scroller);
+    b.bar.place(b.track, b.scroller, b.start);
     CHECK_FALSE(b.bar.shown());
     CHECK_FALSE(b.bar.claims(95.0F, 50.0F));
     CHECK_FALSE(b.bar.set_hovered(true));
@@ -109,6 +143,7 @@ TEST_CASE("scroll bar: the pointer finds it near the edge, and it widens there")
 TEST_CASE("scroll bar: dragging the thumb moves the content, held where it was taken") {
     Bar b;
     const auto now = Scroller::Clock::now();
+    b.bar.set_hovered(true);                              // the pointer came first
     REQUIRE(b.bar.press(95.0F, 10.0F, b.scroller, now));  // 10 px into the thumb
     CHECK(b.bar.dragging());
     CHECK(near(b.bar.thumb().width, ScrollBar::kWide));
@@ -132,10 +167,11 @@ TEST_CASE("scroll bar: dragging the thumb moves the content, held where it was t
 TEST_CASE("scroll bar: a press on the track brings the thumb's middle there") {
     Bar b;
     const auto now = Scroller::Clock::now();
+    b.bar.set_hovered(true);
     REQUIRE(b.bar.press(95.0F, 100.0F, b.scroller, now));  // the thumb is at 0-40
     CHECK(b.scroller.animating());                         // it glides there
     b.scroller.advance(now + 1s);
-    b.bar.place(b.track, b.scroller);
+    b.bar.place(b.track, b.scroller, b.start);
     // The thumb from 80 to 120: its middle under the pointer, at offset 400.
     CHECK(near(b.scroller.offset(), 400.0F, 4.0F));
     CHECK(near(b.bar.thumb().y, 80.0F, 4.0F));
@@ -145,16 +181,107 @@ TEST_CASE("scroll bar: a press on the track brings the thumb's middle there") {
     CHECK(b.bar.release());
 }
 
+TEST_CASE("scroll bar: shown while used, then it fades out") {
+    const Showing showing{false};
+    Bar b;
+    CHECK(b.bar.visibility() == 0.0F);  // a list shown, not scrolled yet
+    CHECK(showing.wakes.empty());
+    b.scroller.set_extent(2000.0F, 200.0F);  // longer: still nothing to show
+    CHECK(b.after(1ms) == 0.0F);
+    b.scroller.jump_to(500.0F);  // the program's: a folder opened
+    CHECK(b.after(2ms) == 0.0F);
+    b.scroller.set_extent(1000.0F, 200.0F);  // shorter, the offset with it
+    CHECK(b.after(3ms) == 0.0F);
+    b.jump(10.0F);
+    CHECK(b.bar.visibility() == 1.0F);
+    REQUIRE(showing.wakes.size() == 1);
+    CHECK(showing.wakes.back() == b.start + ScrollBar::kLinger);  // no frames while it lingers
+    CHECK(b.after(ScrollBar::kLinger - 1ms) == 1.0F);
+    // A few steps, a frame each.
+    CHECK(near(b.after(ScrollBar::kLinger), 2.0F / 3.0F));
+    CHECK(showing.wakes.back() == b.start + ScrollBar::kLinger + ScrollBar::kFadeStep);
+    CHECK(near(b.after(ScrollBar::kLinger + ScrollBar::kFadeStep + 10ms), 1.0F / 3.0F));
+    CHECK(showing.wakes.back() == b.start + ScrollBar::kLinger + (2 * ScrollBar::kFadeStep));
+    const std::size_t asked = showing.wakes.size();
+    CHECK(b.after(kGone) == 0.0F);
+    CHECK(b.after(10s) == 0.0F);
+    CHECK(showing.wakes.size() == asked);  // gone: nothing more to draw
+    // Hidden, the pointer still finds it where it would be.
+    CHECK(b.bar.claims(99.0F, 50.0F));
+
+    // A scroll brings it back, and it lingers from then.
+    b.jump(100.0F, b.start + 20s);
+    CHECK(b.bar.visibility() == 1.0F);
+    CHECK(b.after(20s + ScrollBar::kLinger - 1ms) == 1.0F);
+    CHECK(b.after(20s + kGone) == 0.0F);
+}
+
+TEST_CASE("scroll bar: under the pointer or dragged it stays, and lingers after") {
+    const Showing showing{false};
+    Bar b;
+    CHECK(b.after(10s) == 0.0F);
+    CHECK(b.bar.set_hovered(true));
+    CHECK(b.after(11s) == 1.0F);
+    CHECK(b.after(30s) == 1.0F);
+    CHECK(showing.wakes.empty());  // in sight under the pointer, with no frames to ask for
+    CHECK(b.bar.set_hovered(false));
+    CHECK(b.after(40s) == 1.0F);
+    CHECK(b.after(40s + ScrollBar::kLinger - 1ms) == 1.0F);
+    CHECK(b.after(40s + kGone) == 0.0F);
+
+    b.bar.set_hovered(true);
+    REQUIRE(b.bar.press(95.0F, 10.0F, b.scroller, b.start + 50s));
+    CHECK(b.after(50s) == 1.0F);
+    CHECK(b.after(60s) == 1.0F);
+    CHECK(b.bar.release());
+    CHECK(b.after(70s + kGone) == 1.0F);  // still under it
+    CHECK(b.bar.set_hovered(false));
+    CHECK(b.after(80s) == 1.0F);
+    CHECK(b.after(80s + kGone) == 0.0F);
+}
+
+TEST_CASE("scroll bar: always visible, it never fades and wants no frames") {
+    const Showing showing{true};
+    Bar b;
+    CHECK(b.after(10s) == 1.0F);
+    CHECK(b.after(1h) == 1.0F);
+    CHECK(showing.wakes.empty());
+
+    // Turned off: in sight a while, then it fades.
+    ScrollBar::set_always_visible(false);
+    CHECK(b.after(2h) == 1.0F);
+    CHECK(b.after(2h + kGone) == 0.0F);
+}
+
+TEST_CASE("scroll bar: a faded one leaves the point to what is under it") {
+    const Showing showing{false};
+    Bar b;
+    CHECK(b.after(10s) == 0.0F);
+    CHECK(b.bar.claims(99.0F, 50.0F));        // the pointer finds it
+    CHECK_FALSE(b.bar.covers(99.0F, 50.0F));  // a drop or a menu goes to the row
+    CHECK_FALSE(b.bar.press(99.0F, 50.0F, b.scroller, b.start + 10s));  // nor a press, unseen
+    CHECK(b.bar.set_hovered(true));
+    CHECK(b.bar.covers(99.0F, 50.0F));
+    CHECK(b.bar.press(99.0F, 50.0F, b.scroller, b.start + 10s));
+    CHECK(b.bar.release());
+
+    // Reset when its card closes: nothing carried over to the next one.
+    b.bar.reset();
+    CHECK_FALSE(b.bar.hovered());
+    CHECK(b.after(20s) == 0.0F);
+}
+
 TEST_CASE("scroll bar: a horizontal one runs along the bottom") {
     Scroller scroller;
     scroller.set_extent(800.0F, 200.0F);
     ScrollBar bar{ScrollBar::Axis::horizontal};
-    bar.place({0.0F, 0.0F, 200.0F, 100.0F}, scroller);
+    bar.place({0.0F, 0.0F, 200.0F, 100.0F}, scroller, Scroller::Clock::now());
     CHECK(bar.claims(50.0F, 95.0F));
     CHECK_FALSE(bar.claims(50.0F, 50.0F));
     const Rect thumb = bar.thumb();
     CHECK(near(thumb.y, 100.0F - 2.0F - ScrollBar::kThin));
     CHECK(near(thumb.width, 50.0F));
+    bar.set_hovered(true);
     REQUIRE(bar.press(10.0F, 95.0F, scroller, Scroller::Clock::now()));
     CHECK(bar.drag(85.0F, 10.0F, scroller));  // the thumb's start at 75 of 150
     CHECK(near(scroller.offset(), 300.0F));

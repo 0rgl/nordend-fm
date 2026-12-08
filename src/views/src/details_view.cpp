@@ -95,7 +95,7 @@ std::optional<ViewHit> DetailsView::hit(float x, float y) const {
     if (!folder_ || x < rows_.x || x >= rows_.right() || y < rows_.y || y >= rows_.bottom()) {
         return std::nullopt;
     }
-    if (scroll_bar_.claims(x, y)) {
+    if (scroll_bar_.covers(x, y)) {
         return std::nullopt;  // the scrollbar's, not an entry's
     }
     const std::optional<std::size_t> row = row_at(x, y);
@@ -123,7 +123,7 @@ std::vector<std::size_t> DetailsView::band_entries(const Folder& folder,
 
 void DetailsView::band_scroll(const Folder& folder, float pixels) {
     if (folder_.get() == &folder) {
-        scroller_.jump_to(scroller_.offset() + pixels);
+        scroller_.drag_by(pixels);
         redraw_();
     }
 }
@@ -454,7 +454,7 @@ void DetailsView::draw(ui::Renderer& renderer, const ui::Rect& bounds,
                       palette.on_surface_variant);
     }
 
-    scroll_bar_.place(rows_, scroller_);
+    scroll_bar_.place(rows_, scroller_, now);
     scroll_bar_.draw(renderer, palette);
     if (drop_ != nullptr && drop_->covers(folder_->path())) {
         renderer.draw_box({rows_.x + 2.0F, rows_.y + 2.0F, rows_.width - 4.0F, rows_.height - 4.0F},

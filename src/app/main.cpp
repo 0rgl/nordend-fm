@@ -63,6 +63,7 @@
 #include "nordend/ui/window.hpp"
 #include "nordend/views/browser.hpp"
 #include "nordend/views/file_clipboard.hpp"
+#include "nordend/views/scroll_bar.hpp"
 #include "nordend/views/state.hpp"
 #include "nordend/views/title_bar.hpp"
 #include "test_scene.hpp"
@@ -521,6 +522,52 @@ int check_config(const std::filesystem::path& path, const core::ConfigResult& re
     return 0;
 }
 
+// The frames the scrollbars want to fade out (views::ScrollBar::set_wake()): one timer, for the
+// earliest, while it lives.
+class ScrollBarWake {
+public:
+    using Clock = views::ScrollBar::Clock;
+
+    ScrollBarWake(core::EventLoop& loop, std::function<void()> redraw)
+        : loop_{loop}, redraw_{std::move(redraw)} {
+        views::ScrollBar::set_wake([this](Clock::time_point when) { wake(when); });
+    }
+
+    ~ScrollBarWake() {
+        views::ScrollBar::set_wake({});
+        loop_.remove(timer_);
+    }
+
+    ScrollBarWake(const ScrollBarWake&) = delete;
+    ScrollBarWake& operator=(const ScrollBarWake&) = delete;
+    ScrollBarWake(ScrollBarWake&&) = delete;
+    ScrollBarWake& operator=(ScrollBarWake&&) = delete;
+
+private:
+    void wake(Clock::time_point when) {
+        const Clock::time_point now = Clock::now();
+        if (when <= now) {
+            redraw_();
+            return;
+        }
+        if (timer_ != 0 && due_ <= when) {
+            return;  // that frame asks again
+        }
+        loop_.remove(timer_);
+        due_ = when;
+        timer_ = loop_.add_timer(std::chrono::ceil<std::chrono::milliseconds>(when - now),
+                                 std::chrono::milliseconds{0}, [this] {
+                                     timer_ = 0;
+                                     redraw_();
+                                 });
+    }
+
+    core::EventLoop& loop_;
+    std::function<void()> redraw_;
+    core::EventLoop::SourceId timer_{0};
+    Clock::time_point due_;
+};
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -788,6 +835,8 @@ int main(int argc, char** argv) {
         // The column view and the grid (ROADMAP 4.2, 4.4), unless the renderer test scene was
         // asked for.
         std::unique_ptr<views::Browser> columns;
+        const ScrollBarWake scroll_bar_wake{loop, [&] { window.request_redraw(); }};
+        views::ScrollBar::set_always_visible(config.view.scrollbar_always_visible);
         std::shared_ptr<thumbs::Cache> thumbnail_cache;
         // The home folder as the sidebar has it ($HOME) and with its links resolved.
         std::vector<std::filesystem::path> homes;
@@ -844,6 +893,10 @@ int main(int argc, char** argv) {
             }
             if (thumbnail_cache) {
                 thumbnail_cache->set_skipped(thumbnail_skips(fresh.thumbnails, homes));
+            }
+            if (views::ScrollBar::always_visible() != fresh.view.scrollbar_always_visible) {
+                views::ScrollBar::set_always_visible(fresh.view.scrollbar_always_visible);
+                window.request_redraw();
             }
             if (columns) {
                 if (!pick) {

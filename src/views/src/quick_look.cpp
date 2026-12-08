@@ -216,6 +216,8 @@ void QuickLook::open(std::shared_ptr<Folder> folder, Clock::time_point now) {
 }
 
 void QuickLook::close() {
+    text_bar_.reset();
+    sideways_bar_.reset();
     for (auto& [key, slot] : slots_) {
         drop(slot);
     }
@@ -781,12 +783,12 @@ void QuickLook::draw_text(ui::Renderer& renderer, const ui::Rect& area,
         if (pointer_y_ < inner.y || pointer_y_ > inner.bottom()) {
             const float beyond =
                 pointer_y_ < inner.y ? pointer_y_ - inner.y : pointer_y_ - inner.bottom();
-            text_scroller_.jump_to(text_scroller_.offset() + step(beyond));
+            text_scroller_.drag_by(step(beyond));
         }
         if (pointer_x_ < text_x || pointer_x_ > text_x + text_room) {
             const float beyond =
                 pointer_x_ < text_x ? pointer_x_ - text_x : pointer_x_ - (text_x + text_room);
-            text_sideways_.jump_to(text_sideways_.offset() + step(beyond));
+            text_sideways_.drag_by(step(beyond));
         }
         autoscrolled_ = now;
         selection_.drag(point_at(pointer_x_, pointer_y_, text), text.lines);
@@ -844,9 +846,9 @@ void QuickLook::draw_text(ui::Renderer& renderer, const ui::Rect& area,
                                 mono);
     }
     renderer.pop_clip();
-    sideways_bar_.place({text_x, page.y, text_room, page.height}, text_sideways_);
+    sideways_bar_.place({text_x, page.y, text_room, page.height}, text_sideways_, now);
     sideways_bar_.draw(renderer, palette, fade);
-    text_bar_.place({page.x, inner.y, page.width, inner.height}, text_scroller_);
+    text_bar_.place({page.x, inner.y, page.width, inner.height}, text_scroller_, now);
     text_bar_.draw(renderer, palette, fade);
 
     // name   C++   UTF-8   CRLF   3449 lines   120 kB

@@ -68,7 +68,11 @@ README's [What's next](../README.md#whats-next).
 - **Scrollbars you can take:** a thin bar shows where you are in every list, in the columns'
   strip and on a text page; near it the pointer finds it from 14 px away and it widens. Drag it
   and the list follows, held where you took it; a click beside it on the track brings it there.
-  A press on a bar never selects or drags a file.
+  A press on a bar never selects or drags a file. The bars show while you scroll, while
+  the pointer is at their edge and while dragged, and fade out a second after, as GTK's overlay
+  scrollbars do; opening a folder or resizing the window leaves them hidden, and the pointer
+  finds a faded one where it was. `[view] scrollbar_always_visible`
+  keeps them in sight.
 - **Keyboard first:** arrows, Page Up/Down, Home and End; Enter, Right or Alt+Down to go in;
   Backspace, Left or Alt+Up to go back. The cursor lands on the folder you came from.
 - **Type a name to go to it:** letters and digits typed in any view move the cursor to the first

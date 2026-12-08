@@ -387,6 +387,17 @@ TEST_CASE("terminal: a program and a list of strings, else nothing changes") {
     }
 }
 
+TEST_CASE("view: scrollbar_always_visible is off unless turned on") {
+    CHECK_FALSE(parse("").config.view.scrollbar_always_visible);
+    const auto on = parse("[view]\nscrollbar_always_visible = true\n");
+    CHECK(on.problems.empty());
+    CHECK(on.config.view.scrollbar_always_visible);
+    const auto wrong = parse("[view]\nscrollbar_always_visible = \"yes\"\n");
+    REQUIRE(wrong.problems.size() == 1);
+    CHECK(contains(wrong.problems[0], "'view.scrollbar_always_visible'"));
+    CHECK_FALSE(wrong.config.view.scrollbar_always_visible);
+}
+
 TEST_CASE("view: per_folder is off unless turned on; anything but a boolean is reported") {
     CHECK_FALSE(parse("").config.view.per_folder);
     const auto on = parse("[view]\nper_folder = true\n");

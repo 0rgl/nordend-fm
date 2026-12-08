@@ -67,6 +67,9 @@ programs = true
 # state.toml, and come back whenever it is opened; other folders take the ones chosen last.
 # Walking through the columns leaves them columns. Read live.
 per_folder = false
+# The scrollbars always in sight. Off, they show while a list scrolls or the pointer is at its
+# edge, and fade out a second after. Read live.
+scrollbar_always_visible = false
 
 [sidebar]
 # A folder tree under the places: a chevron unfolds a folder's subfolders. Read live.

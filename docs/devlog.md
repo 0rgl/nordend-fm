@@ -4,6 +4,42 @@ Work log, newest first. Each entry: what was done, decisions, measurements, open
 
 ---
 
+## 2026-12-08 — Permanent delete never enters a mounted disk
+
+**Done**
+- `run_erase()` went into every folder it removed, mount points too: Shift+Delete on a folder
+  with a USB disk, a share or a bind mount mounted in it emptied that disk. A folder moved to the
+  trash takes its mount along, so Empty Trash did the same later.
+- `plan_erase()` reads `/proc/self/mountinfo` (`every_mount_point()`) and leaves out the items a
+  file system is mounted at or under, their darktable sidecars too (`mounts_within()`, the folders
+  on the way resolved once each, the item itself not, as a link to a mount point is only a link):
+  `ErasePlan::mounted`. For Shift+Delete
+  and Delete in the trash folder any of them refuses the whole request before the card asks,
+  and nothing is counted, so a dead share is never read; Empty Trash leaves them and empties the
+  rest, the card saying how many stay (and nothing red after). A refused delete leaves the
+  cursor where it was, even when Enter came before the size was added up.
+- While removing, each folder is opened (`O_PATH`) and then looked at through that descriptor
+  (`is_mount_root()`: statx's `STATX_ATTR_MOUNT_ROOT`, which knows bind mounts on the same disk;
+  on kernels before 5.8, another device than its parent's, so a btrfs subvolume counts too): one
+  mounted since the card was confirmed is never entered, even if the mount comes between the look
+  and the opening, and when it cannot tell, it does not enter. A read-only folder is opened up
+  through the same descriptor (`/proc/self/fd`), never a disk mounted there since.
+- Five new texts, in all eight languages.
+
+**Open**
+- Moving a folder with a mount in it to another disk (a copy, then each file removed once
+  copied) still moves the mounted disk's files along: nothing is lost, but they leave that disk.
+  A move or a trashing on the same disk is a rename and takes the mount along untouched; the
+  trash never copies (an item on another disk than its trash stays, with an error).
+- A disk mounted over the folder that holds the items (not in them) after the card was
+  confirmed is not noticed: the items are removed by their full paths, so a folder of the same
+  name on that disk would be emptied. Removing them relative to the folder opened at the plan
+  would close it.
+- Empty Trash with only items that have a disk mounted in them is refused, and the orphaned
+  `.trashinfo` files stay until then.
+
+---
+
 ## 2026-12-08 — Scrollbars that fade out
 
 **Done**

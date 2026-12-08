@@ -6,6 +6,7 @@
 #include <memory>
 #include <optional>
 #include <set>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -127,6 +128,20 @@ struct UserDir {
 // Every mount point in /proc/self/mountinfo's text (its fifth field), octal escapes decoded,
 // network and automount ones too.
 [[nodiscard]] std::vector<std::filesystem::path> every_mount_point(std::string_view text);
+
+// The points (every_mount_point()'s) at path or under it, by name: path as the mount table has it,
+// absolute, its folders' links resolved.
+[[nodiscard]] std::vector<std::filesystem::path> mounts_within(
+    const std::filesystem::path& path, std::span<const std::filesystem::path> points);
+
+// fd (O_PATH will do), name in the folder parent (a descriptor, or AT_FDCWD with name a path), is
+// where a file system is mounted: the root of one, a bind mount too (statx()'s
+// STATX_ATTR_MOUNT_ROOT; on kernels before 5.8, another device than parent's, so a btrfs
+// subvolume counts). True when it cannot tell.
+[[nodiscard]] bool is_mount_root(int fd, int parent, const std::string& name);
+
+// is_mount_root() of name in parent, opened without following a link or triggering an automount.
+[[nodiscard]] bool is_mount_point_at(int parent, const std::string& name);
 
 // Every place, in the order the sidebar shows them: home, the user dirs that exist (Desktop,
 // Documents, Downloads, Music, Pictures, Videos; without user-dirs.dirs, the folders with those

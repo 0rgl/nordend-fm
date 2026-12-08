@@ -1,6 +1,7 @@
 #include "nordend/fs/erase.hpp"
 
 #include <algorithm>
+#include <fcntl.h>
 #include <filesystem>
 #include <format>
 #include <fstream>
@@ -14,6 +15,7 @@
 #include <doctest/doctest.h>
 
 #include "nordend/core/worker_pool.hpp"
+#include "nordend/fs/places.hpp"
 #include "nordend/fs/transfer.hpp"
 #include "nordend/fs/trash.hpp"
 #include "temp_dir.hpp"
@@ -184,4 +186,46 @@ TEST_CASE("erase: emptying the trash empties every trash, orphans and directorys
     CHECK(nordend::fs::list_trash(
               {.home = home, .tops = std::vector<fs::path>{disk}, .uid = geteuid()})
               .empty());
+}
+
+TEST_CASE("erase: the mount points at or under an item, by name") {
+    const std::vector<fs::path> points{
+        "/", "/home", "/home/u/Trip/usb", "/home/u/Trip", "/home/u/Tripod", "/home/u/Trip/a/b c"};
+    CHECK(nordend::fs::mounts_within("/home/u/Trip", points) ==
+          std::vector<fs::path>{"/home/u/Trip/usb", "/home/u/Trip", "/home/u/Trip/a/b c"});
+    CHECK(nordend::fs::mounts_within("/home/u/Trip/a", points) ==
+          std::vector<fs::path>{"/home/u/Trip/a/b c"});
+    CHECK(nordend::fs::mounts_within("/home/u/Photos", points).empty());
+}
+
+TEST_CASE("erase: a mount point is told from a folder, links not followed") {
+    // Looked at only: /proc is mounted wherever these tests run.
+    CHECK(nordend::fs::is_mount_point_at(AT_FDCWD, "/proc"));
+    const int root = open("/", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    REQUIRE(root >= 0);
+    CHECK(nordend::fs::is_mount_point_at(root, "proc"));
+    close(root);
+    CHECK_FALSE(nordend::fs::is_mount_point_at(AT_FDCWD, "/proc/self"));  // a link
+
+    const TempDir dir;
+    make(dir.path / "Trip" / "a.txt", "a");
+    fs::create_directory_symlink("/proc", dir.path / "Trip" / "proc");
+    CHECK_FALSE(nordend::fs::is_mount_point_at(AT_FDCWD, (dir.path / "Trip").string()));
+    CHECK_FALSE(nordend::fs::is_mount_point_at(AT_FDCWD, (dir.path / "Trip" / "proc").string()));
+    // A link to a mount point is only a link: it goes, and nothing is refused.
+    const ErasePlan plan = nordend::fs::plan_erase(erase(dir.path, {"Trip"}), CancelToken{});
+    CHECK(plan.mounted.empty());
+    CHECK(plan.names == Names{"Trip"});
+}
+
+TEST_CASE("erase: an item a file system is mounted in is refused whole, nothing counted") {
+    // Only planned, never run: /proc stands for a disk mounted in a folder.
+    const ErasePlan plan = nordend::fs::plan_erase(erase("/", {"proc"}), CancelToken{});
+    REQUIRE(plan.mounted.size() == 1);
+    CHECK(plan.mounted.front().name == "proc");
+    CHECK(plan.mounted.front().point == "/proc");
+    CHECK(plan.mounted.front().at_item);
+    CHECK(plan.names.empty());
+    CHECK(plan.items.empty());
+    CHECK(plan.entries == 0);
 }

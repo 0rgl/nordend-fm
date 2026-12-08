@@ -1025,6 +1025,10 @@ std::string erase_detail(const fs::ErasePlan& plan, bool emptying) {
         parts.push_back(core::trnf("{} files and folders in all", "{} files and folders in all",
                                    plan.entries, plan.entries));
     }
+    if (const std::size_t mounted = plan.mounted.size(); mounted > 0) {
+        parts.push_back(core::trnf("{} stays, a disk is mounted in it",
+                                   "{} stay, disks are mounted in them", mounted, mounted));
+    }
     std::string text;
     for (const std::string& part : parts) {
         text += text.empty() ? part : " · " + part;
@@ -1080,10 +1084,13 @@ void Browser::ask_erase(fs::TransferRequest request, std::string title,
                         std::function<void()> after) {
     const std::uint64_t id = ++erase_ids_;
     const bool emptying = request.kind == fs::TransferKind::empty_trash;
-    erase_ = PendingErase{.id = id, .request = request, .planned = false, .confirmed = false};
+    erase_ = PendingErase{.id = id,
+                          .request = request,
+                          .planned = false,
+                          .confirmed = false,
+                          .after = std::move(after)};
     confirm_.open(std::move(title), core::tr("Adding up the size…"),
-                  emptying ? core::tr("Empty") : core::tr("Delete"),
-                  [this, id, after = std::move(after)](bool confirmed) {
+                  emptying ? core::tr("Empty") : core::tr("Delete"), [this, id](bool confirmed) {
                       if (!erase_ || erase_->id != id) {
                           return;
                       }
@@ -1092,9 +1099,6 @@ void Browser::ask_erase(fs::TransferRequest request, std::string title,
                           return;
                       }
                       erase_->confirmed = true;
-                      if (after) {
-                          after();
-                      }
                       if (erase_->planned) {
                           submit_erase();
                       }
@@ -1126,6 +1130,22 @@ void Browser::ask_erase(fs::TransferRequest request, std::string title,
                 return;  // given up, or another one asked since
             }
             const auto& [complete, plan] = planned;
+            if (!plan.mounted.empty() && (!emptying || plan.names.empty())) {
+                // Never another disk's files: unmounted first, or not at all.
+                confirm_.close();
+                erase_.reset();
+                const fs::MountedItem& item = plan.mounted.front();
+                show_message(
+                    item.at_item
+                        ? core::trf("“{}” cannot be deleted: a disk is mounted there. Unmount it "
+                                    "first.",
+                                    item.name)
+                        : core::trf("“{}” cannot be deleted: a disk is mounted in it ({}). "
+                                    "Unmount it first.",
+                                    item.name, item.point.string()),
+                    true);
+                return;
+            }
             if (plan.names.empty()) {
                 confirm_.close();
                 erase_.reset();
@@ -1152,6 +1172,9 @@ void Browser::submit_erase() {
         return;
     }
     const bool emptying = erase_->request.kind == fs::TransferKind::empty_trash;
+    if (erase_->after) {
+        erase_->after();  // not before: a refused delete leaves the cursor where it was
+    }
     submit(std::move(erase_->request), 0);
     erase_.reset();
     remember({.kind = FileOperation::Kind::erase, .items = {}, .modes = {}});  // no way back

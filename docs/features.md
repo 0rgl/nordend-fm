@@ -447,6 +447,11 @@ README's [What's next](../README.md#whats-next).
   - on the transfer thread, with progress in the status bar and its × to stop; links are never
     followed, read-only folders of yours are opened up to be emptied; darktable sidecars go with
     their photo, and a photo that stays keeps them;
+  - never another disk's files: a folder with a disk, a share or a bind mount mounted in it is
+    refused whole ("“Trip” cannot be deleted: a disk is mounted in it (/home/u/Trip/usb). Unmount
+    it first."), as `rm --one-file-system` would stop there; Empty Trash leaves such an item in
+    the trash and empties the rest; and a mount made after the card was confirmed is never
+    entered either;
   - 10 101 files and folders in 0.20 s on ext4 (`rm -rf` 0.17 s: the difference is the first
     pass that counts them for the progress bar).
 - **Clear errors:** a read-only folder, permission denied or a missing file shows a message in the

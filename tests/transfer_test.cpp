@@ -811,6 +811,19 @@ TEST_CASE("transfer: a move between disks never carries a mounted disk's files o
           "Unmount it first.");
     CHECK(listing(t.to).empty());
 
+    // A photo's sidecar mounted.
+    std::ofstream{t.from / "P1.ORF"} << "photo";
+    std::ofstream{t.from / "P1.ORF.xmp"} << "sidecar";
+    mount_table(elsewhere.path, t.from / "P1.ORF.xmp");
+    request.names = {"P1.ORF"};
+    result = nordend::fs::run_transfer(request, {}, {});
+    CHECK(result.refused ==
+          "“P1.ORF” cannot be moved to another disk: a disk is mounted at its sidecar "
+          "“P1.ORF.xmp”. Unmount it first.");
+    CHECK(listing(t.to).empty());
+    fs::remove(t.from / "P1.ORF");
+    fs::remove(t.from / "P1.ORF.xmp");
+
     // The folder the items are in may be a disk of its own: moving off it is what a move does.
     mount_table(elsewhere.path, t.from);
     request.names = {"notes.txt"};

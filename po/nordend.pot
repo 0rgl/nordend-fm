@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Nordend\n"
 "Report-Msgid-Bugs-To: https://github.com/0rgl/nordend-fm/issues\n"
-"POT-Creation-Date: 2026-12-08 14:42+0100\n"
+"POT-Creation-Date: 2026-12-08 14:59+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -576,7 +576,7 @@ msgstr ""
 msgid "{}: not in the archive"
 msgstr ""
 
-#: src/fs/src/extract.cpp:352 src/fs/src/transfer.cpp:1188
+#: src/fs/src/extract.cpp:352 src/fs/src/transfer.cpp:1227
 #, c++-format
 msgid "Not enough space: {} needed, {} free"
 msgstr ""
@@ -689,65 +689,78 @@ msgstr ""
 msgid "File system"
 msgstr ""
 
-#: src/fs/src/transfer.cpp:578 src/fs/src/transfer.cpp:587
+#: src/fs/src/transfer.cpp:588 src/fs/src/transfer.cpp:597
 msgid "changed while being copied"
 msgstr ""
 
-#: src/fs/src/transfer.cpp:706 src/fs/src/transfer.cpp:783
+#: src/fs/src/transfer.cpp:726 src/fs/src/transfer.cpp:811
+#: src/fs/src/transfer.cpp:1033
 msgid "a disk is mounted there: not moved"
 msgstr ""
 
-#: src/fs/src/transfer.cpp:707
+#: src/fs/src/transfer.cpp:733
+#, c++-format
+msgid "it is on a disk mounted at {}: not moved"
+msgstr ""
+
+#: src/fs/src/transfer.cpp:735
 #, c++-format
 msgid "a disk is mounted in {} ({}): not moved"
 msgstr ""
 
-#: src/fs/src/transfer.cpp:717
+#: src/fs/src/transfer.cpp:745
 msgid "a folder inside a copy: not expected here"
 msgstr ""
 
-#: src/fs/src/transfer.cpp:803 src/fs/src/transfer.cpp:1087
+#: src/fs/src/transfer.cpp:831 src/fs/src/transfer.cpp:1120
 msgid "a special file (device, socket, pipe): not copied"
 msgstr ""
 
-#: src/fs/src/transfer.cpp:1053
+#: src/fs/src/transfer.cpp:1085
 msgid "a file has its name; a folder does not replace a file"
 msgstr ""
 
-#: src/fs/src/transfer.cpp:1054
+#: src/fs/src/transfer.cpp:1086
 msgid "a folder has its name; a file does not replace a folder"
 msgstr ""
 
-#: src/fs/src/transfer.cpp:1102
+#: src/fs/src/transfer.cpp:1135
 #, c++-format
 msgid "{} is not a folder"
 msgstr ""
 
-#: src/fs/src/transfer.cpp:1125
+#: src/fs/src/transfer.cpp:1158
 #, c++-format
 msgid "Cannot move {} into itself"
 msgstr ""
 
-#: src/fs/src/transfer.cpp:1126
+#: src/fs/src/transfer.cpp:1159
 #, c++-format
 msgid "Cannot copy {} into itself"
 msgstr ""
 
-#: src/fs/src/transfer.cpp:1154
+#: src/fs/src/transfer.cpp:1186
+#, c++-format
+msgid ""
+"“{}” cannot be moved to another disk: a disk is mounted at its sidecar “{}”. "
+"Unmount it first."
+msgstr ""
+
+#: src/fs/src/transfer.cpp:1191
 #, c++-format
 msgid ""
 "“{}” cannot be moved to another disk: a disk is mounted there. Unmount it "
 "first."
 msgstr ""
 
-#: src/fs/src/transfer.cpp:1158
+#: src/fs/src/transfer.cpp:1196
 #, c++-format
 msgid ""
 "“{}” cannot be moved to another disk: a disk is mounted in it ({}). Unmount "
 "it first."
 msgstr ""
 
-#: src/fs/src/transfer.cpp:1228 src/views/src/format.cpp:16
+#: src/fs/src/transfer.cpp:1267 src/views/src/format.cpp:16
 #, c++-format
 msgid "{} byte"
 msgid_plural "{} bytes"

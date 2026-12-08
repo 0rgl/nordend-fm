@@ -385,10 +385,19 @@ private:
     // A free hidden name next to target for a temporary.
     std::filesystem::path temporary(const std::filesystem::path& target);
 
-    // The first mount point at or under path (its folders' links resolved), as the mount table
-    // had it when the move started: a move that copies must not carry another disk's files off
-    // it. Only the points under the request's folder are looked at; none, nothing resolved.
-    std::optional<std::filesystem::path> mount_within(const std::filesystem::path& path);
+    // The mount points under the request's folder (its own aside), once a move copies.
+    void read_mounts();
+
+    struct Mounted {
+        std::filesystem::path point;
+        bool above;  // the item is on it, in a merged folder
+    };
+
+    // The first mount point at, under or above path (its folders' links resolved), as the mount
+    // table had it when the move started copying: a move that copies must not carry another
+    // disk's files off it. Only the points under the request's folder are looked at; none,
+    // nothing resolved.
+    [[nodiscard]] std::optional<Mounted> mount_within(const std::filesystem::path& path) const;
 
     // A move that copies leaves an item a disk is mounted at or in (by the mount table, or
     // mounted at it since): an error for where, and true.
@@ -403,7 +412,8 @@ private:
     std::atomic<bool> cancelled_{false};
     bool copying_{false};  // data is copied (a copy, or a move between file systems)
     bool moving_{false};
-    std::vector<std::filesystem::path> mount_points_;  // under the request's folder, when moving
+    std::filesystem::path source_dir_;                 // the request's folder, links resolved
+    std::vector<std::filesystem::path> mount_points_;  // under it, once a move copies
     std::atomic<unsigned> temporaries_{0};             // copiers ask for temporaries too
 
     std::size_t threads_;
@@ -672,24 +682,40 @@ bool Engine::copy_link(const std::filesystem::path& source, const struct stat& i
     return true;
 }
 
-std::optional<std::filesystem::path> Engine::mount_within(const std::filesystem::path& path) {
+void Engine::read_mounts() {
+    mount_points_ =
+        mounts_within(source_dir_, every_mount_point(read_proc_file(request_.mount_table)));
+    std::erase(mount_points_, source_dir_);
+}
+
+std::optional<Engine::Mounted> Engine::mount_within(const std::filesystem::path& path) const {
     if (mount_points_.empty()) {
         return std::nullopt;
     }
-    std::error_code error;
-    std::filesystem::path folder = std::filesystem::weakly_canonical(path.parent_path(), error);
-    if (error) {
-        folder = path.parent_path();
-    }
-    const std::filesystem::path named = folder / path.filename();
     const auto inside = [](const std::filesystem::path& inner, const std::filesystem::path& outer) {
         const std::filesystem::path rest = inner.lexically_relative(outer);
         return !rest.empty() && *rest.begin() != "..";
     };
+    // A move only goes into real folders under the request's: those need nothing resolved.
+    // The request's own path first: it may lie under the resolved one (a link to a folder above).
+    std::filesystem::path named;
+    for (const std::filesystem::path& base : {request_.source, source_dir_}) {
+        if (inside(path, base)) {
+            named = source_dir_ / path.lexically_relative(base);
+            break;
+        }
+    }
+    if (named.empty()) {
+        std::error_code error;
+        std::filesystem::path folder = std::filesystem::weakly_canonical(path.parent_path(), error);
+        named = (error ? path.parent_path() : folder) / path.filename();
+    }
     for (const std::filesystem::path& point : mount_points_) {
-        // At or under it, or above it on the way from the request's folder (a merged folder's).
-        if (inside(point, named) || inside(named, point)) {
-            return point;
+        if (inside(point, named)) {
+            return Mounted{.point = point, .above = false};
+        }
+        if (inside(named, point)) {
+            return Mounted{.point = point, .above = true};  // a merged folder that is mounted
         }
     }
     return std::nullopt;
@@ -697,15 +723,18 @@ std::optional<std::filesystem::path> Engine::mount_within(const std::filesystem:
 
 bool Engine::refuse_mounted(const std::filesystem::path& source, const std::string& where) {
     // At the item: by the kernel, so one mounted since the move started counts too.
-    const bool at_item = is_mount_point_at(AT_FDCWD, source.string());
-    const std::optional<std::filesystem::path> point =
-        at_item ? std::optional{source} : mount_within(source);
-    if (!point) {
+    if (is_mount_point_at(AT_FDCWD, source.string())) {
+        error(where, core::tr("a disk is mounted there: not moved"));
+        return true;
+    }
+    const std::optional<Mounted> mounted = mount_within(source);
+    if (!mounted) {
         return false;
     }
-    error(where, at_item ? core::tr("a disk is mounted there: not moved")
-                         : core::trf("a disk is mounted in {} ({}): not moved",
-                                     source.filename().string(), point->string()));
+    error(where, mounted->above ? core::trf("it is on a disk mounted at {}: not moved",
+                                            mounted->point.string())
+                                : core::trf("a disk is mounted in {} ({}): not moved",
+                                            source.filename().string(), mounted->point.string()));
     return true;
 }
 
@@ -1075,6 +1104,7 @@ bool Engine::place(const std::filesystem::path& source, const std::filesystem::p
             return false;
         }
         copying_ = true;  // another mount of the same disk (a bind mount): copy from here on
+        read_mounts();    // on this thread: no copier runs while a move renames
     }
     if (moving_ && refuse_mounted(source, where)) {
         return false;  // each item a move copies, the merged ones too
@@ -1131,11 +1161,11 @@ TransferResult Engine::run() {
             return finished();
         }
     }
-    if (moving_) {
+    source_dir_ = source_dir;
+    if (moving_ && copying_) {
         // The mount points under the folder, once: nearly always none, and nothing more to do.
         // The folder's own mount does not count: moving out of a disk is what a move does.
-        mount_points_ = mounts_within(source_dir, every_mount_point(read_proc_file(r.mount_table)));
-        std::erase(mount_points_, source_dir);
+        read_mounts();
     }
     if (moving_ && copying_ && !mount_points_.empty()) {
         // Between disks a move copies, then removes: never what another disk has mounted here.
@@ -1148,20 +1178,26 @@ TransferResult Engine::run() {
                 paths.push_back(source_dir / sidecar);
             }
             for (const std::filesystem::path& path : paths) {
-                const std::optional<std::filesystem::path> point = mount_within(path);
-                if (!point) {
+                const std::optional<Mounted> mounted = mount_within(path);
+                if (!mounted) {
                     continue;
                 }
-                result_.refused =
-                    *point == path && path == paths.front()
-                        ? core::trf(
-                              "“{}” cannot be moved to another disk: a disk is mounted "
-                              "there. Unmount it first.",
-                              group.name)
-                        : core::trf(
-                              "“{}” cannot be moved to another disk: a disk is mounted "
-                              "in it ({}). Unmount it first.",
-                              group.name, point->string());
+                if (path != paths.front()) {
+                    result_.refused = core::trf(
+                        "“{}” cannot be moved to another disk: a disk is mounted at its sidecar "
+                        "“{}”. Unmount it first.",
+                        group.name, path.filename().string());
+                } else if (mounted->point == path) {
+                    result_.refused = core::trf(
+                        "“{}” cannot be moved to another disk: a disk is mounted there. Unmount "
+                        "it first.",
+                        group.name);
+                } else {
+                    result_.refused = core::trf(
+                        "“{}” cannot be moved to another disk: a disk is mounted in it ({}). "
+                        "Unmount it first.",
+                        group.name, mounted->point.string());
+                }
                 return finished();
             }
         }

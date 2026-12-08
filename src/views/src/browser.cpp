@@ -2586,7 +2586,8 @@ void Browser::start_batch_rename() {
 }
 
 bool Browser::refuse_writing(const Folder& folder) {
-    if (!folder.model().error()) {
+    // Only where nothing is mounted: a folder that cannot be read may still take files (0733).
+    if (folder.model().error() != std::errc::no_such_device) {
         return false;
     }
     show_message(folder.model().problem(), true);
@@ -2602,15 +2603,26 @@ void Browser::new_folder() {
     pool_.submit(
         core::Priority::visible,
         [directory = folder->path()](const core::CancelToken& /*token*/) {
+            // A share unmounted since the folder was listed: nothing goes onto the disk beneath.
+            if (const std::optional<fs::FstabMount> missing =
+                    fs::missing_mount(fs::kFstab, directory)) {
+                return std::pair{fs::MadeFolder{}, fs::unmounted_text(*missing)};
+            }
             // TRANSLATORS: the name a new folder gets.
-            return fs::make_folder(
-                directory, fs::default_name(core::trc("file name", "New Folder"), "New Folder"));
+            const std::string base = core::trc("file name", "New Folder");
+            return std::pair{fs::make_folder(directory, fs::default_name(base, "New Folder")),
+                             std::string{}};
         },
-        [this, alive = alive_, folder](const fs::MadeFolder& made) {
+        [this, alive = alive_, folder](const std::pair<fs::MadeFolder, std::string>& result) {
             if (!*alive) {
                 return;
             }
             --operations_;
+            const auto& [made, unmounted] = result;
+            if (!unmounted.empty()) {
+                show_message(unmounted, true);
+                return;
+            }
             if (made.error) {
                 show_message(core::trf("Cannot make a folder in {}: {}",
                                        folder->path().filename().string(), made.error.message()),
@@ -2637,13 +2649,22 @@ void Browser::new_file(const std::string& name, const std::filesystem::path& fro
     pool_.submit(
         core::Priority::visible,
         [directory = folder->path(), name, from](const core::CancelToken& /*token*/) {
-            return fs::make_file(directory, name, from);
+            if (const std::optional<fs::FstabMount> missing =
+                    fs::missing_mount(fs::kFstab, directory)) {
+                return std::pair{fs::MadeFile{}, fs::unmounted_text(*missing)};
+            }
+            return std::pair{fs::make_file(directory, name, from), std::string{}};
         },
-        [this, alive = alive_, folder, from](const fs::MadeFile& made) {
+        [this, alive = alive_, folder, from](const std::pair<fs::MadeFile, std::string>& result) {
             if (!*alive) {
                 return;
             }
             --operations_;
+            const auto& [made, unmounted] = result;
+            if (!unmounted.empty()) {
+                show_message(unmounted, true);
+                return;
+            }
             if (made.error) {
                 show_message(core::trf("Cannot make a file in {}: {}",
                                        folder->path().filename().string(), made.error.message()),
@@ -6572,6 +6593,9 @@ void Browser::save_pick() {
         show_message(core::tr("Nothing can be saved inside an archive"), false);
         return;
     }
+    if (refuse_writing(*folder)) {
+        return;
+    }
     std::filesystem::path target = folder->path() / name;
     std::error_code error;
     const std::filesystem::file_status status = std::filesystem::status(target, error);
@@ -6593,26 +6617,61 @@ void Browser::save_pick() {
             }
         }
     }
-    if (!std::filesystem::exists(std::filesystem::symlink_status(target, error))) {
-        choose({target});
+    when_mounted(folder->path(), [this, folder, target, name] {
+        std::error_code ignored;
+        if (!std::filesystem::exists(std::filesystem::symlink_status(target, ignored))) {
+            choose({target});
+            return;
+        }
+        confirm_.open(
+            core::trf("Replace “{}”?", name),
+            core::trf("A file with this name is already in {}.",
+                      folder->path().filename().string()),
+            core::tr("Replace"),
+            [this, target](bool confirmed) {
+                if (confirmed) {
+                    choose({target});
+                }
+            },
+            core::tr("The application writes its file over it."));
+    });
+}
+
+void Browser::when_mounted(const std::filesystem::path& folder, std::function<void()> then) {
+    if (pick_asking_) {
         return;
     }
-    confirm_.open(
-        core::trf("Replace “{}”?", name),
-        core::trf("A file with this name is already in {}.", folder->path().filename().string()),
-        core::tr("Replace"),
-        [this, target](bool confirmed) {
-            if (confirmed) {
-                choose({target});
-            }
+    pick_asking_ = true;
+    pool_.submit(
+        core::Priority::visible,
+        [folder](const core::CancelToken& /*token*/) {
+            return fs::missing_mount(fs::kFstab, folder);
         },
-        core::tr("The application writes its file over it."));
+        [this, alive = alive_,
+         then = std::move(then)](const std::optional<fs::FstabMount>& missing) {
+            if (!*alive) {
+                return;
+            }
+            pick_asking_ = false;
+            if (!pick_) {
+                return;
+            }
+            if (missing) {
+                show_message(fs::unmounted_text(*missing), true);
+                return;
+            }
+            then();
+        });
 }
 
 void Browser::save_files_into(const std::filesystem::path& folder) {
     if (!pick_) {
         return;
     }
+    when_mounted(folder, [this, folder] { save_files_mounted(folder); });
+}
+
+void Browser::save_files_mounted(const std::filesystem::path& folder) {
     std::vector<std::filesystem::path> paths;
     std::vector<std::string> there;
     for (const std::string& name : pick_->files) {

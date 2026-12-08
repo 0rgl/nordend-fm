@@ -767,12 +767,16 @@ TEST_CASE("fstab_mounts: points, sources, swap and / left out") {
         "\tnas:/export  /srv//data  nfs  noauto  0 0\n"
         "tmpfs /tmp tmpfs defaults 0 0\n"
         "proc /proc proc defaults 0 0\n"
+        "UUID=5678 /mnt/old ignore defaults 0 0\n"
+        "LABEL=data /mnt/data ext4\n"
         "broken line\n");
-    REQUIRE(mounts.size() == 2);
+    REQUIRE(mounts.size() == 3);
     CHECK(mounts[0].source == "//nas/photos");
     CHECK(mounts[0].point == "/mnt/nas photos");
+    CHECK(mounts[0].type == "cifs");
     CHECK(mounts[1].source == "nas:/export");
     CHECK(mounts[1].point == "/srv/data");
+    CHECK(mounts[2].point == "/mnt/data");  // the options left out
 }
 
 TEST_CASE("missing_mount: at a point or under it, the file read again when it changes") {
@@ -823,6 +827,16 @@ TEST_CASE("missing_mount: through links, and a disk mounted deeper is no missing
         CHECK(nordend::fs::missing_mount(fstab, real / "share" / "inside"));
         CHECK(nordend::fs::missing_mount(fstab, dir.path / "alias" / "share"));
     }
+
+    // A point inside another follows the outer one's links, without looking into it.
+    const std::filesystem::path nested = dir.write(
+        "fstab", "//nas/x " + (dir.path / "alias" / "share").string() +
+                     " cifs nofail 0 0\n//nas/y " +
+                     (dir.path / "alias" / "share" / "inside").string() + " cifs nofail 0 0\n");
+    const std::optional<nordend::fs::FstabMount> deeper =
+        nordend::fs::missing_mount(nested, real / "share" / "inside" / "x");
+    REQUIRE(deeper.has_value());
+    CHECK(deeper.value_or(nordend::fs::FstabMount{}).source == "//nas/y");
 
     // A file system mounted below a point with nothing mounted: what is on it is no disk beneath.
     if (nordend::fs::is_mount_point_at(AT_FDCWD, "/sys/fs/cgroup") &&

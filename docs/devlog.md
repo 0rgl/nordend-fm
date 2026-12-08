@@ -4,6 +4,17 @@ Work log, newest first. Each entry: what was done, decisions, measurements, open
 
 ---
 
+## 2026-12-09 — Quick Look: no icon between two images
+
+**Done**
+- Walking through images with Quick Look open showed the file's icon for a frame or two before
+  the thumbnail or the image arrived. While either is on its way the area now stays empty under
+  the caption, as text and archives already did; the icon, with the reason, is left for an image
+  that failed. An empty thumbnail redraws too, so a failure that came first shows its icon at
+  once.
+
+---
+
 ## 2026-12-08 — Pre-release review: links to a share, and two small regressions
 
 **Done**

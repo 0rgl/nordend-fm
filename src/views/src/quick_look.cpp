@@ -318,8 +318,8 @@ QuickLook::Slot& QuickLook::ensure(const fs::Entry& entry, bool current) {
                 it->second.thumbnail_job.reset();
                 if (!pixels->empty()) {
                     it->second.thumbnail_pixels = std::move(pixels);
-                    redraw_();
                 }
+                redraw_();  // none: the icon, if the image failed meanwhile
             });
     }
     return slot;
@@ -683,8 +683,12 @@ void QuickLook::draw_image(ui::Renderer& renderer, const ui::Rect& area,
         caption += std::format("   {} × {}", loaded->full_width, loaded->full_height);
     }
     caption += "   " + format_size(entry.size);
-    if (texture == nullptr) {
-        // Nothing yet (or it failed): the file's icon, and why when there is a reason.
+    // While one is on its way, nothing: the icon would flash before the thumbnail or the image.
+    // An image that failed shows its reason at once, not after the thumbnail.
+    const bool coming =
+        slot.content_job.has_value() || (slot.thumbnail_job.has_value() && !slot.content);
+    if (texture == nullptr && !coming) {
+        // Nothing came (or it failed): the file's icon, and why when there is a reason.
         fs::Entry typed = entry;
         typed.mime = folder_->mime_of(entry);
         const float x = area.x + ((area.width - kCardIcon) / 2.0F);
@@ -695,7 +699,7 @@ void QuickLook::draw_image(ui::Renderer& renderer, const ui::Rect& area,
             draw_centered(renderer, translated(loaded->error()), area, y + kCardIcon + 16.0F, 13.0F,
                           palette.error.with_alpha(fade));
         }
-    } else {
+    } else if (texture != nullptr) {
         // The sharp image fitted to the area, never larger than its own pixels; a thumbnail
         // fills the area, where the sharp image is likely to land.
         const auto texture_width = static_cast<float>(texture->width());

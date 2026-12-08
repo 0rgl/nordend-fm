@@ -112,6 +112,7 @@ private:
         std::set<std::string> dirty;  // names the watcher gave since the last refresh
     };
 
+    void watched(const Key& key, std::error_code error);  // unfold()'s watch, in place or not
     void read(const Key& key, bool asked);
     void loaded(const Key& key, fs::Subfolders read, bool asked);
     [[nodiscard]] bool leads_back(const Key& key, const fs::Subfolders& read) const;

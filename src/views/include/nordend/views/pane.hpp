@@ -48,7 +48,9 @@ struct Pane {
     // With [view] per_folder: the view chosen last, for folders with no view of their own.
     ViewMode chosen{ViewMode::columns};
     std::vector<HistoryStep> history;
-    std::size_t here{0};  // where history is now
+    std::size_t here{0};      // where history is now
+    std::uint64_t serial{0};  // the window's number for it, never reused
+    bool traveling{false};    // Alt+Left, Alt+Right wait for their look at the folders
 };
 
 }  // namespace nordend::views

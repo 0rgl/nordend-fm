@@ -42,19 +42,22 @@ void FolderTree::unfold(const std::filesystem::path& place, const std::filesyste
     if (levels_.contains(key)) {
         return;
     }
-    Level& level = levels_[key];
-    std::error_code error;
-    level.watch = watcher_.watch(
+    levels_[key].watch = watcher_.watch(
         folder,
         [this, key](const std::vector<fs::DirectoryEvent>& events) { on_events(key, events); },
-        error);
+        [this, key](std::error_code error) { watched(key, error); });
+    changed();
+}
+
+void FolderTree::watched(const Key& key, std::error_code error) {
+    const std::filesystem::path& folder = key.second;
     if (error == std::errc::no_space_on_device) {
         // The per-user inotify watch limit: show the level anyway, without live updates.
         log::warn("{}: cannot watch for changes (inotify watch limit reached)", folder.string());
     } else if (error == std::errc::too_many_files_open) {
         // No inotify instance at all (said once by the watcher): shown without live updates.
     } else if (error) {
-        level.failed = true;
+        levels_[key].failed = true;
         changed();
         if (fail_) {
             fail_(folder, error);

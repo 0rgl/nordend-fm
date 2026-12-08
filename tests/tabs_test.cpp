@@ -520,7 +520,7 @@ TEST_CASE("zoom: the lists grow and shrink together, in every tab; the cursor's 
                   f.watcher, nordend::fs::MimeDatabase::load(),
                   [] {},     [](CursorShape /*shape*/) {}};
     again.apply(state);
-    REQUIRE(again.restore_tabs(state.tabs, state.shown_tab));
+    REQUIRE(again.restore_tabs(state.tabs, state.shown_tab, {.folder = f.dir.path, .opened = {}}));
     REQUIRE(run_until(f.loop, [&again] { return !again.loading(); }));
     CHECK(again.details().list_size() == kUsualListSize + 2);
     again.select_tab(0);

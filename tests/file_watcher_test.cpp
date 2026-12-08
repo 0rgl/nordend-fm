@@ -263,10 +263,11 @@ TEST_CASE("watchers: with no inotify instance left, they are made and stay quiet
         folders = std::make_unique<nordend::fs::DirectoryWatcher>(loop);
         following = folders->following();
         const auto none = [](const auto& /*events*/) {};
-        CHECK(folders->watch(dir.path / "folder", none, on_folder) == 0);
-        CHECK(folders->watch(dir.path / "photos.zip", none, on_archive) == 0);
-        CHECK(folders->watch(dir.path / "gone", none, on_missing) == 0);
+        folders->watch(dir.path / "folder", none, [&](std::error_code e) { on_folder = e; });
+        folders->watch(dir.path / "photos.zip", none, [&](std::error_code e) { on_archive = e; });
+        folders->watch(dir.path / "gone", none, [&](std::error_code e) { on_missing = e; });
     }
+    run_for(loop, 100ms);
     CHECK_FALSE(following);
     // A folder that must exist and does not is still refused, as with a watch.
     CHECK(missing_throws);
@@ -281,12 +282,14 @@ TEST_CASE("watchers: with no inotify instance left, they are made and stay quiet
     run_for(loop, 100ms);
     CHECK(calls == 0);
     // An instance free again: the next watch takes it, and follows.
-    std::error_code again;
+    std::error_code again = std::make_error_code(std::errc::interrupted);
     int events = 0;
-    const auto id =
-        folders->watch(dir.path / "folder", [&](const auto& /*events*/) { ++events; }, again);
-    CHECK(id != 0);
+    const auto id = folders->watch(
+        dir.path / "folder", [&](const auto& /*events*/) { ++events; },
+        [&](std::error_code e) { again = e; });
     CHECK(folders->following());
+    run_for(loop, 50ms);
+    CHECK_FALSE(again);
     dir.write("folder/new.txt", "x");
     run_for(loop, 100ms);
     CHECK(events > 0);

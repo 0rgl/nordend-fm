@@ -99,9 +99,13 @@ void DirectoryModel::open(std::filesystem::path path) {
         load_trash();
         return;
     }
-    std::error_code error;
+    loading_ = true;
     watch_ = watcher_.watch(
-        path_, [this](const std::vector<DirectoryEvent>& events) { on_events(events); }, error);
+        path_, [this](const std::vector<DirectoryEvent>& events) { on_events(events); },
+        [this](std::error_code error) { watched(error); });
+}
+
+void DirectoryModel::watched(std::error_code error) {
     if (error == std::errc::not_a_directory) {
         load_archive();  // a file, or a path through one: an archive's folder, or an error
         return;
@@ -335,25 +339,28 @@ void DirectoryModel::apply_trash(TrashListing listing) {
             trash_watches_.erase(it);
             continue;
         }
-        std::error_code error;
+        const auto changed = [this] {
+            if (refresh_running_) {
+                trash_again_ = true;
+                return;
+            }
+            if (settle_timer_ == 0) {
+                settle_timer_ = loop_.add_timer(settle_, std::chrono::milliseconds{0}, [this] {
+                    settle_timer_ = 0;
+                    load_trash();
+                });
+            }
+        };
         const DirectoryWatcher::WatchId id = watcher_.watch(
-            dir,
-            [this](const std::vector<DirectoryEvent>& /*events*/) {
-                if (refresh_running_) {
-                    trash_again_ = true;
-                    return;
+            dir, [changed](const std::vector<DirectoryEvent>& /*events*/) { changed(); },
+            [this, key, changed](std::error_code error) {
+                if (error) {
+                    trash_watches_.erase(key);  // tried again at the next listing
+                } else {
+                    changed();  // what came before the watch was in place
                 }
-                if (settle_timer_ == 0) {
-                    settle_timer_ = loop_.add_timer(settle_, std::chrono::milliseconds{0}, [this] {
-                        settle_timer_ = 0;
-                        load_trash();
-                    });
-                }
-            },
-            error);
-        if (id != 0) {
-            watches.emplace(key, id);
-        }
+            });
+        watches.emplace(key, id);
     }
     for (const auto& [dir, id] : trash_watches_) {
         watcher_.unwatch(id);  // a trash that went away (a disk unmounted)

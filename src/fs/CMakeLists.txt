@@ -18,6 +18,7 @@ add_library(nordend_fs
     src/parallel_walk.cpp
     src/permissions.cpp
     src/places.cpp
+    src/probe_lanes.cpp
     src/scripts.cpp
     src/sort.cpp
     src/storage_kind.cpp

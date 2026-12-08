@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cerrno>
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
@@ -126,10 +127,20 @@ std::filesystem::path home_directory() {
 }
 
 // Whether path is a folder on disk (restore_tabs(), reopen_tab(); the trash and archives have
-// none).
+// none). On the watcher's thread: a dead network share may hang it.
 bool folder_there(const std::filesystem::path& path) {
     std::error_code error;
     return !path.empty() && std::filesystem::is_directory(path, error);
+}
+
+// Whether a step in the history leads nowhere now: nothing at its path. The trash and a folder in
+// an archive are never gone here; opening them says what is wrong. On the watcher's thread.
+bool step_gone(const std::filesystem::path& folder) {
+    if (fs::is_trash(folder)) {
+        return false;
+    }
+    struct stat info{};
+    return ::stat(folder.c_str(), &info) != 0 && errno == ENOENT;
 }
 
 }  // namespace
@@ -266,6 +277,7 @@ Pane& Browser::add_pane(std::size_t at) {
                       std::make_unique<Pane>(loop_, pool_, watcher_, mime_, redraw_,
                                              resize_cursor(), thumbnails_.get(), &info_pane_));
     Pane& added = **it;
+    added.serial = next_pane_++;
     const auto wire = [this](auto& view) {
         view.set_open_handler([this] { open_selection(); });
         view.set_edit_slot(&editor_.slot());
@@ -393,12 +405,20 @@ void Browser::close_tab(std::size_t index) {
     if (panes_.size() <= 1 || index >= panes_.size()) {
         return;  // the last tab stays: Ctrl+W does nothing then
     }
-    path_entry_.close();  // the field belongs to the tab that opened it
+    remove_tab(index, true);
+}
+
+void Browser::remove_tab(std::size_t index, bool remember) {
     const bool shown = index == active_;
+    if (remember || shown) {
+        path_entry_.close();  // the field belongs to the tab that opened it
+    }
     if (shown) {
         leave_pane();
     }
-    remember_closed(index);
+    if (remember) {
+        remember_closed(index);
+    }
     panes_.erase(panes_.begin() + static_cast<std::ptrdiff_t>(index));
     if (active_ > index || active_ >= panes_.size()) {
         --active_;  // the one after it takes its place, or the one before when it was the last
@@ -434,13 +454,31 @@ void Browser::reopen_tab() {
     }
     ClosedTab closed = std::move(closed_tabs_.back());
     closed_tabs_.pop_back();
-    if (!closed.off_disk && !folder_there(closed.tab.folder)) {
-        const std::string name = closed.tab.folder.filename().string();
-        show_message(
-            core::trf("{} no longer exists", name.empty() ? closed.tab.folder.string() : name),
-            true);
+    if (closed.off_disk) {
+        bring_back(std::move(closed));
         return;
     }
+    const std::filesystem::path folder = closed.tab.folder;
+    auto there = [folder](const core::CancelToken& /*token*/) { return folder_there(folder); };
+    auto reopen = [this, alive = alive_, closed = std::move(closed)](bool found) mutable {
+        if (!*alive) {
+            return;
+        }
+        --looking_;
+        if (!found) {
+            const std::string name = closed.tab.folder.filename().string();
+            show_message(
+                core::trf("{} no longer exists", name.empty() ? closed.tab.folder.string() : name),
+                true);
+            return;
+        }
+        bring_back(std::move(closed));
+    };
+    ++looking_;
+    watcher_.probe(folder, std::move(there), std::move(reopen));
+}
+
+void Browser::bring_back(ClosedTab closed) {
     note_location();  // where the tab shown was, for its history
     const std::size_t window_list = pane().details.list_size();
     const std::size_t window_grid = pane().grid.size_index();
@@ -3234,25 +3272,66 @@ void Browser::reveal(const std::filesystem::path& root, const std::filesystem::p
 }
 
 void Browser::show_items(const std::vector<std::filesystem::path>& items, bool details) {
-    // The folders, in the order their first item comes, each with its items' names.
-    std::vector<std::pair<std::filesystem::path, std::vector<std::string>>> groups;
+    using Groups = std::vector<std::pair<std::filesystem::path, std::vector<std::string>>>;
+
+    struct Looks {
+        Groups groups;  // the folders, in the order their first item comes, with its items' names
+        std::vector<bool> there;
+        std::size_t left{0};
+    };
+
+    auto looks = std::make_shared<Looks>();
     for (const std::filesystem::path& item : items) {
         const std::filesystem::path normal = item.lexically_normal();
         const bool root = !normal.has_relative_path();
         const std::filesystem::path folder = root ? normal : normal.parent_path();
-        std::error_code error;
-        if (folder.empty() || !std::filesystem::is_directory(folder, error)) {
+        if (folder.empty()) {
             continue;
         }
         auto group =
-            std::ranges::find(groups, folder, [](const auto& entry) { return entry.first; });
-        if (group == groups.end()) {
-            group = groups.insert(groups.end(), {folder, {}});
+            std::ranges::find(looks->groups, folder, [](const auto& entry) { return entry.first; });
+        if (group == looks->groups.end()) {
+            group = looks->groups.insert(looks->groups.end(), {folder, {}});
         }
         if (!root) {
             group->second.push_back(normal.filename().string());
         }
     }
+    looks->there.resize(looks->groups.size());
+    looks->left = looks->groups.size();
+    // Each folder looked at on its own mount's thread; they open once all are in.
+    for (std::size_t i = 0; i < looks->groups.size(); ++i) {
+        const std::filesystem::path& folder = looks->groups[i].first;
+        ++looking_;
+        watcher_.probe(
+            folder,
+            [folder](const core::CancelToken& /*token*/) {
+                std::error_code error;
+                return std::filesystem::is_directory(folder, error);
+            },
+            [this, alive = alive_, details, looks, i](bool there) {
+                if (!*alive) {
+                    return;
+                }
+                --looking_;
+                looks->there[i] = there;
+                if (--looks->left > 0) {
+                    return;
+                }
+                Groups shown;
+                for (std::size_t j = 0; j < looks->groups.size(); ++j) {
+                    if (looks->there[j]) {
+                        shown.push_back(std::move(looks->groups[j]));
+                    }
+                }
+                show_groups(shown, details);
+            });
+    }
+}
+
+void Browser::show_groups(
+    const std::vector<std::pair<std::filesystem::path, std::vector<std::string>>>& groups,
+    bool details) {
     const std::size_t first = active_;
     for (std::size_t i = 0; i < groups.size(); ++i) {
         const auto& [folder, names] = groups[i];
@@ -3317,53 +3396,73 @@ void Browser::back() { travel(-1); }
 void Browser::forward() { travel(1); }
 
 void Browser::travel(int direction) {
+    if (pane().traveling) {
+        return;  // the step that way is still being looked at
+    }
     note_location();  // the cursor where it is now
     quick_look_.close();
-    const auto ahead = [&] {
-        return direction < 0 ? pane().here > 0 : pane().here + 1 < pane().history.size();
-    };
-    std::vector<std::string> gone;
-    const auto report_gone = [&] {
-        if (!gone.empty()) {
-            show_message(gone.size() == 1
-                             ? core::trf("{} no longer exists", gone.front())
-                             : core::trnf("{} folders no longer exist",
-                                          "{} folders no longer exist", gone.size(), gone.size()),
-                         true);
-        }
-    };
-    bool moved = false;
-    while (ahead()) {
-        pane().here = direction < 0 ? pane().here - 1 : pane().here + 1;
-        const Step step = pane().history[pane().here];  // go_to() notes the cursor it finds there
-        go_to(step.folder, step.cursor);
-        moved = true;
-        const std::shared_ptr<Folder> shown = current_folder();
-        if (!shown) {
+    look_ahead(direction, {});
+}
+
+void Browser::look_ahead(int direction, std::vector<std::string> gone) {
+    if (direction < 0 ? pane().here == 0 : pane().here + 1 >= pane().history.size()) {
+        report_gone(gone);  // nothing left that way: it stays where it was
+        return;
+    }
+    const std::size_t next = direction < 0 ? pane().here - 1 : pane().here + 1;
+    const std::filesystem::path folder = pane().history[next].folder;
+    auto look = [folder](const core::CancelToken& /*token*/) { return step_gone(folder); };
+    auto went = [this, alive = alive_, direction, next, serial = pane().serial, here = pane().here,
+                 steps = pane().history.size(), gone = std::move(gone)](bool step_is_gone) mutable {
+        if (!*alive) {
             return;
         }
-        // Opening a folder that is not there fails at once (it cannot be watched).
-        const std::error_code& error = shown->model().error();
-        if (error != std::errc::no_such_file_or_directory && error != std::errc::not_a_directory) {
-            if (!step.cursor.empty() &&
-                (shown->cursor_entry() == nullptr || shown->cursor_entry()->name != step.cursor)) {
-                shown->select_name(step.cursor);
-            }
-            pane().history[pane().here].cursor = step.cursor;
-            report_gone();
+        --looking_;
+        Pane* const from = pane_numbered(serial);
+        if (from == nullptr) {
+            return;  // closed meanwhile
+        }
+        from->traveling = false;
+        if (from != &pane() || pane().here != here || pane().history.size() != steps) {
+            return;  // moved meanwhile
+        }
+        if (!step_is_gone) {
+            arrive(next);
+            report_gone(gone);
             return;
         }
-        gone.push_back(step.folder.filename().string());
-        pane().history.erase(pane().history.begin() + static_cast<std::ptrdiff_t>(pane().here));
-        if (direction > 0) {
-            --pane().here;  // back on the step we left: the next one ahead took its place
+        gone.push_back(pane().history[next].folder.filename().string());
+        pane().history.erase(pane().history.begin() + static_cast<std::ptrdiff_t>(next));
+        if (direction < 0) {
+            --pane().here;
         }
+        look_ahead(direction, std::move(gone));
+    };
+    pane().traveling = true;
+    ++looking_;
+    watcher_.probe(folder, std::move(look), std::move(went));
+}
+
+void Browser::arrive(std::size_t step_index) {
+    pane().here = step_index;
+    const Step step = pane().history[step_index];  // go_to() notes the cursor it finds there
+    go_to(step.folder, step.cursor);
+    if (const std::shared_ptr<Folder> shown = current_folder();
+        shown && !step.cursor.empty() &&
+        (shown->cursor_entry() == nullptr || shown->cursor_entry()->name != step.cursor)) {
+        shown->select_name(step.cursor);
     }
-    if (moved) {
-        const Step step = pane().history[pane().here];
-        go_to(step.folder, step.cursor);  // nothing there: back where it started
+    pane().history[step_index].cursor = step.cursor;
+}
+
+void Browser::report_gone(const std::vector<std::string>& names) {
+    if (!names.empty()) {
+        show_message(names.size() == 1
+                         ? core::trf("{} no longer exists", names.front())
+                         : core::trnf("{} folders no longer exist", "{} folders no longer exist",
+                                      names.size(), names.size()),
+                     true);
     }
-    report_gone();
 }
 
 void Browser::set_list_size(std::size_t index) {
@@ -3649,8 +3748,7 @@ void Browser::restore_tab(const State::Tab& tab, std::size_t window_list, std::s
     pane().chosen = pane().mode;
     pane().mode = mode_for(pane(), tab.folder);
     const std::filesystem::path relative = tab.folder.lexically_relative(tab.root);
-    if (pane().mode == Mode::columns && folder_there(tab.root) && !relative.empty() &&
-        *relative.begin() != "..") {
+    if (pane().mode == Mode::columns && !relative.empty() && *relative.begin() != "..") {
         take_folder_view(tab.folder, false);
         // The columns unfold as they were, down to the cursor in the folder shown.
         pane().columns.reveal(tab.root, tab.cursor.empty() ? tab.folder : tab.folder / tab.cursor);
@@ -3666,7 +3764,8 @@ void Browser::restore_tab(const State::Tab& tab, std::size_t window_list, std::s
     note_location();
 }
 
-bool Browser::restore_tabs(const std::vector<State::Tab>& tabs, std::size_t shown) {
+bool Browser::restore_tabs(const std::vector<State::Tab>& tabs, std::size_t shown,
+                           const StartFolder& start) {
     // Tabs written before they had a zoom of their own take the window's (apply()).
     const std::size_t window_list = pane().details.list_size();
     const std::size_t window_grid = pane().grid.size_index();
@@ -3674,14 +3773,15 @@ bool Browser::restore_tabs(const std::vector<State::Tab>& tabs, std::size_t show
     std::size_t to_show = 0;
     for (std::size_t i = 0; i < tabs.size(); ++i) {
         const State::Tab& tab = tabs[i];
-        if (!folder_there(tab.folder)) {
-            continue;  // gone meanwhile (an unplugged disk): left out
+        if (tab.folder.empty() || fs::is_trash(tab.folder)) {
+            continue;  // no folder on disk to come back to
         }
         if (restored > 0) {
             add_pane(restored);
         }
         active_ = restored;
         restore_tab(tab, window_list, window_grid);
+        drop_if_gone(pane().serial, tab.folder, start);
         if (i == shown) {
             to_show = restored;
         }
@@ -3690,6 +3790,45 @@ bool Browser::restore_tabs(const std::vector<State::Tab>& tabs, std::size_t show
     active_ = std::min(to_show, panes_.size() - 1);
     redraw_();
     return restored > 0;
+}
+
+Pane* Browser::pane_numbered(std::uint64_t serial) const {
+    const auto it =
+        std::ranges::find(panes_, serial, [](const auto& each) { return each->serial; });
+    return it == panes_.end() ? nullptr : it->get();
+}
+
+void Browser::drop_if_gone(std::uint64_t serial, const std::filesystem::path& folder,
+                           const StartFolder& start) {
+    auto there = [folder](const core::CancelToken& /*token*/) { return folder_there(folder); };
+    auto drop = [this, alive = alive_, serial, folder, start](bool found) {
+        if (!*alive) {
+            return;
+        }
+        --looking_;
+        Pane* const restored = pane_numbered(serial);
+        if (found || restored == nullptr) {
+            return;  // there, or closed meanwhile
+        }
+        // The folder itself, or where the columns stopped on the way to it.
+        const std::shared_ptr<Folder> shown = folder_of(*restored);
+        const std::filesystem::path inside =
+            shown ? folder.lexically_relative(shown->path()) : std::filesystem::path{};
+        if (inside.empty() || *inside.begin() == "..") {
+            return;  // gone elsewhere meanwhile
+        }
+        if (panes_.size() > 1) {
+            const auto at = std::ranges::find(panes_, restored, &std::unique_ptr<Pane>::get);
+            remove_tab(static_cast<std::size_t>(at - panes_.begin()), false);
+        } else {
+            open(start.folder);
+            if (start.opened) {
+                start.opened();
+            }
+        }
+    };
+    ++looking_;
+    watcher_.probe(folder, std::move(there), std::move(drop));
 }
 
 void Browser::apply(const State& state) {
@@ -3934,8 +4073,8 @@ bool Browser::loading() const {
     if (disk_usage_panel_.scanning()) {
         return true;
     }
-    if (operations_ > 0 || menu_loads_ > 0 || transfers_.pending() > 0 || quick_look_.loading() ||
-        info_pane_.loading() || status_bar_.loading()) {
+    if (operations_ > 0 || looking_ > 0 || menu_loads_ > 0 || transfers_.pending() > 0 ||
+        quick_look_.loading() || info_pane_.loading() || status_bar_.loading()) {
         return true;
     }
     switch (pane().mode) {

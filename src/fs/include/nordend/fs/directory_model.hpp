@@ -125,7 +125,8 @@ public:
     }
 
 private:
-    void moved(Listing::Moved moved);  // tells the change handler what a filter moved
+    void moved(Listing::Moved moved);     // tells the change handler what a filter moved
+    void watched(std::error_code error);  // the directory's watch is in place, or failed
     void start_load();
     void stop();
     // The trash folder: read every trash on a worker, then apply the differences.

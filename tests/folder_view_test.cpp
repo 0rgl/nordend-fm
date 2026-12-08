@@ -370,17 +370,18 @@ TEST_CASE("folder views: tabs brought back take their folders' views and orders"
                    .list_size = {},
                    .grid_icon = {}}};
     f.browser.apply(state);
-    REQUIRE(f.browser.restore_tabs(state.tabs, 0));
+    REQUIRE(f.browser.restore_tabs(state.tabs, 0, {.folder = f.dir.path, .opened = {}}));
     REQUIRE(f.settle());
     CHECK(f.browser.mode() == Mode::grid);
     CHECK(f.browser.sort_order().key == SortKey::size);
     f.browser.select_tab(1);  // columns, unfolded, in the order chosen last
     CHECK(f.browser.mode() == Mode::columns);
     CHECK(f.browser.sort_order().key == SortKey::name);
-    CHECK(f.browser.columns().column_count() >= 2);
+    // A tab in the background unfolds its columns as their watches come in.
+    CHECK(run_until(f.loop, [&] { return f.browser.columns().column_count() >= 2; }));
     f.browser.select_tab(2);  // its own view, columns, unfolded from the root
     CHECK(f.browser.mode() == Mode::columns);
-    CHECK(f.browser.columns().column_count() >= 3);
+    CHECK(run_until(f.loop, [&] { return f.browser.columns().column_count() >= 3; }));
 }
 
 TEST_CASE("folder views: turned on live, the folder shown takes its own") {

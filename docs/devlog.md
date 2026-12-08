@@ -4,6 +4,66 @@ Work log, newest first. Each entry: what was done, decisions, measurements, open
 
 ---
 
+## 2026-12-08 — Paths looked at off the loop thread
+
+**Done**
+- `inotify_add_watch()` resolves the path it is given, and on a network share that stopped
+  answering it blocks until the share does: opening a folder, unfolding the sidebar's tree, the
+  trash's `info/` folders and the scripts folder all did that on the loop thread, so the window
+  froze. `DirectoryWatcher::watch()` now returns the id at once and adds the kernel watch off
+  the loop thread; `ready(error)` reaches the caller on the loop thread with the handler already
+  in place.
+- `fs::ProbeLanes` runs those looks on one thread per mount, the mount found by the longest
+  mount point in `/proc/self/mountinfo` that holds the path (read again on its `POLLPRI`, no
+  `stat()` that could hang). A dead share stalls only the folders on it: a local folder opened
+  after it loads at once. A mount's thread starts with its first look and ends after 30 s
+  without one. The threads are detached: closing does not wait for one stuck in the kernel, and
+  once the lanes are gone a stuck look delivers nothing.
+- inotify gives a second watch on a directory the descriptor of the first. Kernel watches are
+  removed at once, and noted while watches are being added: an added watch that got a
+  descriptor removed after it was sent is added again (descriptors are not reused soon). A watch
+  dropped before it is in place removes its descriptor if nobody uses it, and its `ready` is
+  never called. The trash's `info/` folders and the scripts folders read again once their watch
+  is in place, for what changed before; the scripts keep the watches of folders still there.
+- `DirectoryModel::open()` is loading at once and lists the folder (or opens the archive, or
+  fails) once the watch says so; `FolderTree::unfold()` the same.
+- `restore_tabs()` brings every tab back at once; a tab whose folder is gone (an unplugged disk)
+  closes when the watcher's thread says so, unless it was taken elsewhere meanwhile (in the
+  columns, a stop on the way to the folder still counts as there), and the last one left opens
+  the start folder, the state then forgetting the tabs as before. Tabs are found again by a
+  number of their own, never by address. Ctrl+Shift+T, Alt+←/→ through the history and
+  `--reveal` look at their folders there first too, each on its own mount's thread (history
+  steps one at a time, the nearest first); `Browser::loading()` counts those looks, so the
+  window shows it is busy meanwhile. A second Alt+← in the same tab while the first is being
+  looked at is ignored; other tabs travel as usual.
+- A mount's thread that cannot be started (none left, stuck ones on dead mounts count) is
+  logged, and its looks wait for the next one there.
+
+**Measured** (G14 laptop, Fedora 45, in a container: a FUSE file system whose `/dead` answers
+only after 8 s; a small program, kept out of the repository, opens a `DirectoryModel` on it and
+then on a local folder, with a 10 ms timer on the loop)
+
+| | before | after |
+|---|---|---|
+| `open()` on the dead folder | 8003 ms, the loop stopped | 0.9 ms |
+| local folder opened right after | waits for the share | loaded in 0.8 ms |
+| destructors at exit | 1.0 ms | 0.4 ms |
+
+**Open**
+- The process itself still ends only when the share answers: a FUSE or `hard` NFS request
+  already sent to the server waits in the kernel, whatever the threads do. The window goes at
+  once.
+- A folder reached through a link into another mount is looked at on the link's mount.
+- The shared workers (listing, thumbnails) still read a dead share's folders and can be taken by
+  them; a listing waits behind its watch now, so that happens less.
+- Events between the kernel watch being added and its handler being in place on the loop
+  thread are dropped (a folder moved away then is not seen); the folder is listed after that.
+- While a look into a dead share hangs, Alt+←/→ in that tab waits and the window stays busy.
+- A restored tab whose folder turns out gone closes even if the user went up to a folder above
+  it meanwhile.
+
+---
+
 ## 2026-12-06 — Nordend 0.14.2
 
 **Done**

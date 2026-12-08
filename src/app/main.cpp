@@ -50,6 +50,7 @@
 #include "nordend/platform/program_output.hpp"
 #include "nordend/platform/udisks.hpp"
 #include "nordend/theme/app_icon.hpp"
+#include "nordend/theme/syntax.hpp"
 #include "nordend/theme/theme.hpp"
 #include "nordend/thumbs/cache.hpp"
 #include "nordend/ui/activation.hpp"
@@ -497,8 +498,9 @@ fs::SidebarRules sidebar_rules(const core::Config::Sidebar& sidebar) {
 }
 
 // --check-config: every problem on stderr, a one-line verdict on stdout; the scripts folder's
-// problems (issue #26) and what [sidebar] names that is not there now (a disk unplugged is no
-// mistake in the file) said too, without changing the verdict on the file.
+// problems (issue #26), what [sidebar] names that is not there now (a disk unplugged is no
+// mistake in the file) and the [syntax] colours hard to read on their page (the palette in use
+// decides it) said too, without changing the verdict on the file.
 int check_config(const std::filesystem::path& path, const core::ConfigResult& result) {
     for (const std::string& problem : result.problems) {
         std::fprintf(stderr, "%s\n", problem.c_str());
@@ -512,6 +514,14 @@ int check_config(const std::filesystem::path& path, const core::ConfigResult& re
                                                            .drives_order = sidebar.drives_order,
                                                            .drives_hidden = sidebar.drives_hidden},
                                                           fs::PlaceSources::from_environment())) {
+        std::fprintf(stderr, "%s: %s\n", path.c_str(), note.c_str());
+    }
+    if (std::getenv("NORDEND_LOG") == nullptr) {  // NOLINT(concurrency-mt-unsafe): no threads
+        log::set_level(log::Level::warn);         // the palette's problems, not where it came from
+    }
+    const theme::Theme theme{theme::default_colors_path()};
+    for (const std::string& note :
+         theme::syntax_contrast_notes(theme.palette(), result.config.syntax)) {
         std::fprintf(stderr, "%s: %s\n", path.c_str(), note.c_str());
     }
     if (!result.problems.empty()) {
@@ -725,6 +735,7 @@ int main(int argc, char** argv) {
         ui::FontSystem fonts{config.font.family, config.font.monospace};
         startup.mark("fonts");
         theme::Theme theme{theme::default_colors_path()};
+        theme.set_syntax(config.syntax);
         theme.watch(loop);
         // Without colors.toml or GTK's colours, the desktop's light/dark and accent (ROADMAP 7.4).
         std::unique_ptr<platform::DesktopPortal> portal;
@@ -887,6 +898,7 @@ int main(int argc, char** argv) {
                                  static_cast<float>(fresh.pointer.double_click_distance));
             follow_accent = fresh.icon.follow_accent;
             update_icon();
+            theme.set_syntax(fresh.syntax);  // redrawn through its change handler
             if (opener) {
                 opener->set_terminal(configured_terminal(fresh));
                 opener->set_programs(fresh.open.programs);

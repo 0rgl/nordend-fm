@@ -71,6 +71,21 @@ per_folder = false
 # edge, and fade out a second after. Read live.
 scrollbar_always_visible = false
 
+[syntax]
+# The colours of source code in Quick Look and the info pane, as "#rrggbb", and the page it is
+# drawn on. Each key is optional: a colour given is drawn exactly as written, one not given comes
+# from your theme and is made to read on the page (4.5:1). nordend --check-config warns about a
+# given colour below 4.5:1 on its page. Read live.
+# keyword = "#c678dd"
+# type = "#e5c07b"
+# string = "#98c379"
+# number = "#d19a66"
+# comment = "#7f848e"
+# function = "#61afef"
+# added = "#98c379"
+# removed = "#e06c75"
+# background = "#21252b"  # else the theme's surface_container
+
 [sidebar]
 # A folder tree under the places: a chevron unfolds a folder's subfolders. Read live.
 tree = false

@@ -617,3 +617,37 @@ TEST_CASE("actions: a broken one is left out and said so, the others load") {
     REQUIRE(plain.problems.size() == 1);
     CHECK(contains(plain.problems[0], "'action' must be a list of tables ([[action]])"));
 }
+
+TEST_CASE("syntax: colours as \"#rrggbb\", each optional; a bad one keeps the theme's") {
+    const auto none = parse("");
+    for (const auto& colour : none.config.syntax.colours) {
+        CHECK_FALSE(colour.has_value());
+    }
+    CHECK_FALSE(none.config.syntax.background.has_value());
+
+    const auto set = parse(
+        "[syntax]\nkeyword = \"#C678dd\"\nremoved = \"#e06c75\"\n"
+        "background = \"#21252b\"\n");
+    CHECK(set.problems.empty());
+    CHECK(set.config.syntax.colours[0] == 0xC678DDU);
+    CHECK(set.config.syntax.colours[7] == 0xE06C75U);
+    CHECK_FALSE(set.config.syntax.colours[4].has_value());
+    CHECK(set.config.syntax.background == 0x21252BU);
+
+    const auto wrong = parse(
+        "[syntax]\ncomment = \"#12345\"\nstring = \"98c379\"\n"
+        "type = \"#gg0000\"\nnumber = 3\nfunction = \"#61afef80\"\n"
+        "operator = \"#ffffff\"\n");
+    REQUIRE(wrong.problems.size() == 6);
+    CHECK(wrong.problems[0] ==
+          "test.toml:2:11: 'syntax.comment': \"#12345\" is not a colour \"#rrggbb\"; using the "
+          "theme's");
+    CHECK(contains(wrong.problems[1], "'syntax.string': \"98c379\" is not a colour"));
+    CHECK(contains(wrong.problems[2], "'syntax.type': \"#gg0000\" is not a colour"));
+    CHECK(contains(wrong.problems[3], "'syntax.number' must be a colour \"#rrggbb\", got"));
+    CHECK(contains(wrong.problems[4], "'syntax.function': \"#61afef80\" is not a colour"));
+    CHECK(contains(wrong.problems[5], "unknown key 'syntax.operator'"));
+    for (const auto& colour : wrong.config.syntax.colours) {
+        CHECK_FALSE(colour.has_value());
+    }
+}

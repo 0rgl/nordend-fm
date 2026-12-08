@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Nordend\n"
 "Report-Msgid-Bugs-To: https://github.com/0rgl/nordend-fm/issues\n"
-"POT-Creation-Date: 2026-12-08 14:42+0100\n"
+"POT-Creation-Date: 2026-12-08 14:59+0100\n"
 "PO-Revision-Date: 2026-11-30 12:00+0100\n"
 "Last-Translator: Nordend\n"
 "Language-Team: Nordend\n"
@@ -572,7 +572,7 @@ msgstr "arkivet är skadat: {}"
 msgid "{}: not in the archive"
 msgstr "{}: finns inte i arkivet"
 
-#: src/fs/src/extract.cpp:352 src/fs/src/transfer.cpp:1188
+#: src/fs/src/extract.cpp:352 src/fs/src/transfer.cpp:1227
 #, c++-format
 msgid "Not enough space: {} needed, {} free"
 msgstr "Inte tillräckligt med utrymme: {} behövs, {} ledigt"
@@ -685,51 +685,66 @@ msgstr "Papperskorg"
 msgid "File system"
 msgstr "Filsystem"
 
-#: src/fs/src/transfer.cpp:578 src/fs/src/transfer.cpp:587
+#: src/fs/src/transfer.cpp:588 src/fs/src/transfer.cpp:597
 msgid "changed while being copied"
 msgstr "ändrades under kopieringen"
 
-#: src/fs/src/transfer.cpp:706 src/fs/src/transfer.cpp:783
+#: src/fs/src/transfer.cpp:726 src/fs/src/transfer.cpp:811
+#: src/fs/src/transfer.cpp:1033
 msgid "a disk is mounted there: not moved"
 msgstr "en disk är monterad där: inte flyttad"
 
-#: src/fs/src/transfer.cpp:707
+#: src/fs/src/transfer.cpp:733
+#, c++-format
+msgid "it is on a disk mounted at {}: not moved"
+msgstr "ligger på en disk monterad på {}: inte flyttad"
+
+#: src/fs/src/transfer.cpp:735
 #, c++-format
 msgid "a disk is mounted in {} ({}): not moved"
 msgstr "en disk är monterad i {} ({}): inte flyttad"
 
-#: src/fs/src/transfer.cpp:717
+#: src/fs/src/transfer.cpp:745
 msgid "a folder inside a copy: not expected here"
 msgstr "en mapp i en kopia: oväntad här"
 
-#: src/fs/src/transfer.cpp:803 src/fs/src/transfer.cpp:1087
+#: src/fs/src/transfer.cpp:831 src/fs/src/transfer.cpp:1120
 msgid "a special file (device, socket, pipe): not copied"
 msgstr "en specialfil (enhet, socket, pipe): inte kopierad"
 
-#: src/fs/src/transfer.cpp:1053
+#: src/fs/src/transfer.cpp:1085
 msgid "a file has its name; a folder does not replace a file"
 msgstr "en fil har det namnet; en mapp ersätter inte en fil"
 
-#: src/fs/src/transfer.cpp:1054
+#: src/fs/src/transfer.cpp:1086
 msgid "a folder has its name; a file does not replace a folder"
 msgstr "en mapp har det namnet; en fil ersätter inte en mapp"
 
-#: src/fs/src/transfer.cpp:1102
+#: src/fs/src/transfer.cpp:1135
 #, c++-format
 msgid "{} is not a folder"
 msgstr "{} är inte en mapp"
 
-#: src/fs/src/transfer.cpp:1125
+#: src/fs/src/transfer.cpp:1158
 #, c++-format
 msgid "Cannot move {} into itself"
 msgstr "Kan inte flytta {} till sig själv"
 
-#: src/fs/src/transfer.cpp:1126
+#: src/fs/src/transfer.cpp:1159
 #, c++-format
 msgid "Cannot copy {} into itself"
 msgstr "Kan inte kopiera {} till sig själv"
 
-#: src/fs/src/transfer.cpp:1154
+#: src/fs/src/transfer.cpp:1186
+#, c++-format
+msgid ""
+"“{}” cannot be moved to another disk: a disk is mounted at its sidecar “{}”. "
+"Unmount it first."
+msgstr ""
+"”{}” kan inte flyttas till en annan disk: en disk är monterad på dess "
+"sidofil ”{}”. Avmontera den först."
+
+#: src/fs/src/transfer.cpp:1191
 #, c++-format
 msgid ""
 "“{}” cannot be moved to another disk: a disk is mounted there. Unmount it "
@@ -738,7 +753,7 @@ msgstr ""
 "”{}” kan inte flyttas till en annan disk: en disk är monterad där. Avmontera "
 "den först."
 
-#: src/fs/src/transfer.cpp:1158
+#: src/fs/src/transfer.cpp:1196
 #, c++-format
 msgid ""
 "“{}” cannot be moved to another disk: a disk is mounted in it ({}). Unmount "
@@ -747,7 +762,7 @@ msgstr ""
 "”{}” kan inte flyttas till en annan disk: en disk är monterad i den ({}). "
 "Avmontera den först."
 
-#: src/fs/src/transfer.cpp:1228 src/views/src/format.cpp:16
+#: src/fs/src/transfer.cpp:1267 src/views/src/format.cpp:16
 #, c++-format
 msgid "{} byte"
 msgid_plural "{} bytes"

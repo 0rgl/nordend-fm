@@ -4,6 +4,23 @@ Work log, newest first. Each entry: what was done, decisions, measurements, open
 
 ---
 
+## 2026-12-08 — Clearer refusals for a move with a mount, and less work
+
+**Done**
+- A file in a merged folder that is itself mounted said a disk was mounted in the file; it now
+  says the file is on a disk mounted at the folder. A photo whose darktable sidecar is a mount
+  names the sidecar instead of saying a disk is mounted in the photo. Two new texts, in all
+  eight languages.
+- The mount table is read only once a move copies: from the start between disks, or at the first
+  rename refused with `EXDEV`. A move on one disk, the common case, no longer reads
+  `/proc/self/mountinfo` at all.
+- With a mount under the request's folder, each item's folders were resolved with
+  `weakly_canonical()` twice (before the move and as it was copied). A move only goes into real
+  folders under the request's, so their paths are now mapped onto the resolved request folder
+  without a system call.
+
+---
+
 ## 2026-12-08 — A move between disks leaves mounted disks alone
 
 **Done**

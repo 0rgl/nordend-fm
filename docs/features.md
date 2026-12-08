@@ -311,6 +311,13 @@ README's [What's next](../README.md#whats-next).
     item is refused before anything moves ("“Trip” cannot be moved to another disk: a disk is
     mounted in it (…). Unmount it first."), and a mount made meanwhile is left where it is. A
     copy takes what is there, as `cp` does; a move on one disk takes the mount along;
+  - nothing goes into a folder where `/etc/fstab` mounts a share or a disk that is not mounted
+    (one that failed at boot with `nofail`, a `noauto` one, an automount whose mount failed):
+    a copy, a move, a drop or an extraction there is refused ("//nas/photos is not mounted at
+    /mnt/nas: nothing was written there"), as anything written would land on the disk beneath;
+    the folder, and any folder under it, shows "Nothing is mounted at /mnt/nas: //nas/photos is
+    not mounted" instead of what is on the disk beneath, and nothing is made, pasted or dropped
+    into it;
   - dates (to the nanosecond), permissions and symbolic links are kept, and darktable sidecars
     travel with their photo, even under a new name;
   - cut files fade until pasted (Escape keeps them where they are);

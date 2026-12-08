@@ -1125,6 +1125,10 @@ bool Engine::place(const std::filesystem::path& source, const std::filesystem::p
 TransferResult Engine::run() {
     const TransferRequest& r = request_;
     moving_ = r.kind == TransferKind::move;
+    if (const std::optional<FstabMount> missing = missing_mount(r.fstab, r.destination)) {
+        result_.refused = unmounted_text(*missing);
+        return finished();
+    }
     const std::optional<struct stat> from = folder_status_of(r.source);
     std::optional<struct stat> to = folder_status_of(r.destination);
     if (!to && r.make_destination) {

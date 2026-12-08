@@ -850,3 +850,27 @@ TEST_CASE("transfer: a move between disks never carries a mounted disk's files o
     CHECK(result.placed == Names{"Trip", "notes.txt"});
     CHECK(fs::exists(t.to / "Trip" / "deep" / "b.jpg"));
 }
+
+TEST_CASE("transfer: nothing goes into a folder where fstab mounts something and nothing is") {
+    Tree t;
+    const TempDir elsewhere;
+    const fs::path fstab = elsewhere.path / "fstab";
+    std::ofstream{fstab} << "//nas/photos " << t.to.string() << " cifs nofail 0 0\n";
+    fs::create_directories(t.to / "2026");
+    for (const TransferKind kind : {TransferKind::copy, TransferKind::move}) {
+        for (const fs::path& destination : {t.to, t.to / "2026"}) {
+            CAPTURE(destination);
+            const TransferRequest request{.kind = kind,
+                                          .source = t.from,
+                                          .names = {"notes.txt", "Trip"},
+                                          .destination = destination,
+                                          .fstab = fstab};
+            const TransferResult result = nordend::fs::run_transfer(request, {}, {});
+            CHECK(result.refused == std::format("//nas/photos is not mounted at {}: nothing was "
+                                                "written there",
+                                                t.to.string()));
+            CHECK(listing(t.to) == Names{"2026"});
+            CHECK(fs::exists(t.from / "notes.txt"));
+        }
+    }
+}

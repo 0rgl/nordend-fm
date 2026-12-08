@@ -12,6 +12,7 @@
 
 #include "nordend/core/i18n.hpp"
 #include "nordend/fs/operations.hpp"
+#include "nordend/fs/places.hpp"
 
 namespace nordend::fs {
 namespace {
@@ -166,6 +167,11 @@ std::string link_name(std::string_view name, bool folder, bool own_folder, int n
 TransferResult run_link(const TransferRequest& request, const core::CancelToken& token,
                         const TransferCallbacks& callbacks) {
     TransferResult result;
+    if (const std::optional<FstabMount> missing =
+            missing_mount(request.fstab, request.destination)) {
+        result.refused = unmounted_text(*missing);
+        return result;
+    }
     // The folder chosen is followed as a copy follows it (a link to another disk); the links made
     // under it never are.
     const Fd folder{::open(request.destination.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC)};

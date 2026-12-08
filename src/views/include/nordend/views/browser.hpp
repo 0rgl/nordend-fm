@@ -465,6 +465,9 @@ public:
     // Ctrl+Shift+N: makes "New Folder" (or "New Folder 2"...) in the folder shown, puts the cursor
     // on it and edits its name.
     void new_folder();
+    // The folder shown could not be listed (gone, unreadable, or nothing mounted where fstab
+    // mounts something): says why and true, so nothing is made or pasted into it.
+    bool refuse_writing(const Folder& folder);
 
     // Ctrl+C, Ctrl+X: the selection (or the entry under the cursor) is what Ctrl+V will copy or
     // move.

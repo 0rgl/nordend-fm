@@ -24,6 +24,7 @@
 
 #include "nordend/core/i18n.hpp"
 #include "nordend/fs/operations.hpp"
+#include "nordend/fs/places.hpp"
 
 namespace nordend::fs {
 namespace {
@@ -757,6 +758,12 @@ private:
 
 TransferResult run_compress(const TransferRequest& request, const core::CancelToken& token,
                             const TransferCallbacks& callbacks) {
+    if (const std::optional<FstabMount> missing =
+            missing_mount(request.fstab, request.destination)) {
+        TransferResult result;
+        result.refused = unmounted_text(*missing);
+        return result;
+    }
     return Compressor{request, token, callbacks}.run();
 }
 

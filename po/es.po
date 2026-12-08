@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Nordend\n"
 "Report-Msgid-Bugs-To: https://github.com/0rgl/nordend-fm/issues\n"
-"POT-Creation-Date: 2026-12-08 18:27+0100\n"
+"POT-Creation-Date: 2026-12-08 20:38+0100\n"
 "PO-Revision-Date: 2026-11-30 13:51+0100\n"
 "Last-Translator: Nordend\n"
 "Language-Team: Nordend\n"
@@ -553,7 +553,7 @@ msgstr "{}: ya no está en la papelera"
 msgid "{}: a disk is mounted there"
 msgstr "{}: hay un disco montado ahí"
 
-#: src/fs/src/erase.cpp:322
+#: src/fs/src/erase.cpp:327
 #, c++-format
 msgid "{}: a disk is mounted in it"
 msgstr "{}: tiene un disco montado dentro"
@@ -581,7 +581,7 @@ msgstr "el archivo comprimido está dañado: {}"
 msgid "{}: not in the archive"
 msgstr "{}: no está en el archivo comprimido"
 
-#: src/fs/src/extract.cpp:358 src/fs/src/transfer.cpp:1232
+#: src/fs/src/extract.cpp:358 src/fs/src/transfer.cpp:1439
 #, c++-format
 msgid "Not enough space: {} needed, {} free"
 msgstr "Espacio insuficiente: se necesitan {}, hay {} libres"
@@ -700,57 +700,57 @@ msgstr "Papelera"
 msgid "File system"
 msgstr "Sistema de archivos"
 
-#: src/fs/src/transfer.cpp:588 src/fs/src/transfer.cpp:597
+#: src/fs/src/transfer.cpp:785 src/fs/src/transfer.cpp:794
 msgid "changed while being copied"
 msgstr "cambió durante la copia"
 
-#: src/fs/src/transfer.cpp:727 src/fs/src/transfer.cpp:812
-#: src/fs/src/transfer.cpp:1034
+#: src/fs/src/transfer.cpp:934 src/fs/src/transfer.cpp:1019
+#: src/fs/src/transfer.cpp:1241
 msgid "a disk is mounted there: not moved"
 msgstr "hay un disco montado ahí: no se movió"
 
-#: src/fs/src/transfer.cpp:734
+#: src/fs/src/transfer.cpp:941
 #, c++-format
 msgid "it is on a disk mounted at {}: not moved"
 msgstr "está en un disco montado en {}: no se movió"
 
-#: src/fs/src/transfer.cpp:736
+#: src/fs/src/transfer.cpp:943
 #, c++-format
 msgid "a disk is mounted in {} ({}): not moved"
 msgstr "hay un disco montado en {} ({}): no se movió"
 
-#: src/fs/src/transfer.cpp:746
+#: src/fs/src/transfer.cpp:953
 msgid "a folder inside a copy: not expected here"
 msgstr "una carpeta dentro de una copia: no se esperaba aquí"
 
-#: src/fs/src/transfer.cpp:832 src/fs/src/transfer.cpp:1121
+#: src/fs/src/transfer.cpp:1039 src/fs/src/transfer.cpp:1328
 msgid "a special file (device, socket, pipe): not copied"
 msgstr "un archivo especial (dispositivo, socket, tubería): no copiado"
 
-#: src/fs/src/transfer.cpp:1086
+#: src/fs/src/transfer.cpp:1293
 msgid "a file has its name; a folder does not replace a file"
 msgstr "un archivo tiene ese nombre; una carpeta no reemplaza un archivo"
 
-#: src/fs/src/transfer.cpp:1087
+#: src/fs/src/transfer.cpp:1294
 msgid "a folder has its name; a file does not replace a folder"
 msgstr "una carpeta tiene ese nombre; un archivo no reemplaza una carpeta"
 
-#: src/fs/src/transfer.cpp:1140
+#: src/fs/src/transfer.cpp:1347
 #, c++-format
 msgid "{} is not a folder"
 msgstr "{} no es una carpeta"
 
-#: src/fs/src/transfer.cpp:1163
+#: src/fs/src/transfer.cpp:1370
 #, c++-format
 msgid "Cannot move {} into itself"
 msgstr "No se puede mover {} dentro de sí mismo"
 
-#: src/fs/src/transfer.cpp:1164
+#: src/fs/src/transfer.cpp:1371
 #, c++-format
 msgid "Cannot copy {} into itself"
 msgstr "No se puede copiar {} dentro de sí mismo"
 
-#: src/fs/src/transfer.cpp:1191
+#: src/fs/src/transfer.cpp:1398
 #, c++-format
 msgid ""
 "“{}” cannot be moved to another disk: a disk is mounted at its sidecar “{}”. "
@@ -759,7 +759,7 @@ msgstr ""
 "No se puede mover «{}» a otro disco: hay un disco montado en su archivo "
 "complementario «{}». Desmóntelo primero."
 
-#: src/fs/src/transfer.cpp:1196
+#: src/fs/src/transfer.cpp:1403
 #, c++-format
 msgid ""
 "“{}” cannot be moved to another disk: a disk is mounted there. Unmount it "
@@ -768,7 +768,7 @@ msgstr ""
 "No se puede mover «{}» a otro disco: hay un disco montado ahí. Desmóntelo "
 "primero."
 
-#: src/fs/src/transfer.cpp:1201
+#: src/fs/src/transfer.cpp:1408
 #, c++-format
 msgid ""
 "“{}” cannot be moved to another disk: a disk is mounted in it ({}). Unmount "
@@ -777,7 +777,7 @@ msgstr ""
 "No se puede mover «{}» a otro disco: tiene un disco montado dentro ({}). "
 "Desmóntelo primero."
 
-#: src/fs/src/transfer.cpp:1272 src/views/src/format.cpp:16
+#: src/fs/src/transfer.cpp:1479 src/views/src/format.cpp:16
 #, c++-format
 msgid "{} byte"
 msgid_plural "{} bytes"
@@ -2150,7 +2150,7 @@ msgstr "No se pudo expulsar «{}»: {}"
 msgid "“{}” can be unplugged now"
 msgstr "«{}» ya se puede desconectar"
 
-#: src/views/src/browser.cpp:6062 src/views/src/browser.cpp:6739
+#: src/views/src/browser.cpp:6062 src/views/src/browser.cpp:6741
 msgid "A terminal cannot open inside an archive"
 msgstr "No se puede abrir un terminal dentro de un archivo comprimido"
 
@@ -2158,7 +2158,7 @@ msgstr "No se puede abrir un terminal dentro de un archivo comprimido"
 msgid "Nothing is being copied, moved or deleted"
 msgstr "No se está copiando, moviendo ni eliminando nada"
 
-#: src/views/src/browser.cpp:6220 src/views/src/browser.cpp:6735
+#: src/views/src/browser.cpp:6220 src/views/src/browser.cpp:6737
 msgid "Restore it first to open it"
 msgstr "Restáurelo primero para abrirlo"
 
@@ -2208,7 +2208,7 @@ msgstr "¿Reemplazar «{}»?"
 msgid "A file with this name is already in {}."
 msgstr "Ya hay un archivo con este nombre en {}."
 
-#: src/views/src/browser.cpp:6630 src/views/src/browser.cpp:6696
+#: src/views/src/browser.cpp:6630 src/views/src/browser.cpp:6698
 msgid "Replace"
 msgstr "Reemplazar"
 
@@ -2216,36 +2216,41 @@ msgstr "Reemplazar"
 msgid "The application writes its file over it."
 msgstr "La aplicación escribe su archivo encima."
 
-#: src/views/src/browser.cpp:6691
+#: src/views/src/browser.cpp:6643
+#, c++-format
+msgid "Still waiting for {} to answer"
+msgstr "Todavía esperando a que responda {}"
+
+#: src/views/src/browser.cpp:6693
 #, c++-format
 msgid "“{}” already in {}."
 msgstr "«{}» ya está en {}."
 
-#: src/views/src/browser.cpp:6692
+#: src/views/src/browser.cpp:6694
 #, c++-format
 msgid "“{}” and {} more already in {}."
 msgstr "«{}» y {} más ya están en {}."
 
-#: src/views/src/browser.cpp:6695
+#: src/views/src/browser.cpp:6697
 #, c++-format
 msgid "Replace a file?"
 msgid_plural "Replace {} files?"
 msgstr[0] "¿Reemplazar un archivo?"
 msgstr[1] "¿Reemplazar {} archivos?"
 
-#: src/views/src/browser.cpp:6702
+#: src/views/src/browser.cpp:6704
 msgid "The application writes its files over them."
 msgstr "La aplicación escribe sus archivos encima."
 
-#: src/views/src/browser.cpp:6710
+#: src/views/src/browser.cpp:6712
 msgid "Choose one file"
 msgstr "Elija un archivo"
 
-#: src/views/src/browser.cpp:6710
+#: src/views/src/browser.cpp:6712
 msgid "Choose one folder"
 msgstr "Elija una carpeta"
 
-#: src/views/src/browser.cpp:6715
+#: src/views/src/browser.cpp:6717
 msgid "What is inside an archive cannot be chosen"
 msgstr "No se puede elegir lo que hay dentro de un archivo comprimido"
 

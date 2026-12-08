@@ -6639,9 +6639,11 @@ void Browser::save_pick() {
 
 void Browser::when_mounted(const std::filesystem::path& folder, std::function<void()> then) {
     if (pick_asking_) {
+        // A share that does not answer holds the question: say so, Cancel still closes.
+        show_message(core::trf("Still waiting for {} to answer", pick_asking_->string()), false);
         return;
     }
-    pick_asking_ = true;
+    pick_asking_ = folder;
     pool_.submit(
         core::Priority::visible,
         [folder](const core::CancelToken& /*token*/) {
@@ -6652,7 +6654,7 @@ void Browser::when_mounted(const std::filesystem::path& folder, std::function<vo
             if (!*alive) {
                 return;
             }
-            pick_asking_ = false;
+            pick_asking_.reset();
             if (!pick_) {
                 return;
             }

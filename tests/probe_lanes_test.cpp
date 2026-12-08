@@ -113,3 +113,50 @@ TEST_CASE("probes: looks on one mount come back in order, a cancelled one not at
     REQUIRE(run_until(loop, [&] { return got.size() == 4; }));
     CHECK(got == std::vector<int>{0, 1, 3, 4});
 }
+
+TEST_CASE("probes: a link to another mount is followed by name only, its look goes there") {
+    const TempDir dir;
+    std::filesystem::create_directory(dir.path / "real");
+    std::filesystem::create_directory_symlink("/mnt/dead/photos", dir.path / "NAS");  // ~/NAS
+    std::filesystem::create_directory_symlink("real", dir.path / "here");
+    const std::vector<std::filesystem::path> mounts{"/mnt/my disk", "/mnt/dead"};
+    const auto leaves = [&](const std::filesystem::path& path,
+                            const std::filesystem::path& point) -> std::filesystem::path {
+        const auto found = ProbeLanes::leaves_mount(ProbeLanes::start(path, point), point, mounts);
+        return found ? found->done / found->rest : std::filesystem::path{};
+    };
+    CHECK(leaves(dir.path / "NAS" / "2026", "/") == "/mnt/dead/photos/2026");
+    CHECK(leaves(dir.path / "here" / "x", "/").empty());
+    CHECK(leaves(dir.path / "missing" / "x", "/").empty());
+    CHECK(leaves("trash:///", "/").empty());
+    // On a mount below "/", the folders down to it are not taken for another mount's.
+    CHECK(leaves("/mnt/dead/x", "/mnt/dead").empty());
+    CHECK(leaves("/mnt/dead", "/mnt/dead").empty());
+    // Handed over at a name that is a link, the next lane reads it before going on.
+    const auto handed =
+        ProbeLanes::leaves_mount({.done = dir.path / "NAS", .rest = "2026"}, "/", mounts);
+    CHECK((handed ? handed->done / handed->rest : std::filesystem::path{}) ==
+          "/mnt/dead/photos/2026");
+
+    // The look through the link waits on the dead share's thread, not on the home disk's.
+    EventLoop loop;
+    auto lanes = std::make_unique<ProbeLanes>(loop, dir.write("mountinfo", kMounts));
+    std::promise<void> answer;
+    const std::shared_future<void> answered = answer.get_future().share();
+    bool stuck_done = false;
+    bool local_done = false;
+    lanes->submit(
+        dir.path / "NAS",
+        [answered](const CancelToken& /*token*/) {
+            answered.wait();
+            return 1;
+        },
+        [&](int /*value*/) { stuck_done = true; });
+    lanes->submit(
+        dir.path / "here", [](const CancelToken& /*token*/) { return 2; },
+        [&](int /*value*/) { local_done = true; });
+    REQUIRE(run_until(loop, [&] { return local_done; }));
+    CHECK_FALSE(stuck_done);
+    answer.set_value();
+    REQUIRE(run_until(loop, [&] { return stuck_done; }));
+}

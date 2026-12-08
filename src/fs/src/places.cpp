@@ -12,6 +12,7 @@
 #include <mutex>
 #include <optional>
 #include <poll.h>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <sys/stat.h>
@@ -24,6 +25,7 @@
 #include "nordend/core/file.hpp"
 #include "nordend/core/i18n.hpp"
 #include "nordend/core/log.hpp"
+#include "nordend/fs/measure.hpp"
 #include "nordend/fs/trash.hpp"
 
 namespace nordend::fs {
@@ -450,7 +452,7 @@ std::optional<std::array<std::string_view, 4>> fstab_fields(std::string_view lin
         }
         pos = end;
     }
-    if (count < fields.size()) {
+    if (count < 3) {  // the options may be left out: "defaults"
         return std::nullopt;
     }
     return fields;
@@ -485,10 +487,10 @@ std::vector<FstabMount> fstab_mounts(std::string_view fstab) {
     for_each_line(fstab, [&](std::string_view line) {
         // Swap is no folder, and what lives in memory is gone at the next boot anyway: only disks
         // and shares, whose files must not land beneath them.
-        static constexpr std::array<std::string_view, 17> kNotDisks{
-            "swap",     "tmpfs",  "ramfs",   "proc",       "sysfs",   "devtmpfs",
-            "devpts",   "cgroup", "cgroup2", "securityfs", "debugfs", "tracefs",
-            "efivarfs", "bpf",    "mqueue",  "hugetlbfs",  "configfs"};
+        static constexpr std::array<std::string_view, 18> kNotDisks{
+            "swap",     "ignore",   "tmpfs",  "ramfs",   "proc",       "sysfs",
+            "devtmpfs", "devpts",   "cgroup", "cgroup2", "securityfs", "debugfs",
+            "tracefs",  "efivarfs", "bpf",    "mqueue",  "hugetlbfs",  "configfs"};
         const std::optional<std::array<std::string_view, 4>> fields = fstab_fields(line);
         if (!fields || std::ranges::find(kNotDisks, (*fields)[2]) != kNotDisks.end()) {
             return;
@@ -501,7 +503,9 @@ std::vector<FstabMount> fstab_mounts(std::string_view fstab) {
         if (!point.is_absolute() || point == point.root_path()) {
             return;
         }
-        out.push_back({.source = octal_decode((*fields)[0]), .point = std::move(point)});
+        out.push_back({.source = octal_decode((*fields)[0]),
+                       .point = std::move(point),
+                       .type = std::string{(*fields)[2]}});
     });
     return out;
 }
@@ -556,12 +560,37 @@ std::vector<std::pair<FstabMount, std::filesystem::path>> fstab_above(
                   .modified = info.st_mtim,
                   .size = info.st_size,
                   .mounts = {}};
-        for (FstabMount& mount : fstab_mounts(core::read_text_file(fstab, 1U << 20U).text)) {
-            std::error_code error;
-            const std::filesystem::path parent =
-                std::filesystem::weakly_canonical(mount.point.parent_path(), error);
-            std::filesystem::path resolved =
-                error ? mount.point : (parent / mount.point.filename()).lexically_normal();
+        std::vector<FstabMount> mounts = fstab_mounts(core::read_text_file(fstab, 1U << 20U).text);
+        const auto depth = [](const std::filesystem::path& path) {
+            return std::distance(path.begin(), path.end());
+        };
+        std::ranges::sort(mounts, {}, [&](const FstabMount& mount) { return depth(mount.point); });
+        for (FstabMount& mount : mounts) {
+            // One in a share fstab mounts follows the share's resolved point: nothing in it is
+            // looked at, as a share that does not answer would hang the worker. On a disk, links
+            // between the two are resolved as mount(8) does.
+            std::filesystem::path resolved;
+            for (const auto& [other, other_resolved] : made.mounts | std::views::reverse) {
+                if (!is_network_fs_type(other.type)) {
+                    continue;
+                }
+                for (const std::filesystem::path& at : {other.point, other_resolved}) {
+                    if (mount.point != at && inside(mount.point, at)) {
+                        resolved = other_resolved / mount.point.lexically_relative(at);
+                        break;
+                    }
+                }
+                if (!resolved.empty()) {
+                    break;
+                }
+            }
+            if (resolved.empty()) {
+                std::error_code error;
+                const std::filesystem::path parent =
+                    std::filesystem::weakly_canonical(mount.point.parent_path(), error);
+                resolved =
+                    error ? mount.point : (parent / mount.point.filename()).lexically_normal();
+            }
             made.mounts.emplace_back(std::move(mount), std::move(resolved));
         }
         std::ranges::sort(made.mounts, [](const auto& a, const auto& b) {

@@ -1036,6 +1036,10 @@ private:
     void save_pick();
     // Saving several: the names into folder (asking before replacing any).
     void save_files_into(const std::filesystem::path& folder);
+    void save_files_mounted(const std::filesystem::path& folder);
+    // Saving goes on with then once fstab has been asked about folder on a worker (a share
+    // unmounted since it was listed); one question at a time.
+    void when_mounted(const std::filesystem::path& folder, std::function<void()> then);
     void apply_pick_filter();
     void update_pick_items();
     void sync_save_filter_from_name();
@@ -1204,6 +1208,7 @@ private:
     std::function<void()> quit_;
     std::function<void()> cancel_;
     std::optional<Pick> pick_;
+    bool pick_asking_{false};  // when_mounted() waits for its worker
     Chosen chosen_;
     fs::Listing::Only only_;            // what the chooser's filter lets the views list
     std::uint64_t menu_generation_{0};  // a submenu found late fills only the menu it was for

@@ -319,8 +319,9 @@ README's [What's next](../README.md#whats-next).
     a copy, a move, a drop or an extraction there is refused ("//nas/photos is not mounted at
     /mnt/nas: nothing was written there"), as anything written would land on the disk beneath;
     the folder, and any folder under it, shows "Nothing is mounted at /mnt/nas: //nas/photos is
-    not mounted" instead of what is on the disk beneath, and nothing is made, pasted or dropped
-    into it;
+    not mounted" instead of what is on the disk beneath, and nothing is made, pasted, dropped
+    or saved from another application's file chooser into it; New Folder and New File ask
+    again on the worker, for a share unmounted while its folder is shown;
   - dates (to the nanosecond), permissions and symbolic links are kept, and darktable sidecars
     travel with their photo, even under a new name;
   - cut files fade until pasted (Escape keeps them where they are);

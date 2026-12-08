@@ -431,21 +431,21 @@ TEST_CASE("pick: saving, the name typed into the folder shown, asked before repl
     f.type("sea");
     CHECK(f.browser.pick_bar().name() == "sea.jpg");
     f.press(XKB_KEY_Return);
-    REQUIRE(f.chosen.size() == 1);
+    REQUIRE(run_until(f.loop, [&f] { return f.chosen.size() == 1; }));  // fstab asked first
     CHECK(f.chosen[0] == std::vector<stdfs::path>{f.root / "sea.jpg"});
 
     // A name already there: a card first; Escape there keeps the chooser open.
     f.press(XKB_KEY_a, {.ctrl = true});
     f.type("a.jpg");
     f.press(XKB_KEY_Return);
+    REQUIRE(run_until(f.loop, [&f] { return f.browser.confirm_dialog().is_open(); }));
     CHECK(f.chosen.size() == 1);
-    REQUIRE(f.browser.confirm_dialog().is_open());
     CHECK(f.browser.confirm_dialog().title() == "Replace \u201ca.jpg\u201d?");
     f.press(XKB_KEY_Escape);
     CHECK_FALSE(f.browser.confirm_dialog().is_open());
     CHECK(f.cancelled == 0);
     f.press(XKB_KEY_Return);
-    REQUIRE(f.browser.confirm_dialog().is_open());
+    REQUIRE(run_until(f.loop, [&f] { return f.browser.confirm_dialog().is_open(); }));
     f.press(XKB_KEY_Return);  // Replace
     REQUIRE(f.chosen.size() == 2);
     CHECK(f.chosen[1] == std::vector<stdfs::path>{f.root / "a.jpg"});
@@ -531,7 +531,8 @@ TEST_CASE("pick: saving several files, into the folder chosen, asked once for th
     CHECK_FALSE(f.browser.pick_bar().saving());  // no name field: the names are given
     CHECK(names(*f.shown()) == std::vector<std::string>{"photos"});
     f.browser.accept_pick();  // nothing under the cursor: the folder shown
-    REQUIRE(f.browser.confirm_dialog().is_open());
+    // fstab is asked about the folder on a worker first.
+    REQUIRE(run_until(f.loop, [&f] { return f.browser.confirm_dialog().is_open(); }));
     CHECK(f.browser.confirm_dialog().title() == "Replace 2 files?");
     f.press(XKB_KEY_Return);
     REQUIRE(f.chosen.size() == 1);
@@ -540,8 +541,8 @@ TEST_CASE("pick: saving several files, into the folder chosen, asked once for th
     // Into a folder without any of them: no question.
     f.cursor_on("photos");
     f.browser.accept_pick();
+    REQUIRE(run_until(f.loop, [&f] { return f.chosen.size() == 2; }));
     CHECK_FALSE(f.browser.confirm_dialog().is_open());
-    REQUIRE(f.chosen.size() == 2);
     CHECK(f.chosen[1].front() == f.root / "photos" / "a.jpg");
 }
 
@@ -780,7 +781,7 @@ TEST_CASE("pick: saving updates extension with filter, switches filter on type a
     f.press(XKB_KEY_a, {.ctrl = true});
     f.type("untitled");
     f.press(XKB_KEY_Return);
-    REQUIRE(f.chosen.size() == 1);
+    REQUIRE(run_until(f.loop, [&f] { return f.chosen.size() == 1; }));
     CHECK(f.chosen[0] == std::vector<stdfs::path>{f.root / "untitled.png"});
     CHECK(f.filters[0] == 0);
 }

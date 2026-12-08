@@ -124,6 +124,7 @@ struct UserDir {
 struct FstabMount {
     std::string source;
     std::filesystem::path point;
+    std::string type{};  // NOLINT(readability-redundant-member-init): GCC wants one
 };
 
 // fstab's mounts, their points absolute and normalised, octal escapes decoded; "/", swap and the

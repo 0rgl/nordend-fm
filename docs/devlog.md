@@ -4,6 +4,30 @@ Work log, newest first. Each entry: what was done, decisions, measurements, open
 
 ---
 
+## 2026-12-08 — What the fstab check missed
+
+**Done**
+- The file chooser of other applications could still save under a point with nothing mounted:
+  Save, of one file or several, asks `missing_mount()` on a worker first, one question at a
+  time, so a second Enter while a share is slow to answer does not hand the choice over twice.
+- New Folder and New File ask `missing_mount()` on their worker too, so a share unmounted while
+  its folder is shown gets the same refusal instead of a folder on the disk beneath.
+- Paste, New Folder and New File were refused in any folder shown for an error, a write-only
+  one (0733, a drop box) included, which took files before. Only ENODEV, nothing mounted, is
+  refused now; the other errors are left to the operation.
+- A point inside a network share fstab mounts follows the share's resolved path instead of
+  `weakly_canonical()` on its parent: a share that does not answer no longer hangs the workers
+  when fstab is read. Under a local disk, links are still resolved, as mount(8) does.
+- `ignore` entries are left out like swap, and a line without its options ("defaults") counts.
+
+**Open**
+- A share whose point is written through a link, with a mount under its resolved path at the
+  same depth, may still be resolved with `weakly_canonical()` first; so is a share of the
+  generic `fuse` type (`sshfs#...`). As before this change, a share that does not answer can
+  then hold a worker while fstab is read.
+
+---
+
 ## 2026-12-08 — A copy is done when its disk has it
 
 **Done**

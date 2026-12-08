@@ -102,26 +102,41 @@ had it all (`syncfs`); `--cancel-after S` cancels. Script and logs:
 | Case | Before: done | Before: on the disk | After: done | After: on the disk |
 |---|---:|---:|---:|---:|
 | one 512 MiB file, copy | 51.2 s | +0.003 s | 51.2 s | +0.002 s |
-| 50 x 10 MiB, copy | **0.028 s** | **+50 s** | 50.0 s | +0.001 s |
+| 50 x 10 MiB, copy | **0.028 s** | **+50 s** | 49.9 s | +0.002 s |
 | 50 x 10 MiB, move | 49.9 s | +0.001 s | 49.9 s | +0.001 s |
 | 512 MiB, cancelled after 10 s | 11.2 s | +0.004 s | 11.2 s | +0.004 s |
-| 50 x 10 MiB, cancelled after 2 s | could not be (done at 0.03 s) | | 5.9 s, 6 files | +0.002 s |
+| 50 x 10 MiB, cancelled after 2 s | could not be (done at 0.03 s) | | 7.9 s, 8 files | +0.002 s |
 
 Files of 64 MiB and more already paced themselves (#81), and a move syncs each file. A copy of
 smaller files ended in the page cache: the progress bar reached the end at once and the disk
-needed 50 s more. Now a copier takes room for a file's bytes before writing it, waiting for the
-oldest files while 64 MiB (files being copied included) or 64 files wait for the disk; each
-file's writeback starts when it is renamed, and the end waits for the rest and `syncfs`. A
-cancel waits for nothing: the 4 s after it are the kernel finishing writeback already started
-on the files the cancel deletes.
+needed 50 s more. Now each file's writeback starts when it is renamed, and before a copier takes
+the next file it waits for the oldest while 64 MiB (files being copied included) or 64 files wait
+for the disk, and for a file being copied to be added while 128 MiB are in flight; never for one
+being written. The end waits for the rest, and a removable disk or one with FAT, exFAT or NTFS is
+synced whole (`syncfs`). A cancel waits for nothing: the 6 s after it are the files in flight
+and the kernel finishing writeback already started on the files the cancel deletes.
+
+Reading and writing at once: 10 RAW-sized files of 40 MiB copied on a disk reading and writing
+20 MB/s each (`--device-read-bps` and `--device-write-bps`, the source dropped from the cache).
+And a copy of one small file while another program has 1 GiB still to write on a disk writing
+100 MB/s (`nordend-plans/testbox/paced2/`):
+
+| Case | `cp` + `sync` | Before | After |
+|---|---:|---:|---:|
+| 10 x 40 MiB | 40.0 s | 40.3 s | **27.3 s** |
+| one small file, the disk busy | | 10.2 s | **0.009 s** |
+
+Before, a copier waited for files still being copied, so reading the next file never overlapped
+writing the last, and every copy ended with `syncfs`, which waits for every program's writes on
+that disk; an internal disk with a journal is no longer synced whole.
 
 The same copies on the unthrottled NVMe (three runs each, the last below; "on the disk" is
 the time from the start until `syncfs` returned):
 
 | Case | Before: done | Before: on the disk | After: done | After: on the disk |
 |---|---:|---:|---:|---:|
-| 5000 x 16 KiB | 0.066 s | 0.083 s | 0.079 s | 0.080 s |
-| 100 x 10 MiB | 0.055 s | 0.142 s | 0.082 s | 0.083 s |
+| 5000 x 16 KiB | 0.070 s | 0.086 s | 0.074 s | 0.077 s |
+| 100 x 10 MiB | 0.055 s | 0.140 s | 0.081 s | 0.083 s |
 
 ### 2026-11-29: copies and the page cache (#81)
 

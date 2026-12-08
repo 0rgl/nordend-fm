@@ -307,9 +307,10 @@ README's [What's next](../README.md#whats-next).
     nothing behind;
   - moving off another disk (an SD card, a USB drive) deletes the original only after its copy is
     flushed to disk;
-  - a copy is done when its disk has it: files are written out as the copy goes, at most 64 MiB
+  - a copy is done when its disk has it: files are written out as the copy goes, at most 128 MiB
     behind, so the progress on a USB stick follows the stick, a cancel stops within seconds,
-    and the stick can be pulled out when the bar ends;
+    and the stick can be pulled out when the bar ends (a USB or SD disk, and FAT, exFAT or NTFS,
+    is synced whole at the end; an internal disk never waits for other programs' writes);
   - a move between disks never carries off what another disk has mounted in a folder: such an
     item is refused before anything moves ("“Trip” cannot be moved to another disk: a disk is
     mounted in it (…). Unmount it first."), and a mount made meanwhile is left where it is. A

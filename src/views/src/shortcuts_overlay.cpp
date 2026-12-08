@@ -139,8 +139,7 @@ void ShortcutsOverlay::open() {
 void ShortcutsOverlay::close() {
     if (open_) {
         open_ = false;
-        scroll_bar_.release();
-        scroll_bar_.set_hovered(false);
+        scroll_bar_.reset();
         redraw_();
     }
 }
@@ -296,7 +295,7 @@ void ShortcutsOverlay::draw(ui::Renderer& renderer, const ui::Rect& bounds,
         }
     }
     renderer.pop_clip();
-    scroll_bar_.place(list_, scroller_);
+    scroll_bar_.place(list_, scroller_, now);
     scroll_bar_.draw(renderer, palette);
     renderer.pop_clip();
 }

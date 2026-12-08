@@ -27,11 +27,15 @@ float Scroller::clamp(float offset) const noexcept {
 void Scroller::set_extent(float content, float viewport) {
     content_ = content;
     viewport_ = viewport;
-    offset_ = clamp(offset_);
+    if (const float clamped = clamp(offset_); clamped != offset_) {
+        offset_ = clamped;
+        by_user_ = false;
+    }
     target_ = clamp(target_);
 }
 
 void Scroller::wheel(float notches, Clock::time_point now) {
+    by_user_ = true;
     // Continue from where a running glide is heading, so quick notches add up.
     const float from = mode_ == Mode::glide ? target_ : offset_;
     target_ = clamp(from + (notches * kWheelStep));
@@ -41,7 +45,8 @@ void Scroller::wheel(float notches, Clock::time_point now) {
     }
 }
 
-void Scroller::glide_to(float offset, Clock::time_point now) {
+void Scroller::glide_to(float offset, Clock::time_point now, bool by_user) {
+    by_user_ = by_user;
     samples_.clear();
     target_ = clamp(offset);
     if (target_ == offset_) {
@@ -55,6 +60,7 @@ void Scroller::glide_to(float offset, Clock::time_point now) {
 }
 
 void Scroller::finger(float pixels, Clock::time_point now) {
+    by_user_ = true;
     mode_ = Mode::finger;
     offset_ = clamp(offset_ + pixels);
     target_ = offset_;
@@ -88,10 +94,16 @@ void Scroller::release(Clock::time_point now) {
 }
 
 void Scroller::jump_to(float offset) {
+    by_user_ = false;
     mode_ = Mode::idle;
     samples_.clear();
     offset_ = clamp(offset);
     target_ = offset_;
+}
+
+void Scroller::drag_by(float pixels) {
+    jump_to(offset_ + pixels);
+    by_user_ = true;
 }
 
 bool Scroller::advance(Clock::time_point now) {

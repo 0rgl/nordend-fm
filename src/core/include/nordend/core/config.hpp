@@ -73,6 +73,9 @@ struct Config {
         // come back when it is opened again; other folders take the ones chosen last. Followed
         // live.
         bool per_folder{false};
+        // The scrollbars stay in sight; else they show while scrolled or under the pointer and
+        // fade out a second after. Followed live.
+        bool scrollbar_always_visible{false};
     };
 
     struct Sidebar {

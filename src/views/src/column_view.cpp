@@ -368,7 +368,7 @@ std::optional<ViewHit> ColumnView::hit(float x, float y) const {
         return std::nullopt;
     }
     const Column& column = *columns_[*index].column;
-    if (scroll_bar_.claims(x, y) || column.scroll_bar().claims(x, y)) {
+    if (scroll_bar_.covers(x, y) || column.scroll_bar().covers(x, y)) {
         return std::nullopt;  // the scrollbar's, not an entry's
     }
     const std::optional<std::size_t> row = column.row_at(x, y);
@@ -400,7 +400,7 @@ void ColumnView::band_scroll(const Folder& folder, float pixels) {
     for (Slot& slot : columns_) {
         if (&slot.column->folder() == &folder) {
             ui::Scroller& scroller = slot.column->scroller();
-            scroller.jump_to(scroller.offset() + pixels);
+            scroller.drag_by(pixels);
             redraw_();
             return;
         }
@@ -477,7 +477,7 @@ void ColumnView::draw(ui::Renderer& renderer, const ui::Rect& bounds, const them
         }
         to = std::min(to, left);
         if (to != from) {
-            scroller_.glide_to(to, now);
+            scroller_.glide_to(to, now, false);
         }
         reveal_focus_ = false;
     }
@@ -508,7 +508,7 @@ void ColumnView::draw(ui::Renderer& renderer, const ui::Rect& bounds, const them
                          now);
     }
     // Horizontal scrollbar, only when the columns do not fit.
-    scroll_bar_.place(area_, scroller_);
+    scroll_bar_.place(area_, scroller_, now);
     scroll_bar_.draw(renderer, palette);
     renderer.pop_clip();
 

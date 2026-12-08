@@ -64,7 +64,7 @@ std::optional<ViewHit> GridView::hit(float x, float y) const {
     if (!folder_ || x < area_.x || x >= area_.right() || y < area_.y || y >= area_.bottom()) {
         return std::nullopt;
     }
-    if (scroll_bar_.claims(x, y)) {
+    if (scroll_bar_.covers(x, y)) {
         return std::nullopt;  // the scrollbar's, not an entry's
     }
     const std::optional<std::size_t> cell = cell_at(x, y);
@@ -129,7 +129,7 @@ std::vector<std::size_t> GridView::band_entries(const Folder& folder,
 
 void GridView::band_scroll(const Folder& folder, float pixels) {
     if (folder_.get() == &folder) {
-        scroller_.jump_to(scroller_.offset() + pixels);
+        scroller_.drag_by(pixels);
         redraw_();
     }
 }
@@ -402,7 +402,7 @@ void GridView::draw(ui::Renderer& renderer, const ui::Rect& bounds, const theme:
                       palette.on_surface_variant);
     }
 
-    scroll_bar_.place(area_, scroller_);
+    scroll_bar_.place(area_, scroller_, now);
     scroll_bar_.draw(renderer, palette);
     if (drop_ != nullptr && drop_->covers(folder_->path())) {
         renderer.draw_box({area_.x + 2.0F, area_.y + 2.0F, area_.width - 4.0F, area_.height - 4.0F},

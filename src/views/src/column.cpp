@@ -157,7 +157,7 @@ void Column::draw(ui::Renderer& renderer, const ui::Rect& bounds, const theme::P
              .border = palette.primary});
     }
 
-    scroll_bar_.place(bounds, scroller_);
+    scroll_bar_.place(bounds, scroller_, now);
     scroll_bar_.draw(renderer, palette);
     renderer.pop_clip();
 

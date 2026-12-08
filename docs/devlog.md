@@ -4,6 +4,27 @@ Work log, newest first. Each entry: what was done, decisions, measurements, open
 
 ---
 
+## 2026-12-08 — Scrollbars that fade out
+
+**Done**
+- A scrollbar shows while used: for `ScrollBar::kLinger` (1 s) after the user scrolls, the
+  pointer leaves its edge or a drag ends, then it fades out in three steps of 50 ms, as GTK's
+  overlay scrollbars do. `ui::Scroller::moved_by_user()` tells the user's scrolls (the wheel, the
+  fingers, a key or the cursor gliding, a band or a text selection dragged past an edge) from the
+  program's (`jump_to()`: a folder opened, a new size; a list grown or shrunk; the columns' strip
+  following the focus), and only those show the bar. Under the pointer and while dragged it
+  stays; a faded one is still found from 14 px away and shows as the pointer comes, while a
+  press, a drop or a right click there before that goes to the row under it. Every bar does it:
+  details, grid, each column and the columns' strip, Quick Look, the shortcuts card and Disk
+  Usage, all through `views::ScrollBar`.
+- `[view] scrollbar_always_visible = true` keeps them as before. Read live; turned off, the bars
+  stay a second before they fade.
+- No frames while a bar lingers or stays under the pointer: it asks for the one where its fade
+  starts through `ScrollBar::set_wake()`, and the window keeps one loop timer for the earliest
+  asked. The fade takes three frames, one for each step, whatever the screen's rate.
+
+---
+
 ## 2026-12-08 — Paths looked at off the loop thread
 
 **Done**

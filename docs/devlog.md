@@ -4,6 +4,49 @@ Work log, newest first. Each entry: what was done, decisions, measurements, open
 
 ---
 
+## 2026-12-08 — Nothing is written where a share is not mounted
+
+**Done**
+- A share or a disk `/etc/fstab` mounts that is not mounted (a `nofail` one that failed at
+  boot, a `noauto` one, an `x-systemd.automount` whose mount failed) leaves its mount point an
+  empty folder on the disk beneath. Nordend showed it as an empty folder, and a copy, a move, a
+  drop or a new folder there landed on that disk instead of the share.
+- `missing_mount()` finds the fstab mounts at a folder or above it and opens each point
+  (`O_PATH | O_DIRECTORY`, which sets off an automount and needs no right to read). One that is
+  no mount root (statx's `STATX_ATTR_MOUNT_ROOT`, so a bind mount counts), holds only the
+  automount (`fstatfs()`: `AUTOFS_SUPER_MAGIC`) or cannot be opened has nothing mounted, unless
+  a file system is mounted between it and the folder (a disk mounted in a share that is not).
+- Only disks and shares count: swap and file systems in memory (tmpfs, proc, sysfs...) are left
+  out of fstab. In a container (`/run/.containerenv`, `/.dockerenv`) /etc/fstab is the image's
+  and says nothing of its mounts: it is not read. CI showed it, its image's fstab naming a tmpfs
+  at /tmp that the container never mounts.
+- The folder's links are resolved (`weakly_canonical()`, on the worker), and so are those of the
+  folders above each point when fstab is read, so `~/NAS` linked to `/mnt/nas` and a point under
+  `/mnt` linked to `var/mnt` match. fstab is read again only when its inode, size, mtime or ctime
+  changed, outside the mutex workers share; only the mounts above a folder are copied out of
+  it, mostly none, the deepest first.
+- `read_directory()` asks it first: a folder at or under such a point is not listed, `ENODEV`
+  and "Nothing is mounted at /mnt/nas: //nas/photos is not mounted" (a folder left beneath by
+  an earlier copy too). Folders fstab does not name, nor one above, are never judged, so autofs
+  maps such as `/net` list as ever.
+- A folder shown for an error is not writable: New Folder, New File and Paste say why and
+  make nothing (they did not look before).
+- A copy, a move, an extraction, a link (Link Here after an Alt drag), an archive and a picture
+  or text dropped as a new file ask too, on the worker: a destination at or under such a point is refused before anything is written, from
+  wherever it came (a drop on the sidebar, a crumb or a row too).
+- `ReadOptions::fstab` and `TransferRequest::fstab` let tests use a fstab of their own; a
+  folder of the test's stands in for the share, and `/proc` for one that is mounted.
+- Two new texts, in all eight languages.
+
+**Open**
+- A share mounted later is not noticed by the folder showing the message (a mount sends no
+  inotify event): opening it again lists it. systemd `.mount` units outside fstab come with
+  the D-Bus work in 0.16.
+- `TransferRequest::fstab` and `ReadOptions::fstab` default to /etc/fstab, so the other tests
+  read the host's too (read only); a destination of theirs is never under one of its points.
+
+---
+
 ## 2026-12-08 — Code colours of your own: [syntax]
 
 **Done**

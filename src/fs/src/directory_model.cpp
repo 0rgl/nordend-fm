@@ -162,7 +162,7 @@ void DirectoryModel::start_load() {
         [this](const ReadResult& result) {
             loading_ = false;
             if (result.error) {
-                fail(result.error);
+                fail_with(result.error, result.problem);
                 return;
             }
             writable_ = result.writable;

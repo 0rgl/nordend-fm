@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <chrono>
 #include <filesystem>
+#include <format>
 #include <string>
 #include <sys/stat.h>
 #include <vector>
@@ -213,4 +214,29 @@ TEST_CASE("load_directory: chunks on the loop thread, then done, into a sorted L
     CHECK(chunks == 6);  // 16 32 64 64 64 60
     CHECK(listing.entries().front().name == "IMG_0.ORF");
     CHECK(listing.entries().back().name == "IMG_299.ORF");
+}
+
+TEST_CASE("read_directory: where fstab mounts something and nothing is, nothing there is listed") {
+    const TempDir dir;
+    const std::filesystem::path share = dir.path / "share";
+    std::filesystem::create_directories(share / "Photos");
+    dir.write("share/beneath", "");  // on the disk under the mount point
+    ReadOptions options;
+    options.fstab = dir.write("fstab", "//nas/photos " + share.string() + " cifs nofail 0 0\n");
+    ReadResult result;
+    for (const std::filesystem::path& folder : {share, share / "Photos"}) {
+        CAPTURE(folder);
+        CHECK(read_all(folder, result, nullptr, options).empty());
+        CHECK(result.error == std::errc::no_such_device);
+        CHECK(result.problem ==
+              std::format("Nothing is mounted at {}: //nas/photos is not mounted", share.string()));
+    }
+
+    // Folders fstab does not name nor have under a mount point, and no fstab, list as ever.
+    options.fstab = dir.write("fstab", "//nas/photos /mnt/elsewhere cifs nofail 0 0\n");
+    CHECK(read_all(share, result, nullptr, options).size() == 2);
+    CHECK_FALSE(result.error);
+    CHECK(result.problem.empty());
+    options.fstab.clear();
+    CHECK(read_all(share, result, nullptr, options).size() == 2);
 }

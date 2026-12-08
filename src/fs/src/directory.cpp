@@ -9,9 +9,12 @@
 #include <memory>
 #include <string>
 #include <sys/stat.h>
+#include <system_error>
 #include <unistd.h>
 #include <utility>
 
+#include "nordend/core/i18n.hpp"
+#include "nordend/fs/places.hpp"
 #include "nordend/fs/sort.hpp"
 
 namespace nordend::fs {
@@ -131,6 +134,14 @@ ReadResult read_directory(const std::filesystem::path& path, const core::CancelT
         return result;
     }
     const int dir_fd = dirfd(dir.get());
+    // Where fstab mounts something and nothing is: the empty folder beneath, never listed. A
+    // folder fstab does not name, nor one above, is never judged: autofs maps (/net) list as ever.
+    if (const std::optional<FstabMount> missing = missing_mount(options.fstab, path)) {
+        result.error = std::make_error_code(std::errc::no_such_device);
+        result.problem = core::trf("Nothing is mounted at {}: {} is not mounted",
+                                   missing->point.string(), missing->source);
+        return result;
+    }
     const bool mount_root = is_mount_root(dir_fd);
     result.writable = faccessat(dir_fd, ".", W_OK, AT_EACCESS) == 0;
     std::size_t chunk_size = std::max<std::size_t>(options.first_chunk, 1);

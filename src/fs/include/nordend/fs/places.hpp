@@ -120,6 +120,30 @@ struct UserDir {
 // a btrfs subvolume (where options carry subvol=<root>). Adapted from noctalia-dev/luciole (MIT).
 [[nodiscard]] bool is_bind_mount(std::string_view root, std::string_view options);
 
+// A mount /etc/fstab declares: what is mounted there (its first field) and where.
+struct FstabMount {
+    std::string source;
+    std::filesystem::path point;
+};
+
+// fstab's mounts, their points absolute and normalised, octal escapes decoded; "/", swap and the
+// file systems in memory (tmpfs, proc...) left out: only disks and shares.
+[[nodiscard]] std::vector<FstabMount> fstab_mounts(std::string_view fstab);
+
+// The system's fstab.
+inline constexpr const char* kFstab = "/etc/fstab";
+
+// The mount the fstab file (read again only when it changed; none when empty) has at folder or at
+// a folder above it, by name, where nothing is mounted now (or only the automount waiting for
+// it): what is in folder is on the disk beneath, and what is written there would land on it.
+// nullopt when every one is mounted, and in a container for kFstab, whose fstab is its image's.
+// Blocks on a dead share: workers only.
+[[nodiscard]] std::optional<FstabMount> missing_mount(const std::filesystem::path& fstab,
+                                                      const std::filesystem::path& folder);
+
+// What a refused copy, move or extraction says about missing_mount()'s mount.
+[[nodiscard]] std::string unmounted_text(const FstabMount& mount);
+
 // The mount points in /proc/self/mountinfo's text under /run/media, /media and /mnt (plus entries
 // marked x-gvfs-show, minus bind mounts and x-gvfs-hide). Octal escapes (\040 for a space) decoded;
 // x-gvfs-name overrides the label. Optional fstab text supplies x-gvfs-* options stripped by mount.

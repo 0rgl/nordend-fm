@@ -111,8 +111,8 @@ public:
     [[nodiscard]] bool is_archive() const noexcept { return archive_tree_ != nullptr; }
 
     // The user can create or rename entries in the directory (checked on a worker, never on the
-    // loop thread; false in the trash and in archives).
-    [[nodiscard]] bool is_writable() const noexcept { return writable_; }
+    // loop thread; false in the trash, in archives and in a folder not shown for an error).
+    [[nodiscard]] bool is_writable() const noexcept { return writable_ && !error_; }
 
     [[nodiscard]] const ArchiveLocation& archive_location() const noexcept { return archive_at_; }
 

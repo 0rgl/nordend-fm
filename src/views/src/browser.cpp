@@ -41,6 +41,19 @@
 namespace nordend::views {
 namespace {
 
+// A picture or text dropped into a folder where fstab mounts something that is not mounted: the
+// refusal, before anything is written (on the worker, as it may wait on a share).
+std::optional<fs::Saved> unmounted_drop(const std::filesystem::path& folder) {
+    const std::optional<fs::FstabMount> missing = fs::missing_mount(fs::kFstab, folder);
+    if (!missing) {
+        return std::nullopt;
+    }
+    return fs::Saved{.name = {},
+                     .problem = fs::SaveProblem::not_mounted,
+                     .error = {},
+                     .why = fs::unmounted_text(*missing)};
+}
+
 // Marks Nordend's drag out of an archive: its paths are not on disk, and the text it carries is
 // no content to save.
 constexpr std::string_view kArchiveDrag = "application/x-nordend-archive-drag";
@@ -678,7 +691,7 @@ void Browser::copy_path() {
 
 void Browser::paste() {
     const std::shared_ptr<Folder> folder = current_folder();
-    if (!folder) {
+    if (!folder || refuse_writing(*folder)) {
         return;
     }
     if (system_.owned && system_.types && system_.read && !system_.owned()) {
@@ -2572,9 +2585,17 @@ void Browser::start_batch_rename() {
                        });
 }
 
+bool Browser::refuse_writing(const Folder& folder) {
+    if (!folder.model().error()) {
+        return false;
+    }
+    show_message(folder.model().problem(), true);
+    return true;
+}
+
 void Browser::new_folder() {
     std::shared_ptr<Folder> folder = current_folder();
-    if (!folder) {
+    if (!folder || refuse_writing(*folder)) {
         return;
     }
     ++operations_;
@@ -2609,7 +2630,7 @@ void Browser::new_folder() {
 
 void Browser::new_file(const std::string& name, const std::filesystem::path& from) {
     std::shared_ptr<Folder> folder = current_folder();
-    if (!folder) {
+    if (!folder || refuse_writing(*folder)) {
         return;
     }
     ++operations_;
@@ -5151,6 +5172,9 @@ void Browser::drop_without_files(const ForeignDrop& drop, const std::optional<Dr
     pool_.submit(
         core::Priority::visible,
         [folder = drop.folder, text = std::move(text)](const core::CancelToken& /*token*/) {
+            if (std::optional<fs::Saved> unmounted = unmounted_drop(folder)) {
+                return std::move(*unmounted);
+            }
             // TRANSLATORS: the name of a file made from text dropped from another program.
             return fs::save_text(
                 folder, text,
@@ -5186,6 +5210,9 @@ void Browser::save_drop(const ForeignDrop& drop, const DropContent& content) {
         core::Priority::visible,
         [folder = drop.folder, source, stem = std::move(stem),
          kind = content.kind](const core::CancelToken& token) {
+            if (std::optional<fs::Saved> unmounted = unmounted_drop(folder)) {
+                return std::move(*unmounted);
+            }
             return fs::save_stream(folder, source->fd, stem, kind, token);
         },
         [this, alive = alive_, drop](const fs::Saved& saved) {
@@ -5228,6 +5255,9 @@ void Browser::drop_saved(const std::filesystem::path& folder, const fs::Saved& s
             return;
         case fs::SaveProblem::not_a_picture:
             show_message(core::tr("The dropped image is in a format Nordend does not know"), true);
+            return;
+        case fs::SaveProblem::not_mounted:
+            show_message(saved.why, true);
             return;
         case fs::SaveProblem::failed:
             show_message(

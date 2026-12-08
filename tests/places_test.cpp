@@ -1,7 +1,9 @@
 #include "nordend/fs/places.hpp"
 
 #include <chrono>
+#include <fcntl.h>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <functional>
 #include <iterator>
@@ -754,4 +756,80 @@ TEST_CASE("places: the sidebar's tree says why a folder does not unfold") {
     REQUIRE(settled());
     CHECK(browser.status_bar().message() == "“locked” could not be read: Permission denied");
     fs::permissions(a / "locked", fs::perms::owner_all);
+}
+
+TEST_CASE("fstab_mounts: points, sources, swap and / left out") {
+    const std::vector<nordend::fs::FstabMount> mounts = nordend::fs::fstab_mounts(
+        "# comment\n"
+        "UUID=1234 / btrfs defaults 0 0\n"
+        "/dev/sda2 none swap sw 0 0\n"
+        "//nas/photos /mnt/nas\\040photos/ cifs nofail,_netdev 0 0\n"
+        "\tnas:/export  /srv//data  nfs  noauto  0 0\n"
+        "tmpfs /tmp tmpfs defaults 0 0\n"
+        "proc /proc proc defaults 0 0\n"
+        "broken line\n");
+    REQUIRE(mounts.size() == 2);
+    CHECK(mounts[0].source == "//nas/photos");
+    CHECK(mounts[0].point == "/mnt/nas photos");
+    CHECK(mounts[1].source == "nas:/export");
+    CHECK(mounts[1].point == "/srv/data");
+}
+
+TEST_CASE("missing_mount: at a point or under it, the file read again when it changes") {
+    const TempDir dir;
+    const std::filesystem::path share = dir.path / "share";
+    std::filesystem::create_directories(share / "inside");
+    const std::filesystem::path fstab =
+        dir.write("fstab", "//nas/x " + share.string() + " cifs nofail 0 0\n");
+    // Nothing mounted at share: what is there and under it is on the disk beneath.
+    for (const std::filesystem::path& folder :
+         {share, share / "", share / "inside", share / "new"}) {
+        CAPTURE(folder);
+        const std::optional<nordend::fs::FstabMount> missing =
+            nordend::fs::missing_mount(fstab, folder);
+        REQUIRE(missing.has_value());
+        const nordend::fs::FstabMount found = missing.value_or(nordend::fs::FstabMount{});
+        CHECK(found.point == share);
+        CHECK(found.source == "//nas/x");
+    }
+    CHECK_FALSE(nordend::fs::missing_mount(fstab, dir.path));
+    CHECK_FALSE(nordend::fs::missing_mount(fstab, dir.path / "share2"));
+    CHECK_FALSE(nordend::fs::missing_mount(dir.path / "none", share));
+    CHECK_FALSE(nordend::fs::missing_mount({}, share));
+    CHECK(nordend::fs::unmounted_text({.source = "//nas/x", .point = share}) ==
+          std::format("//nas/x is not mounted at {}: nothing was written there", share.string()));
+
+    // A point that is not there has nothing mounted either.
+    dir.write("fstab", "//nas/y " + (share / "gone").string() + " cifs nofail 0 0\n");
+    CHECK(nordend::fs::missing_mount(fstab, share / "gone" / "x"));
+    // /proc is always mounted: nothing missing.
+    dir.write("fstab", "proc /proc procfs defaults 0 0\n");
+    CHECK_FALSE(nordend::fs::missing_mount(fstab, "/proc/self"));
+    CHECK_FALSE(nordend::fs::missing_mount(fstab, share));
+}
+
+TEST_CASE("missing_mount: through links, and a disk mounted deeper is no missing one") {
+    const TempDir dir;
+    const std::filesystem::path real = dir.path / "real";
+    std::filesystem::create_directories(real / "share" / "inside");
+    std::filesystem::create_directory_symlink(real / "share", dir.path / "NAS");  // ~/NAS
+    std::filesystem::create_directory_symlink(real, dir.path / "alias");          // /mnt -> var/mnt
+    // A folder reached through a link, and a point written through one, still match.
+    for (const std::filesystem::path& point : {real / "share", dir.path / "alias" / "share"}) {
+        CAPTURE(point);
+        const std::filesystem::path fstab =
+            dir.write("fstab", "//nas/x " + point.string() + " cifs nofail 0 0\n");
+        CHECK(nordend::fs::missing_mount(fstab, dir.path / "NAS" / "inside"));
+        CHECK(nordend::fs::missing_mount(fstab, real / "share" / "inside"));
+        CHECK(nordend::fs::missing_mount(fstab, dir.path / "alias" / "share"));
+    }
+
+    // A file system mounted below a point with nothing mounted: what is on it is no disk beneath.
+    if (nordend::fs::is_mount_point_at(AT_FDCWD, "/sys/fs/cgroup") &&
+        !nordend::fs::is_mount_point_at(AT_FDCWD, "/sys/fs")) {
+        const std::filesystem::path fstab = dir.write("fstab", "fake /sys/fs none defaults 0 0\n");
+        CHECK(nordend::fs::missing_mount(fstab, "/sys/fs"));
+        CHECK_FALSE(nordend::fs::missing_mount(fstab, "/sys/fs/cgroup"));
+        CHECK_FALSE(nordend::fs::missing_mount(fstab, "/sys/fs/cgroup/not-there"));
+    }
 }

@@ -388,3 +388,21 @@ TEST_CASE("links: a link's target is one step, there as the kernel finds it") {
         CHECK((closed && closed->state == State::unreachable));
     }
 }
+
+TEST_CASE("run_link: no link is made where fstab mounts something and nothing is") {
+    const TempDir dir;
+    const fs::path share = dir.path / "share";
+    fs::create_directories(share);
+    std::ofstream{dir.path / "photo.jpg"} << "x";
+    std::ofstream{dir.path / "fstab"} << "//nas/photos " << share.string() << " cifs nofail 0 0\n";
+    const TransferResult result = run_link({.kind = TransferKind::link,
+                                            .source = dir.path,
+                                            .names = {"photo.jpg"},
+                                            .destination = share,
+                                            .fstab = dir.path / "fstab"},
+                                           {}, {});
+    CHECK(result.refused ==
+          std::format("//nas/photos is not mounted at {}: nothing was written there",
+                      share.string()));
+    CHECK(fs::is_empty(share));
+}

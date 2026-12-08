@@ -25,12 +25,18 @@ struct ReadOptions {
         mime{};  // NOLINT(readability-redundant-member-init): GCC's -Wmissing-field-initializers
     // Entry::sort_key made too, for a list that is sorted.
     bool sort_keys{true};
+    // The mounts a folder may expect (tests: another file, or none when empty): where one is
+    // missing, the folder at it or under it is not listed (missing_mount()).
+    std::filesystem::path fstab{"/etc/fstab"};
 };
 
 struct ReadResult {
     std::error_code error;  // opening or reading the directory failed (EACCES, ENOENT, ...)
     std::size_t count{0};   // entries delivered
     bool writable{true};    // the user can create or rename entries in the directory
+    // Why it is not listed, in words, when error alone would not say: a share or a disk fstab
+    // mounts there or above is not mounted (ENODEV), so what shows would be the disk beneath.
+    std::string problem;
 };
 
 // Reads a directory on the calling thread (blocking: workers only), "." and ".." excluded, in

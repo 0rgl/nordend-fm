@@ -67,12 +67,15 @@ enum class SaveProblem : std::uint8_t {
     too_slow,       // not all of it in time
     not_a_picture,  // an image whose first bytes are none of image_extension()'s
     failed,         // error says why
+    not_mounted,    // the folder is where fstab mounts something that is not: why says so
 };
 
 struct Saved {
     std::string name;  // the new file's; empty unless problem is none
     SaveProblem problem{SaveProblem::none};
     std::error_code error;
+    // not_mounted's words. NOLINTNEXTLINE(readability-redundant-member-init): GCC wants one
+    std::string why{};
 };
 
 // A picture's extension from its first bytes (12 are enough): ".png", ".jpg", ".gif", ".webp",

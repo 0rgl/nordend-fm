@@ -8,11 +8,14 @@
 #include <fcntl.h>
 #include <format>
 #include <iterator>
+#include <linux/magic.h>
+#include <mutex>
 #include <optional>
 #include <poll.h>
 #include <string>
 #include <string_view>
 #include <sys/stat.h>
+#include <sys/statfs.h>
 #include <system_error>
 #include <unistd.h>
 #include <utility>
@@ -424,40 +427,49 @@ void read_gvfs_hints(std::string_view options, MountHints& hints) {
     }
 }
 
+// An fstab line's first four fields: fs_spec fs_file fs_vfstype fs_mntops, separated by spaces
+// or tabs; nullopt for a comment, a blank line or one with fewer.
+std::optional<std::array<std::string_view, 4>> fstab_fields(std::string_view line) {
+    line = trim(line);
+    if (line.empty() || line.front() == '#') {
+        return std::nullopt;
+    }
+    std::array<std::string_view, 4> fields{};
+    std::size_t count = 0;
+    std::size_t pos = 0;
+    while (pos < line.size() && count < fields.size()) {
+        const std::size_t start = line.find_first_not_of(" \t", pos);
+        if (start == std::string_view::npos) {
+            break;
+        }
+        const std::size_t end = line.find_first_of(" \t", start);
+        fields.at(count++) =
+            line.substr(start, end == std::string_view::npos ? line.size() - start : end - start);
+        if (end == std::string_view::npos) {
+            break;
+        }
+        pos = end;
+    }
+    if (count < fields.size()) {
+        return std::nullopt;
+    }
+    return fields;
+}
+
 // Reads x-gvfs-* options keyed by normalized mount point from /etc/fstab.
 std::vector<std::pair<std::string, MountHints>> parse_fstab_hints(std::string_view fstab) {
     std::vector<std::pair<std::string, MountHints>> out;
     for_each_line(fstab, [&](std::string_view line) {
-        line = trim(line);
-        if (line.empty() || line.front() == '#') {
+        const std::optional<std::array<std::string_view, 4>> fields = fstab_fields(line);
+        if (!fields) {
             return;
         }
-        // Fields separated by spaces/tabs: fs_spec fs_file fs_vfstype fs_mntops ...
-        std::array<std::string_view, 4> fields{};
-        std::size_t count = 0;
-        std::size_t pos = 0;
-        while (pos < line.size() && count < fields.size()) {
-            const std::size_t start = line.find_first_not_of(" \t", pos);
-            if (start == std::string_view::npos) {
-                break;
-            }
-            const std::size_t end = line.find_first_of(" \t", start);
-            fields[count++] = line.substr(
-                start, end == std::string_view::npos ? line.size() - start : end - start);
-            if (end == std::string_view::npos) {
-                break;
-            }
-            pos = end;
-        }
-        if (count < 4) {
-            return;
-        }
-        const std::string point = octal_decode(fields[1]);
+        const std::string point = octal_decode((*fields)[1]);
         if (point.empty() || point.front() != '/') {
             return;
         }
         MountHints hints;
-        read_gvfs_hints(fields[3], hints);
+        read_gvfs_hints((*fields)[3], hints);
         if (hints.show || hints.hide || !hints.name.empty()) {
             const std::string key{normalize_mount_path(point)};
             out.emplace_back(key, std::move(hints));
@@ -467,6 +479,162 @@ std::vector<std::pair<std::string, MountHints>> parse_fstab_hints(std::string_vi
 }
 
 }  // namespace
+
+std::vector<FstabMount> fstab_mounts(std::string_view fstab) {
+    std::vector<FstabMount> out;
+    for_each_line(fstab, [&](std::string_view line) {
+        // Swap is no folder, and what lives in memory is gone at the next boot anyway: only disks
+        // and shares, whose files must not land beneath them.
+        static constexpr std::array<std::string_view, 17> kNotDisks{
+            "swap",     "tmpfs",  "ramfs",   "proc",       "sysfs",   "devtmpfs",
+            "devpts",   "cgroup", "cgroup2", "securityfs", "debugfs", "tracefs",
+            "efivarfs", "bpf",    "mqueue",  "hugetlbfs",  "configfs"};
+        const std::optional<std::array<std::string_view, 4>> fields = fstab_fields(line);
+        if (!fields || std::ranges::find(kNotDisks, (*fields)[2]) != kNotDisks.end()) {
+            return;
+        }
+        std::filesystem::path point =
+            std::filesystem::path{octal_decode((*fields)[1])}.lexically_normal();
+        if (!point.has_filename()) {
+            point = point.parent_path();  // "/mnt/nas/"
+        }
+        if (!point.is_absolute() || point == point.root_path()) {
+            return;
+        }
+        out.push_back({.source = octal_decode((*fields)[0]), .point = std::move(point)});
+    });
+    return out;
+}
+
+namespace {
+
+// inner is outer or a folder under it, by name.
+bool inside(const std::filesystem::path& inner, const std::filesystem::path& outer) {
+    const std::filesystem::path rest = inner.lexically_relative(outer);
+    return !rest.empty() && *rest.begin() != "..";
+}
+
+// The fstab file's mounts at folder (its links resolved) or above it, mostly none, the deepest
+// first: a share mounted in another names the one a folder is on. With each, its point with the
+// links of the folders above it resolved, as folder's are (/mnt a link to var/mnt). Every folder
+// listed asks, so the file is read again only when it changed, and outside the lock.
+std::vector<std::pair<FstabMount, std::filesystem::path>> fstab_above(
+    const std::filesystem::path& fstab, const std::filesystem::path& folder) {
+    struct Read {
+        std::filesystem::path file;
+        ino_t inode{0};
+        timespec changed{};  // the inode's change time: a file renamed over it, its mtime kept
+        timespec modified{};
+        off_t size{-1};
+        std::vector<std::pair<FstabMount, std::filesystem::path>> mounts;
+    };
+
+    static std::mutex mutex;
+    static Read read;
+
+    std::vector<std::pair<FstabMount, std::filesystem::path>> above;
+    struct stat info{};
+    if (stat(fstab.c_str(), &info) != 0) {
+        return above;
+    }
+    const auto same = [](timespec a, timespec b) {
+        return a.tv_sec == b.tv_sec && a.tv_nsec == b.tv_nsec;
+    };
+    const auto current = [&] {
+        return read.file == fstab && read.inode == info.st_ino && read.size == info.st_size &&
+               same(read.changed, info.st_ctim) && same(read.modified, info.st_mtim);
+    };
+    bool fresh = false;
+    {
+        const std::scoped_lock lock{mutex};
+        fresh = current();
+    }
+    if (!fresh) {
+        Read made{.file = fstab,
+                  .inode = info.st_ino,
+                  .changed = info.st_ctim,
+                  .modified = info.st_mtim,
+                  .size = info.st_size,
+                  .mounts = {}};
+        for (FstabMount& mount : fstab_mounts(core::read_text_file(fstab, 1U << 20U).text)) {
+            std::error_code error;
+            const std::filesystem::path parent =
+                std::filesystem::weakly_canonical(mount.point.parent_path(), error);
+            std::filesystem::path resolved =
+                error ? mount.point : (parent / mount.point.filename()).lexically_normal();
+            made.mounts.emplace_back(std::move(mount), std::move(resolved));
+        }
+        std::ranges::sort(made.mounts, [](const auto& a, const auto& b) {
+            return std::distance(a.second.begin(), a.second.end()) >
+                   std::distance(b.second.begin(), b.second.end());
+        });
+        const std::scoped_lock lock{mutex};
+        read = std::move(made);
+    }
+    const std::scoped_lock lock{mutex};
+    for (const auto& [mount, resolved] : read.mounts) {
+        if (inside(folder, resolved) || inside(folder, mount.point)) {
+            above.emplace_back(mount, resolved);
+        }
+    }
+    return above;
+}
+
+// A file system is mounted at a folder from folder up to point, point left out: folder is on it,
+// not on what is beneath point. The folders not there yet are passed over.
+bool mounted_between(const std::filesystem::path& folder, const std::filesystem::path& point) {
+    for (std::filesystem::path at = folder; at != point && inside(at, point);
+         at = at.parent_path()) {
+        if (is_mount_point_at(AT_FDCWD, at.string())) {
+            return true;
+        }
+    }
+    return false;
+}
+
+}  // namespace
+
+std::string unmounted_text(const FstabMount& mount) {
+    return core::trf("{} is not mounted at {}: nothing was written there", mount.source,
+                     mount.point.string());
+}
+
+std::optional<FstabMount> missing_mount(const std::filesystem::path& fstab,
+                                        const std::filesystem::path& folder) {
+    // A container's /etc/fstab is its image's: the container's mounts are made without it.
+    static const bool contained =
+        access("/run/.containerenv", F_OK) == 0 || access("/.dockerenv", F_OK) == 0;
+    if (fstab.empty() || (contained && fstab == kFstab)) {
+        return std::nullopt;
+    }
+    // As the kernel goes: through links (~/NAS to /mnt/nas), to a folder not there yet too.
+    std::error_code error;
+    std::filesystem::path resolved = std::filesystem::weakly_canonical(folder, error);
+    if (error) {
+        resolved = folder;
+    }
+    resolved = resolved.lexically_normal();
+    if (!resolved.has_filename()) {
+        resolved = resolved.parent_path();
+    }
+    for (auto& [mount, point] : fstab_above(fstab, resolved)) {
+        // O_DIRECTORY sets off an automount waiting there, as listing it would (O_PATH alone
+        // does not), and needs no right to read the folder. A point that cannot be opened has
+        // nothing mounted either: what would be made under it lands beneath.
+        const int fd = open(mount.point.c_str(), O_PATH | O_DIRECTORY | O_CLOEXEC);
+        bool mounted = false;
+        if (fd >= 0) {
+            struct statfs info{};
+            mounted = fstatfs(fd, &info) == 0 && info.f_type != AUTOFS_SUPER_MAGIC &&
+                      is_mount_root(fd, AT_FDCWD, mount.point.string());
+            close(fd);
+        }
+        if (!mounted && !mounted_between(resolved, inside(resolved, point) ? point : mount.point)) {
+            return std::move(mount);
+        }
+    }
+    return std::nullopt;
+}
 
 bool is_bind_mount(std::string_view root, std::string_view options) {
     const std::string_view normalized = normalize_mount_path(root);

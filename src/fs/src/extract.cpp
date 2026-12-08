@@ -31,6 +31,7 @@
 #include "nordend/core/i18n.hpp"
 #include "nordend/fs/archive_folder.hpp"
 #include "nordend/fs/origin.hpp"
+#include "nordend/fs/places.hpp"
 
 namespace nordend::fs {
 namespace {
@@ -257,6 +258,11 @@ public:
         // says nothing about where the archive is.
         origin_ = origin_of(where->archive).value_or(std::string{kExtractedOrigin});
         if (!check(where->archive)) {
+            return std::move(result_);
+        }
+        if (const std::optional<FstabMount> missing =
+                missing_mount(request_.fstab, request_.destination)) {
+            result_.refused = unmounted_text(*missing);
             return std::move(result_);
         }
         // The folder chosen is followed as a copy follows it (a link to another disk); what is

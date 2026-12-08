@@ -306,6 +306,10 @@ README's [What's next](../README.md#whats-next).
     nothing behind;
   - moving off another disk (an SD card, a USB drive) deletes the original only after its copy is
     flushed to disk;
+  - a move between disks never carries off what another disk has mounted in a folder: such an
+    item is refused before anything moves ("“Trip” cannot be moved to another disk: a disk is
+    mounted in it (…). Unmount it first."), and a mount made meanwhile is left where it is. A
+    copy takes what is there, as `cp` does; a move on one disk takes the mount along;
   - dates (to the nanosecond), permissions and symbolic links are kept, and darktable sidecars
     travel with their photo, even under a new name;
   - cut files fade until pasted (Escape keeps them where they are);

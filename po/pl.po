@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Nordend\n"
 "Report-Msgid-Bugs-To: https://github.com/0rgl/nordend-fm/issues\n"
-"POT-Creation-Date: 2026-12-08 13:48+0100\n"
+"POT-Creation-Date: 2026-12-08 14:42+0100\n"
 "PO-Revision-Date: 2026-11-30 12:00+0100\n"
 "Last-Translator: Nordend\n"
 "Language-Team: Nordend\n"
@@ -537,17 +537,17 @@ msgstr[2] "Pominięto {} wpisów z niebezpiecznymi nazwami"
 msgid "Disk usage is only available for local folders"
 msgstr "Analiza zajętości dysku jest dostępna tylko dla lokalnych katalogów"
 
-#: src/fs/src/erase.cpp:140 src/fs/src/trash.cpp:793
+#: src/fs/src/erase.cpp:141 src/fs/src/trash.cpp:793
 #, c++-format
 msgid "{}: not in the trash any more"
 msgstr "{}: nie ma już w koszu"
 
-#: src/fs/src/erase.cpp:273
+#: src/fs/src/erase.cpp:274
 #, c++-format
 msgid "{}: a disk is mounted there"
 msgstr "{}: zamontowano tam dysk"
 
-#: src/fs/src/erase.cpp:318
+#: src/fs/src/erase.cpp:322
 #, c++-format
 msgid "{}: a disk is mounted in it"
 msgstr "{}: zamontowano w nim dysk"
@@ -575,7 +575,7 @@ msgstr "archiwum jest uszkodzone: {}"
 msgid "{}: not in the archive"
 msgstr "{}: nie ma w archiwum"
 
-#: src/fs/src/extract.cpp:352 src/fs/src/transfer.cpp:1096
+#: src/fs/src/extract.cpp:352 src/fs/src/transfer.cpp:1188
 #, c++-format
 msgid "Not enough space: {} needed, {} free"
 msgstr "Za mało miejsca: potrzeba {}, wolne {}"
@@ -688,42 +688,69 @@ msgstr "Kosz"
 msgid "File system"
 msgstr "System plików"
 
-#: src/fs/src/transfer.cpp:567 src/fs/src/transfer.cpp:576
+#: src/fs/src/transfer.cpp:578 src/fs/src/transfer.cpp:587
 msgid "changed while being copied"
 msgstr "zmienił się podczas kopiowania"
 
-#: src/fs/src/transfer.cpp:669
+#: src/fs/src/transfer.cpp:706 src/fs/src/transfer.cpp:783
+msgid "a disk is mounted there: not moved"
+msgstr "zamontowano tam dysk: nie przeniesiono"
+
+#: src/fs/src/transfer.cpp:707
+#, c++-format
+msgid "a disk is mounted in {} ({}): not moved"
+msgstr "zamontowano w {} dysk ({}): nie przeniesiono"
+
+#: src/fs/src/transfer.cpp:717
 msgid "a folder inside a copy: not expected here"
 msgstr "katalog wewnątrz kopii: nieoczekiwany w tym miejscu"
 
-#: src/fs/src/transfer.cpp:749 src/fs/src/transfer.cpp:1030
+#: src/fs/src/transfer.cpp:803 src/fs/src/transfer.cpp:1087
 msgid "a special file (device, socket, pipe): not copied"
 msgstr "plik specjalny (urządzenie, gniazdo, potok): nie skopiowano"
 
-#: src/fs/src/transfer.cpp:999
+#: src/fs/src/transfer.cpp:1053
 msgid "a file has its name; a folder does not replace a file"
 msgstr "plik ma tę nazwę; katalog nie zastępuje pliku"
 
-#: src/fs/src/transfer.cpp:1000
+#: src/fs/src/transfer.cpp:1054
 msgid "a folder has its name; a file does not replace a folder"
 msgstr "katalog ma tę nazwę; plik nie zastępuje katalogu"
 
-#: src/fs/src/transfer.cpp:1045
+#: src/fs/src/transfer.cpp:1102
 #, c++-format
 msgid "{} is not a folder"
 msgstr "{} nie jest katalogiem"
 
-#: src/fs/src/transfer.cpp:1068
+#: src/fs/src/transfer.cpp:1125
 #, c++-format
 msgid "Cannot move {} into itself"
 msgstr "Nie można przenieść {} do samego siebie"
 
-#: src/fs/src/transfer.cpp:1069
+#: src/fs/src/transfer.cpp:1126
 #, c++-format
 msgid "Cannot copy {} into itself"
 msgstr "Nie można skopiować {} do samego siebie"
 
-#: src/fs/src/transfer.cpp:1136 src/views/src/format.cpp:16
+#: src/fs/src/transfer.cpp:1154
+#, c++-format
+msgid ""
+"“{}” cannot be moved to another disk: a disk is mounted there. Unmount it "
+"first."
+msgstr ""
+"Nie można przenieść „{}” na inny dysk: zamontowano tam dysk. Najpierw go "
+"odmontuj."
+
+#: src/fs/src/transfer.cpp:1158
+#, c++-format
+msgid ""
+"“{}” cannot be moved to another disk: a disk is mounted in it ({}). Unmount "
+"it first."
+msgstr ""
+"Nie można przenieść „{}” na inny dysk: zamontowano w nim dysk ({}). Najpierw "
+"go odmontuj."
+
+#: src/fs/src/transfer.cpp:1228 src/views/src/format.cpp:16
 #, c++-format
 msgid "{} byte"
 msgid_plural "{} bytes"

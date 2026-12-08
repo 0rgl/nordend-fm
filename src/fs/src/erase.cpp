@@ -76,9 +76,10 @@ using Mounted = std::vector<MountedItem>;
 
 // The groups a file system is mounted at or in, at the item or a sidecar, leave groups for mounted
 // (ErasePlan::mounted).
-void leave_mounted(std::vector<Group>& groups, Mounted& mounted) {
+void leave_mounted(std::vector<Group>& groups, Mounted& mounted,
+                   const std::filesystem::path& mount_table) {
     const std::vector<std::filesystem::path> points =
-        every_mount_point(read_proc_file("/proc/self/mountinfo"));
+        every_mount_point(read_proc_file(mount_table));
     // As the mount table names a path: the folders on the way resolved (once each), the path
     // itself not, as a link to a mount point is only a link.
     std::map<std::filesystem::path, std::filesystem::path> resolved;
@@ -127,7 +128,7 @@ std::vector<Group> groups_of(const TransferRequest& request, std::vector<std::st
                                   .trash = trash});
             }
         }
-        leave_mounted(groups, mounted);
+        leave_mounted(groups, mounted, request.mount_table);
         return groups;
     }
     if (is_trash(request.source)) {
@@ -170,7 +171,7 @@ std::vector<Group> groups_of(const TransferRequest& request, std::vector<std::st
             return std::ranges::find(other.sidecars, group.item) != other.sidecars.end();
         });
     });
-    leave_mounted(groups, mounted);
+    leave_mounted(groups, mounted, request.mount_table);
     return groups;
 }
 

@@ -771,3 +771,69 @@ TEST_CASE("transfer queue: a link request runs and reports like the others") {
     CHECK(fs::read_symlink(t.to / "P1.ORF") == "../from/P1.ORF");
     CHECK(listing(t.to) == Names{"P1.ORF"});  // the sidecars stay with the photo
 }
+
+namespace {
+
+// A mount table (/proc/self/mountinfo's format) in which folder stands for a mounted disk.
+fs::path mount_table(const fs::path& in, const fs::path& folder) {
+    const fs::path table = in / "mountinfo";
+    std::ofstream{table} << "1 0 8:1 / / rw - ext4 /dev/sda1 rw\n"
+                         << "2 1 8:17 / " << fs::canonical(folder).string()
+                         << " rw,nosuid - ext4 /dev/sdb1 rw\n";
+    return table;
+}
+
+}  // namespace
+
+TEST_CASE("transfer: a move between disks never carries a mounted disk's files off it") {
+    Tree t;
+    const TempDir elsewhere;
+    const fs::path table = mount_table(elsewhere.path, t.from / "Trip" / "deep");
+    TransferRequest request{.kind = TransferKind::move,
+                            .source = t.from,
+                            .names = {"notes.txt", "Trip"},
+                            .destination = t.to,
+                            .force_copy = true,
+                            .mount_table = table};
+    TransferResult result = nordend::fs::run_transfer(request, {}, {});
+    CHECK(result.refused == std::format("“Trip” cannot be moved to another disk: a disk is mounted "
+                                        "in it ({}). Unmount it first.",
+                                        fs::canonical(t.from / "Trip" / "deep").string()));
+    CHECK(listing(t.to).empty());  // all or nothing
+    CHECK(fs::exists(t.from / "notes.txt"));
+    CHECK(fs::exists(t.from / "Trip" / "deep" / "b.jpg"));
+
+    // The folder itself mounted.
+    mount_table(elsewhere.path, t.from / "Trip");
+    result = nordend::fs::run_transfer(request, {}, {});
+    CHECK(result.refused ==
+          "“Trip” cannot be moved to another disk: a disk is mounted there. "
+          "Unmount it first.");
+    CHECK(listing(t.to).empty());
+
+    // The folder the items are in may be a disk of its own: moving off it is what a move does.
+    mount_table(elsewhere.path, t.from);
+    request.names = {"notes.txt"};
+    result = nordend::fs::run_transfer(request, {}, {});
+    CHECK(result.refused.empty());
+    CHECK(listing(t.to) == Names{"notes.txt"});
+    fs::rename(t.to / "notes.txt", t.from / "notes.txt");
+    request.names = {"notes.txt", "Trip"};
+    mount_table(elsewhere.path, t.from / "Trip" / "deep");
+
+    // A copy takes what is there, as cp does; a move on one disk is a rename, the mount along.
+    request.kind = TransferKind::copy;
+    result = nordend::fs::run_transfer(request, {}, {});
+    CHECK(result.refused.empty());
+    CHECK(fs::exists(t.to / "Trip" / "deep" / "b.jpg"));
+    CHECK(fs::exists(t.from / "Trip" / "deep" / "b.jpg"));
+    fs::remove_all(t.to / "Trip");
+    fs::remove(t.to / "notes.txt");
+    request.kind = TransferKind::move;
+    request.force_copy = false;
+    result = nordend::fs::run_transfer(request, {}, {});
+    CHECK(result.refused.empty());
+    std::ranges::sort(result.placed);
+    CHECK(result.placed == Names{"Trip", "notes.txt"});
+    CHECK(fs::exists(t.to / "Trip" / "deep" / "b.jpg"));
+}

@@ -740,7 +740,7 @@ void QuickLook::draw_text(ui::Renderer& renderer, const ui::Rect& area,
                         area.y + ((area.height - page_height) / 2.0F), page_width, page_height};
     renderer.draw_shadow(shifted_down(page), ui::Corners::all(kPageRadius), 18.0F,
                          palette.shadow.with_alpha(0.6F * fade));
-    renderer.draw_box(page, {.fill = palette.surface_container.with_alpha(fade),
+    renderer.draw_box(page, {.fill = palette.code_background.with_alpha(fade),
                              .radius = ui::Corners::all(kPageRadius)});
 
     const ui::Rect inner{page.x, page.y + kPagePadding, page.width,
@@ -798,7 +798,7 @@ void QuickLook::draw_text(ui::Renderer& renderer, const ui::Rect& area,
     const ui::Rect text_area{text_x, inner.y, text_room, inner.height};
     // The line box is about 1.2 times the font size: centered in the line height.
     const float baseline_shift = (kLineHeight - (kTextSize * 1.2F)) / 2.0F;
-    const theme::SyntaxColors colours = theme::syntax_colors(palette);
+    const theme::SyntaxColors& colours = palette.syntax;
     const auto first = static_cast<std::size_t>(std::max(0.0F, offset / kLineHeight));
     const auto last = std::min(
         count, static_cast<std::size_t>(std::ceil((offset + inner.height) / kLineHeight)) + 1);
@@ -808,7 +808,7 @@ void QuickLook::draw_text(ui::Renderer& renderer, const ui::Rect& area,
         const float y = inner.y + (static_cast<float>(i) * kLineHeight) - offset + baseline_shift;
         const std::string number = std::to_string(i + 1);
         renderer.draw_text(number, numbers_right - (static_cast<float>(number.size()) * char_width),
-                           y, kTextSize, palette.on_surface_variant.with_alpha(0.7F * fade), 0.0F,
+                           y, kTextSize, palette.code_muted.with_alpha(0.7F * fade), 0.0F,
                            ui::Ellipsis::end, mono);
     }
     renderer.pop_clip();
@@ -842,7 +842,7 @@ void QuickLook::draw_text(ui::Renderer& renderer, const ui::Rect& area,
                                                    : std::vector<ui::ColorRun>{};
         // Whole: the clip cuts it at the page's edge, and it scrolls into sight.
         renderer.draw_text_runs(text.lines[i], text_x - sideways, y, kTextSize,
-                                palette.on_surface.with_alpha(fade), runs, 0.0F, ui::Ellipsis::end,
+                                palette.code_text.with_alpha(fade), runs, 0.0F, ui::Ellipsis::end,
                                 mono);
     }
     renderer.pop_clip();

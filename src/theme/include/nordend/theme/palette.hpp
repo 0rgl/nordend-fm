@@ -1,5 +1,7 @@
 #pragma once
 
+#include <array>
+#include <cstddef>
 #include <filesystem>
 #include <string>
 #include <string_view>
@@ -21,6 +23,11 @@
 namespace nordend::theme {
 
 using ui::Color;
+
+// Source code's colours, in text::Style's order: keyword, type, string, number, comment,
+// function, added, removed.
+inline constexpr std::size_t kSyntaxColors = 8;
+using SyntaxColors = std::array<Color, kSyntaxColors>;
 
 // Defaults: Noctalia 5.3.0's built-in "Noctalia" palette, dark mode, as Noctalia expands it
 // (src/theme/fixed_palette.cpp). Used when colors.toml is missing, and per role when a role is
@@ -67,6 +74,16 @@ struct Palette {
     // The integrated header (the path and the window's buttons): GTK's header bar colour, else
     // the surface. Optional in colors.toml, where it defaults to the file's surface.
     Color header{Color::rgb(0x070722)};
+
+    // Source code in Quick Look and the info pane: its page, its plain text, the dimmer text
+    // beside it (line numbers) and its colours. paint_code() (syntax.hpp) makes them from the
+    // roles above and [syntax], Theme on every change; until then the code is plain.
+    Color code_background{Color::rgb(0x11112D)};
+    Color code_text{Color::rgb(0xF3EDF7)};
+    Color code_muted{Color::rgb(0x7C80B4)};
+    SyntaxColors syntax{Color::rgb(0x7C80B4), Color::rgb(0x7C80B4), Color::rgb(0x7C80B4),
+                        Color::rgb(0x7C80B4), Color::rgb(0x7C80B4), Color::rgb(0x7C80B4),
+                        Color::rgb(0x7C80B4), Color::rgb(0x7C80B4)};
 };
 
 struct PaletteResult {

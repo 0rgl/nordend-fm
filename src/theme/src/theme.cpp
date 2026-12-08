@@ -7,6 +7,7 @@
 #include <utility>
 
 #include "nordend/core/log.hpp"
+#include "nordend/theme/syntax.hpp"
 
 namespace nordend::theme {
 namespace {
@@ -25,6 +26,7 @@ Theme::Theme(std::filesystem::path path, std::vector<std::filesystem::path> gtk_
     log_problems(result);
     from_file_ = result.from_file;
     palette_ = from_file_ ? result.palette : fallback();
+    paint_code();
     if (from_file_) {
         log::info("theme: {}", path_.string());
     } else if (!gtk_.source.empty()) {
@@ -74,7 +76,18 @@ Palette Theme::fallback() const {
     return desktop_ ? desktop_palette(*desktop_) : Palette{};
 }
 
+void Theme::set_syntax(const core::Config::Syntax& syntax) {
+    if (syntax == syntax_) {
+        return;
+    }
+    syntax_ = syntax;
+    changed();
+}
+
+void Theme::paint_code() { theme::paint_code(palette_, syntax_); }
+
 void Theme::changed() {
+    paint_code();
     if (change_handler_) {
         change_handler_();
     }

@@ -4,6 +4,38 @@ Work log, newest first. Each entry: what was done, decisions, measurements, open
 
 ---
 
+## 2026-12-08 — Code colours of your own: [syntax]
+
+**Done**
+- `[syntax]` in config.toml: keyword, type, string, number, comment, function, added and removed
+  as `"#rrggbb"`, each on its own over `syntax_colors()`, and background for the code's page
+  (else surface_container). A given colour is drawn as written, without `readable()`; the
+  others are made to read on the page in use, the user's background too. A value that is not
+  `"#rrggbb"` is a problem like any other in the file and keeps the theme's colour.
+- `--check-config` warns, without changing its verdict, about a given colour below 4.5:1 on its
+  page (the palette in use decides the page when no background is given):
+  `syntax.comment #5c6370 on #282c34: contrast 2.3:1, below 4.5:1`.
+- The code's colours were worked out on every frame of Quick Look and the info pane, eight
+  colours of up to 100 steps each. Theme now makes them once, when the palette or `[syntax]`
+  changes, into `Palette::syntax` and `Palette::code_background`; the views only read them.
+- The plain text on the page and the line numbers beside it are made to read on the page too
+  (`code_text`, `code_muted`): light text from a dark theme turns dark on a light background of
+  one's own. A colour moves toward white or black, whichever reads better on the page (it went
+  by a lightness of 0.6, and on a mid grey page from #787878 to #7e7e7e nothing reached 4.5:1).
+  `paint_code()` does it all, for Theme and for `nordend-snapshot`, whose palettes
+  are made without one.
+- Read live: a config reload hands `[syntax]` to the theme, which repaints when it changed.
+
+**Open**
+- `--check-config` judges a colour without `background` against the palette from colors.toml or
+  GTK's colours; without either, against the default dark page, as it does not ask the desktop
+  portal whether the desktop is light.
+- On a background of one's own, the selection on the page (secondary_container) and the page's
+  scrollbars (on_surface_variant) keep the theme's colours, and the line numbers are drawn at
+  70% of code_muted, below 4.5:1.
+
+---
+
 ## 2026-12-08 — Clearer refusals for a move with a mount, and less work
 
 **Done**

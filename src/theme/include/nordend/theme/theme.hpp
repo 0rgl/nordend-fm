@@ -6,6 +6,7 @@
 #include <optional>
 #include <vector>
 
+#include "nordend/core/config.hpp"
 #include "nordend/core/event_loop.hpp"
 #include "nordend/core/file_watcher.hpp"
 #include "nordend/theme/desktop.hpp"
@@ -38,6 +39,9 @@ public:
 
     [[nodiscard]] const Palette& palette() const noexcept { return palette_; }
 
+    // [syntax]: the code's colours and page, over the palette's own.
+    void set_syntax(const core::Config::Syntax& syntax);
+
     // The accent the palette follows: colors.toml's primary, else the desktop's own accent;
     // nullopt with the default palette or a desktop that gives none (ROADMAP 9.2).
     [[nodiscard]] std::optional<Color> accent() const;
@@ -53,6 +57,8 @@ private:
     [[nodiscard]] Palette fallback() const;
     [[nodiscard]] std::optional<Palette> from_gtk() const;
     void changed();
+    // The palette's code colours, from its roles and syntax_.
+    void paint_code();
     // Follows every stylesheet the GTK colours came from, and the gtk.css that could appear.
     void watch_gtk();
 
@@ -62,6 +68,7 @@ private:
     GtkColors gtk_;
     std::optional<Desktop> desktop_;
     Palette palette_;
+    core::Config::Syntax syntax_;
     ChangeHandler change_handler_;
     core::EventLoop* loop_{nullptr};
     std::unique_ptr<core::FileWatcher> watcher_;

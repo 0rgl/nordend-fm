@@ -3,6 +3,7 @@
 #include <array>
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -78,6 +79,20 @@ struct Config {
         bool scrollbar_always_visible{false};
     };
 
+    struct Syntax {
+        // Its keys, in text::Style's order.
+        static constexpr std::array<std::string_view, 8> kKeys{
+            "keyword", "type", "string", "number", "comment", "function", "added", "removed"};
+
+        // Colours of source code in Quick Look and the info pane, "#rrggbb" as 0xRRGGBB, drawn
+        // as written; one not given comes from the palette, made to read on the background.
+        // Followed live.
+        std::array<std::optional<std::uint32_t>, kKeys.size()> colours;
+        std::optional<std::uint32_t> background;  // the code's page; else surface_container
+
+        bool operator==(const Syntax&) const = default;
+    };
+
     struct Sidebar {
         // A folder tree under the places: a chevron unfolds a folder's subfolders, read on a
         // worker one level at a time. Followed live.
@@ -129,6 +144,7 @@ struct Config {
     Terminal terminal;
     Open open;
     View view;
+    Syntax syntax;
     Sidebar sidebar;
     Thumbnails thumbnails;
     std::vector<Action> actions;  // in the file's order; a broken one is left out

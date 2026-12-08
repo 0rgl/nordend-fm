@@ -91,6 +91,7 @@
 #include "nordend/theme/desktop.hpp"
 #include "nordend/theme/gtk.hpp"
 #include "nordend/theme/palette.hpp"
+#include "nordend/theme/syntax.hpp"
 #include "nordend/thumbs/cache.hpp"
 #include "nordend/ui/clipboard.hpp"
 #include "nordend/ui/color.hpp"
@@ -424,6 +425,7 @@ int main(int argc, char** argv) {
         for (const std::string& problem : palette.problems) {
             log::warn("{}", problem);
         }
+        nordend::theme::paint_code(palette.palette);  // as Theme does
         // "framed": the window's rounded corners and shadow (ui::WindowFrame), over a backdrop.
         const bool framed = csd && csd->find("framed") != std::string::npos;
         const float margin = framed ? static_cast<float>(ui::WindowFrame::kMargin) : 0.0F;

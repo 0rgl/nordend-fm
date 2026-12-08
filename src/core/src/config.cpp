@@ -1,14 +1,18 @@
 #include "nordend/core/config.hpp"
 
 #include <algorithm>
+#include <charconv>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
 #include <format>
 #include <functional>
 #include <initializer_list>
+#include <optional>
 #include <span>
 #include <string>
+#include <string_view>
+#include <system_error>
 #include <toml++/toml.hpp>
 #include <utility>
 #include <vector>
@@ -123,6 +127,30 @@ public:
                 report(key.source(), std::format("unknown key '{}'; ignored", path));
             }
         }
+    }
+
+    // "#rrggbb", either case.
+    void read_hex(const toml::node& node, const std::string& path,
+                  std::optional<std::uint32_t>& out) {
+        const auto* value = node.as_string();
+        if (value == nullptr) {
+            report(node.source(), std::format("'{}' must be a colour \"#rrggbb\", got {}; using "
+                                              "the theme's",
+                                              path, type_name(node)));
+            return;
+        }
+        const std::string_view text = value->get();
+        std::uint32_t rgb = 0;
+        if (text.size() == 7 && text.front() == '#') {
+            const auto [end, error] = std::from_chars(text.data() + 1, text.data() + 7, rgb, 16);
+            if (error == std::errc{} && end == text.data() + 7) {
+                out = rgb;
+                return;
+            }
+        }
+        report(node.source(), std::format("'{}': \"{}\" is not a colour \"#rrggbb\"; using the "
+                                          "theme's",
+                                          path, text));
     }
 
     void read_string(const toml::node& node, const std::string& path, std::string& out) {
@@ -618,6 +646,24 @@ void read_document(const toml::table& root, Reader& reader, Config& config) {
                                       reader.read_bool(value, path,
                                                        config.view.scrollbar_always_visible);
                                   }}});
+        } else if (key.str() == "syntax") {
+            Config::Syntax& syntax = config.syntax;
+            const auto colour = [&reader](std::optional<std::uint32_t>& out) {
+                return [&reader, &out](const toml::node& value, const std::string& path) {
+                    reader.read_hex(value, path, out);
+                };
+            };
+            const auto& keys = Config::Syntax::kKeys;
+            reader.read_section(node, "syntax",
+                                {{keys[0], colour(syntax.colours[0])},
+                                 {keys[1], colour(syntax.colours[1])},
+                                 {keys[2], colour(syntax.colours[2])},
+                                 {keys[3], colour(syntax.colours[3])},
+                                 {keys[4], colour(syntax.colours[4])},
+                                 {keys[5], colour(syntax.colours[5])},
+                                 {keys[6], colour(syntax.colours[6])},
+                                 {keys[7], colour(syntax.colours[7])},
+                                 {"background", colour(syntax.background)}});
         } else if (key.str() == "sidebar") {
             Config::Sidebar& sidebar = config.sidebar;
             std::vector<std::string> old_order;

@@ -400,3 +400,46 @@ TEST_CASE("quick look: a log opens at its end; keys and Shift+wheel move a text 
     draw();
     CHECK(sideways.offset() == 0.0F);
 }
+
+TEST_CASE("quick look: the next image does not flash the file's icon before it arrives") {
+    constexpr std::int32_t width = 640;
+    constexpr std::int32_t height = 480;
+    std::unique_ptr<nordend::ui::Offscreen> gl;
+    try {
+        gl = std::make_unique<nordend::ui::Offscreen>(width, height);
+    } catch (const std::runtime_error& error) {
+        MESSAGE("no offscreen OpenGL: " << error.what());
+        return;
+    }
+    nordend::ui::FontSystem fonts;
+    nordend::ui::Renderer renderer{fonts};
+    nordend::ui::IconSet icons{fonts};
+    Fixture f;
+    fs::copy_file(kData / "blocks.png", f.dir.path / "c.png");
+    fs::copy_file(kData / "blocks.png", f.dir.path / "d.png");
+    REQUIRE(run_until(
+        f.loop, [&f] { return f.browser.columns().column(0).folder().entries().size() == 6; }));
+    f.browser.columns().column(0).folder().sniff(0, 10);
+    REQUIRE(f.settle());
+    f.press(XKB_KEY_Down);  // sub
+    f.press(XKB_KEY_Down);  // a.png
+    f.press(XKB_KEY_space);
+    REQUIRE(f.settle());
+    f.press(XKB_KEY_Down);
+    f.press(XKB_KEY_Down);
+    f.press(XKB_KEY_Down);  // d.png, past the neighbour made in advance: nothing back yet
+    REQUIRE(f.browser.quick_look().shown() == "d.png");
+    f.browser.quick_look().follow(f.browser.columns().focused_folder());  // as every frame does
+    REQUIRE(f.browser.quick_look().loading());
+    renderer.begin_frame(width, height, 1.0F, {});
+    f.browser.draw(renderer, {0.0F, 0.0F, width, height}, nordend::theme::Palette{}, icons,
+                   Browser::Clock::now() + 1s);
+    renderer.end_frame();
+    // The icon's bottom (96 px, centred over the image's area), below the list's rows and left of
+    // the column's edge: only the dimmed list behind.
+    constexpr std::int32_t across = 96;
+    constexpr std::int32_t down = 52;
+    std::vector<std::uint32_t> middle(static_cast<std::size_t>(across) * down);
+    glReadPixels((width - across) / 2, 214, across, down, GL_RGBA, GL_UNSIGNED_BYTE, middle.data());
+    CHECK(std::ranges::count(middle, middle.front()) == std::ssize(middle));
+}

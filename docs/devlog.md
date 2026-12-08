@@ -4,6 +4,33 @@ Work log, newest first. Each entry: what was done, decisions, measurements, open
 
 ---
 
+## 2026-12-08 — A copy is done when its disk has it
+
+**Done**
+- Measured on a disk slowed to 10 MB/s in the container (`podman --device-write-bps`):
+  50 files of 10 MiB were "copied" in 28 ms and on the disk 50 s later. A stick pulled out
+  when the bar said done lost them, and Shift+Escape had nothing left to stop. One large file,
+  a move and a cancel mid-file were fine already (`DropBehind` from 64 MiB, fsync in moves).
+- `PacedWriter`: before a file under 64 MiB is copied, its copier takes room for its bytes,
+  writing out the oldest waiting files while 64 MiB (files being copied included) or 64 files
+  wait (`sync_file_range` WAIT_BEFORE | WRITE | WAIT_AFTER, then `POSIX_FADV_DONTNEED`). The
+  copied file keeps a duplicate of its descriptor and its writeback starts once it has its
+  name. The end waits for the rest and then `syncfs()`, since `sync_file_range` writes no
+  metadata and FAT keeps its table apart. A write error is reported for that file.
+- NFS, SMB, FUSE, Ceph, 9p and AFS (`fstatfs`) get `fdatasync` instead: `sync_file_range`
+  sends nothing to a server. `close()`'s error counts, as NFS reports there.
+- Cancelled, nothing is waited for: a cancel after 2 s ended at 14 s before this, at 5.9 s
+  now, the rest being writeback the kernel had started on files the cancel deletes.
+- At most 64 descriptors wait, against the 1024 of the default `RLIMIT_NOFILE`.
+- `nordend-transfer --progress`, `--cancel-after S` and `--sync` for the measurement.
+- On the NVMe the copy itself is slower (100 x 10 MiB: 55 to 82 ms), and the data is on the
+  disk sooner (142 to 83 ms), with no writeback left behind.
+
+**Open**
+- A file whose writeback fails is reported, but stays under its name.
+
+---
+
 ## 2026-12-08 — Nothing is written where a share is not mounted
 
 **Done**

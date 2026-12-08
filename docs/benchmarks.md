@@ -91,6 +91,38 @@ Mesa gives the whole texture at once, so the 20 MiB not made is 20 MiB less of t
 memory, which on an integrated GPU is the system's RAM. Neither run filled the 1024x1024 text
 atlas, so it never grew.
 
+### 2026-12-08: copies to a slow disk
+
+A USB stick or an SD card stood in for by the NVMe slowed to 10 MB/s for the container
+(`podman run --device-write-bps /dev/nvme0n1:10mb`), the sources in the container's tmpfs.
+`nordend-transfer --progress --sync` prints the progress and how long after the end the disk
+had it all (`syncfs`); `--cancel-after S` cancels. Script and logs:
+`nordend-plans/testbox/slow-disk.sh`.
+
+| Case | Before: done | Before: on the disk | After: done | After: on the disk |
+|---|---:|---:|---:|---:|
+| one 512 MiB file, copy | 51.2 s | +0.003 s | 51.2 s | +0.002 s |
+| 50 x 10 MiB, copy | **0.028 s** | **+50 s** | 50.0 s | +0.001 s |
+| 50 x 10 MiB, move | 49.9 s | +0.001 s | 49.9 s | +0.001 s |
+| 512 MiB, cancelled after 10 s | 11.2 s | +0.004 s | 11.2 s | +0.004 s |
+| 50 x 10 MiB, cancelled after 2 s | could not be (done at 0.03 s) | | 5.9 s, 6 files | +0.002 s |
+
+Files of 64 MiB and more already paced themselves (#81), and a move syncs each file. A copy of
+smaller files ended in the page cache: the progress bar reached the end at once and the disk
+needed 50 s more. Now a copier takes room for a file's bytes before writing it, waiting for the
+oldest files while 64 MiB (files being copied included) or 64 files wait for the disk; each
+file's writeback starts when it is renamed, and the end waits for the rest and `syncfs`. A
+cancel waits for nothing: the 4 s after it are the kernel finishing writeback already started
+on the files the cancel deletes.
+
+The same copies on the unthrottled NVMe (three runs each, the last below; "on the disk" is
+the time from the start until `syncfs` returned):
+
+| Case | Before: done | Before: on the disk | After: done | After: on the disk |
+|---|---:|---:|---:|---:|
+| 5000 x 16 KiB | 0.066 s | 0.083 s | 0.079 s | 0.080 s |
+| 100 x 10 MiB | 0.055 s | 0.142 s | 0.082 s | 0.083 s |
+
 ### 2026-11-29: copies and the page cache (#81)
 
 A 2 GiB file copied with `nordend-transfer` on ext4 (a podman volume on the laptop's NVMe, in a

@@ -10,6 +10,7 @@
 #include <fcntl.h>
 #include <format>
 #include <functional>
+#include <linux/magic.h>
 #include <linux/mman.h>
 #include <mutex>
 #include <optional>
@@ -17,6 +18,7 @@
 #include <set>
 #include <string_view>
 #include <sys/stat.h>
+#include <sys/statfs.h>
 #include <sys/statvfs.h>
 #include <sys/syscall.h>
 #include <system_error>
@@ -157,6 +159,9 @@ public:
 
     [[nodiscard]] int get() const noexcept { return fd_; }
 
+    // Hands the descriptor over: closing it is the caller's.
+    [[nodiscard]] int release() noexcept { return std::exchange(fd_, -1); }
+
     // Closes now; the error of close() matters for written files.
     std::error_code close_now() {
         const int fd = std::exchange(fd_, -1);
@@ -165,6 +170,194 @@ public:
 
 private:
     int fd_;
+};
+
+// A copy's smaller files reach their disk as the copy goes, not after it. A copier takes room for
+// a file's bytes before writing it, waiting for the oldest files while more than kUnwritten bytes
+// (or kWaitingFiles files) wait for the disk; each file's writeback starts once it is copied, and
+// the end waits for the rest and the disk's metadata (syncfs: FAT keeps its table apart). So a copy
+// is done when its disk has it. On a disk writing 10 MB/s, 50 files of 10 MiB were "done" in 28 ms
+// and on it 50 s later: a USB stick pulled out meanwhile lost them, and a cancel came too late
+// (docs/benchmarks.md). Files of kDropCacheFrom and more pace themselves (DropBehind); a move
+// syncs each file before deleting its original. Cancelled, nothing is waited for.
+class PacedWriter {
+public:
+    using Failed = std::function<void(const std::string& where, const std::error_code& code)>;
+    using Cancelled = std::function<bool()>;
+
+    // Room for one file's bytes, given back unless the file is added.
+    class Room {
+    public:
+        Room(PacedWriter& writer, std::uint64_t size) : writer_{&writer}, size_{size} {
+            writer.reserve(size);
+        }
+
+        ~Room() {
+            if (writer_ != nullptr) {
+                writer_->release(size_);
+            }
+        }
+
+        Room(const Room&) = delete;
+        Room& operator=(const Room&) = delete;
+        Room(Room&&) = delete;
+        Room& operator=(Room&&) = delete;
+
+    private:
+        friend class PacedWriter;
+        PacedWriter* writer_;
+        std::uint64_t size_;
+    };
+
+    PacedWriter(Failed failed, Cancelled cancelled)
+        : failed_{std::move(failed)}, cancelled_{std::move(cancelled)} {}
+
+    PacedWriter(const PacedWriter&) = delete;
+    PacedWriter& operator=(const PacedWriter&) = delete;
+    PacedWriter(PacedWriter&&) = delete;
+    PacedWriter& operator=(PacedWriter&&) = delete;
+
+    ~PacedWriter() {
+        for (const Waiting& file : waiting_) {
+            close(file.fd);
+        }
+        if (disk_ >= 0) {
+            close(disk_);
+        }
+    }
+
+    // file: a copied file's own descriptor, taken; room: its bytes; where: what its write error is
+    // said of.
+    void add(Fd& file, Room& room, std::string where) {
+        sync_file_range(file.get(), 0, 0, SYNC_FILE_RANGE_WRITE);  // its errors come with the wait
+        {
+            const std::scoped_lock lock{mutex_};
+            if (disk_ < 0) {
+                disk_ = fcntl(file.get(), F_DUPFD_CLOEXEC, 0);
+                disk_where_ = where;
+            }
+            waiting_.push_back({.fd = -1, .size = room.size_, .where = std::move(where)});
+            waiting_.back().fd = file.release();
+            room.writer_ = nullptr;
+        }
+        changed_.notify_all();
+    }
+
+    // Waits for every file still waiting, and for the disk; the copiers are done.
+    void finish() {
+        std::deque<Waiting> rest;
+        {
+            const std::scoped_lock lock{mutex_};
+            rest.swap(waiting_);
+            unwritten_ = 0;
+        }
+        const bool stopped = cancelled_();
+        for (const Waiting& file : rest) {
+            if (stopped) {
+                close(file.fd);
+            } else if (const std::error_code code = written(file)) {
+                failed_(file.where, code);
+            }
+        }
+        if (disk_ >= 0 && !stopped && syncfs(disk_) != 0) {
+            failed_(disk_where_, last_error());
+        }
+    }
+
+private:
+    static constexpr std::uint64_t kUnwritten = std::uint64_t{64} << 20U;
+    static constexpr std::size_t kWaitingFiles = 64;  // descriptors held open, of RLIMIT_NOFILE
+
+    struct Waiting {
+        int fd;
+        std::uint64_t size;
+        std::string where;
+    };
+
+    void reserve(std::uint64_t size) {
+        std::unique_lock lock{mutex_};
+        while (((unwritten_ > 0 && unwritten_ + size > kUnwritten) ||
+                waiting_.size() >= kWaitingFiles) &&
+               !cancelled_()) {
+            if (waiting_.empty()) {
+                changed_.wait(lock);  // files being copied, or written by other copiers
+                continue;
+            }
+            const Waiting oldest = std::move(waiting_.front());
+            waiting_.pop_front();
+            lock.unlock();
+            const std::error_code code = written(oldest);
+            lock.lock();
+            unwritten_ -= oldest.size;
+            changed_.notify_all();
+            if (code) {
+                lock.unlock();
+                failed_(oldest.where, code);
+                lock.lock();
+            }
+        }
+        unwritten_ += size;
+    }
+
+    void release(std::uint64_t size) {
+        {
+            const std::scoped_lock lock{mutex_};
+            unwritten_ -= size;
+        }
+        changed_.notify_all();
+    }
+
+    // On its disk, then out of the cache, then closed. sync_file_range sends nothing to a server:
+    // a network or FUSE file system syncs the file instead, and its close() may give the error.
+    static std::error_code written(const Waiting& file) {
+        int done = -1;
+        if (!remote(file.fd)) {
+            done = sync_file_range(
+                file.fd, 0, 0,
+                SYNC_FILE_RANGE_WAIT_BEFORE | SYNC_FILE_RANGE_WRITE | SYNC_FILE_RANGE_WAIT_AFTER);
+        }
+        if (done != 0) {
+            done = fdatasync(file.fd);
+        }
+        std::error_code code = done == 0 ? std::error_code{} : last_error();
+        if (!code) {
+            posix_fadvise(file.fd, 0, 0, POSIX_FADV_DONTNEED);
+        }
+        if (close(file.fd) != 0 && !code) {
+            code = last_error();
+        }
+        return code;
+    }
+
+    static bool remote(int fd) {
+        struct statfs disk{};
+        if (fstatfs(fd, &disk) != 0) {
+            return true;
+        }
+        switch (static_cast<unsigned long>(disk.f_type)) {  // NOLINT(google-runtime-int)
+            case NFS_SUPER_MAGIC:
+            case SMB_SUPER_MAGIC:
+            case CIFS_SUPER_MAGIC:
+            case SMB2_SUPER_MAGIC:
+            case FUSE_SUPER_MAGIC:
+            case CEPH_SUPER_MAGIC:
+            case V9FS_MAGIC:
+            case AFS_SUPER_MAGIC:
+            case AFS_FS_MAGIC:
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    Failed failed_;
+    Cancelled cancelled_;
+    std::mutex mutex_;
+    std::condition_variable changed_;  // a file added, written or not coming
+    std::deque<Waiting> waiting_;
+    std::uint64_t unwritten_{0};
+    int disk_{-1};  // a file on the destination's disk, for syncfs
+    std::string disk_where_;
 };
 
 std::optional<struct stat> status_of(const std::filesystem::path& path) {
@@ -283,6 +476,7 @@ public:
 private:
     TransferResult finished() {
         stop_copiers();
+        paced_.finish();
         result_.cancelled = cancelled_;
         return std::move(result_);
     }
@@ -415,6 +609,9 @@ private:
     std::filesystem::path source_dir_;                 // the request's folder, links resolved
     std::vector<std::filesystem::path> mount_points_;  // under it, once a move copies
     std::atomic<unsigned> temporaries_{0};             // copiers ask for temporaries too
+    PacedWriter paced_{
+        [this](const std::string& where, const std::error_code& code) { error(where, code); },
+        [this] { return cancelled(); }};
 
     std::size_t threads_;
     std::mutex jobs_mutex_;
@@ -604,6 +801,12 @@ bool Engine::copy_file(const std::filesystem::path& source, const struct stat& i
         return false;
     }
     const auto give_up = [&part] { unlink(part.c_str()); };
+    // A copy's file waits for its disk (PacedWriter); its room is taken before it is written.
+    const auto size = static_cast<std::uint64_t>(opened.st_size);
+    std::optional<PacedWriter::Room> room;
+    if (!moving_ && size < kDropCacheFrom) {
+        room.emplace(paced_, size);
+    }
     if (!copy_data(from.get(), to.get(), static_cast<std::uint64_t>(opened.st_size), where)) {
         give_up();
         return false;
@@ -627,6 +830,7 @@ bool Engine::copy_file(const std::filesystem::path& source, const struct stat& i
         give_up();
         return false;
     }
+    Fd kept{room ? fcntl(to.get(), F_DUPFD_CLOEXEC, 0) : -1};
     if (const std::error_code closed = to.close_now()) {
         error(where, closed);
         give_up();
@@ -639,6 +843,9 @@ bool Engine::copy_file(const std::filesystem::path& source, const struct stat& i
             give_up();
             return false;
         }
+    }
+    if (room && kept.get() >= 0) {
+        paced_.add(kept, *room, where);
     }
     if (moving_) {
         sync_directory(target.parent_path());

@@ -529,12 +529,16 @@ TEST_CASE("state: the browser's tabs, kept and brought back as they were") {
 
     const std::unique_ptr<Browser> browser = make();
     browser->apply(read.state);
-    REQUIRE(browser->restore_tabs(read.state.tabs, read.state.shown_tab));
+    REQUIRE(browser->restore_tabs(read.state.tabs, read.state.shown_tab,
+                                  {.folder = dir.path, .opened = {}}));
     REQUIRE(run_until(loop, [&] { return !browser->loading(); }));
     CHECK(browser->tab_count() == 2);  // "gone" is gone
     CHECK(browser->active_tab() == 1);
-    CHECK(browser->tab_titles().size() == 2);
-    CHECK(browser->tab_titles()[0] == saved.tabs[0].folder.filename().string());
+    REQUIRE(browser->tab_titles().size() == 2);
+    // A columns tab in the background unfolds as its watches come in: titled by the last.
+    CHECK(run_until(loop, [&] {
+        return browser->tab_titles()[0] == saved.tabs[0].folder.filename().string();
+    }));
     CHECK(browser->tab_titles()[1] == "b");
     CHECK(browser->mode() == Browser::Mode::grid);
     browser->select_tab(0);
@@ -542,15 +546,23 @@ TEST_CASE("state: the browser's tabs, kept and brought back as they were") {
     REQUIRE(run_until(loop, [&] { return browser->columns().column_count() >= 2; }));
     CHECK(browser->columns().column(0).folder().path() == dir.path / "a");
 
-    // Nothing left to restore: false, and the start opens its folder.
+    // Nothing to restore: false, and the start opens its folder.
     const std::unique_ptr<Browser> empty = make();
-    CHECK_FALSE(empty->restore_tabs({{.folder = dir.path / "gone",
-                                      .mode = State::Mode::grid,
-                                      .root = {},
-                                      .cursor = {},
-                                      .list_size = {},
-                                      .grid_icon = {}}},
-                                    0));
+    CHECK_FALSE(empty->restore_tabs({}, 0, {.folder = dir.path, .opened = {}}));
+    // Only a gone folder: the tab opens the start folder instead.
+    int started = 0;
+    CHECK(empty->restore_tabs({{.folder = dir.path / "gone",
+                                .mode = State::Mode::grid,
+                                .root = {},
+                                .cursor = {},
+                                .list_size = {},
+                                .grid_icon = {}}},
+                              0, {.folder = dir.path / "b", .opened = [&] { ++started; }}));
+    REQUIRE(run_until(loop, [&] { return !empty->loading(); }));
+    CHECK(started == 1);  // no tab kept: the state forgets them
+    CHECK(empty->tab_count() == 1);
+    REQUIRE(empty->grid().folder() != nullptr);
+    CHECK(empty->grid().folder()->path() == dir.path / "b");
 }
 
 TEST_CASE("state: the lists' and the grid's size, and what is not one") {
@@ -603,7 +615,8 @@ shown = true
                     watcher, nordend::fs::MimeDatabase::load(),
                     [] {},   [](nordend::ui::CursorShape /*shape*/) {}};
     browser.apply(read.state);
-    REQUIRE(browser.restore_tabs(read.state.tabs, read.state.shown_tab));
+    REQUIRE(browser.restore_tabs(read.state.tabs, read.state.shown_tab,
+                                 {.folder = dir.path, .opened = {}}));
     REQUIRE(run_until(loop, [&] { return !browser.loading(); }));
     CHECK(browser.details().list_size() == 0);  // "small", its own
     browser.select_tab(0);

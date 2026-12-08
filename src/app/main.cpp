@@ -1070,7 +1070,10 @@ int main(int argc, char** argv) {
                 columns->open(start_folder({}));  // where it starts, if no item's folder is there
                 columns->show_items(reveal_items, reveal_details);
             } else if (!start_dir.empty() ||
-                       !columns->restore_tabs(remembered.state.tabs, remembered.state.shown_tab)) {
+                       !columns->restore_tabs(remembered.state.tabs, remembered.state.shown_tab,
+                                              {.folder = start_folder({}), .opened = [&keeper] {
+                                                   keeper.opened_without_tabs();
+                                               }})) {
                 columns->open(start_folder(start_dir));
                 keeper.opened_without_tabs();
             }

@@ -124,6 +124,10 @@ struct UserDir {
 // x-gvfs-name overrides the label. Optional fstab text supplies x-gvfs-* options stripped by mount.
 [[nodiscard]] std::vector<Place> parse_mounts(std::string_view text, std::string_view fstab = {});
 
+// Every mount point in /proc/self/mountinfo's text (its fifth field), octal escapes decoded,
+// network and automount ones too.
+[[nodiscard]] std::vector<std::filesystem::path> every_mount_point(std::string_view text);
+
 // Every place, in the order the sidebar shows them: home, the user dirs that exist (Desktop,
 // Documents, Downloads, Music, Pictures, Videos; without user-dirs.dirs, the folders with those
 // names in the home), the trash, the bookmarks, then the drives: the file system, the mounts.

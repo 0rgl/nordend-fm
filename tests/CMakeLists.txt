@@ -50,6 +50,7 @@ add_executable(nordend-tests
     pick_test.cpp
     places_test.cpp
     pointer_shapes_test.cpp
+    probe_lanes_test.cpp
     tabs_test.cpp
     text_test.cpp
     text_selection_test.cpp

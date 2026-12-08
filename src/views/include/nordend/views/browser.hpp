@@ -172,7 +172,8 @@ public:
     // the cursor on the first; the first folder in the tab shown, each other one in a tab of its
     // own after it, in the order of the items. An item that is a folder is shown in its parent
     // (as the specification says); a folder that is gone is left out. details: the info pane
-    // shown, "More details" open (ShowItemProperties).
+    // shown, "More details" open (ShowItemProperties). Shown once the folders have been looked at
+    // off the window's thread.
     void show_items(const std::vector<std::filesystem::path>& items, bool details);
 
     void set_mode(Mode mode);
@@ -266,10 +267,20 @@ public:
     [[nodiscard]] State state() const;
     // Before open(): the view comes up in the remembered mode; afterwards, as if chosen.
     void apply(const State& state);
+
+    // Where restore_tabs() goes when every tab it brought back turns out gone; opened() is told
+    // then, as no tab was kept.
+    struct StartFolder {
+        std::filesystem::path folder;
+        std::function<void()> opened;
+    };
+
     // At a start without a folder, after apply() and instead of open(): the tabs as they were
-    // left (State::tabs), the one shown then shown again; folders gone meanwhile are left out.
-    // false when none is left: open() the start folder then.
-    bool restore_tabs(const std::vector<State::Tab>& tabs, std::size_t shown);
+    // left (State::tabs), the one shown then shown again. A tab whose folder is gone meanwhile
+    // closes once that is known (looked at off the window's thread); the last one left opens
+    // start instead. false with no tab to bring back: open() the start folder then.
+    bool restore_tabs(const std::vector<State::Tab>& tabs, std::size_t shown,
+                      const StartFolder& start);
 
     [[nodiscard]] bool sidebar_visible() const noexcept { return sidebar_visible_; }
 
@@ -390,6 +401,7 @@ public:
     void close_tab(std::size_t index);
     // Ctrl+Shift+T: the tab closed last comes back where it was, shown, with its view, zoom and
     // history. If its folder is gone by then, the status bar says so and the tab is dropped.
+    // The folder is looked at off the window's thread first.
     void reopen_tab();
 
     static constexpr std::size_t kMaxClosedTabs = 10;
@@ -877,6 +889,19 @@ private:
         bool off_disk{false};  // the trash, or inside an archive: no folder on disk to look for
     };
 
+    // reopen_tab() once the tab's folder is known to be there.
+    void bring_back(ClosedTab closed);
+    // close_tab() without the last-tab rule; remember: kept for reopen_tab().
+    void remove_tab(std::size_t index, bool remember);
+    // restore_tabs(): the tab numbered serial closes if folder turns out gone (the last one
+    // opens start).
+    void drop_if_gone(std::uint64_t serial, const std::filesystem::path& folder,
+                      const StartFolder& start);
+    [[nodiscard]] Pane* pane_numbered(std::uint64_t serial) const;
+    void show_groups(
+        const std::vector<std::pair<std::filesystem::path, std::vector<std::string>>>& groups,
+        bool details);
+
     // What state.toml keeps of pane (state(), close_tab()).
     [[nodiscard]] State::Tab tab_of(const Pane& pane) const;
     // The pane shown takes tab's folder, view, cursor and zoom (restore_tabs(), reopen_tab());
@@ -899,8 +924,13 @@ private:
     // kMaxClosedTabs.
     void remember_closed(std::size_t index);
 
-    // Goes through the history by direction (-1 back, 1 forward).
+    // Goes through the history by direction (-1 back, 1 forward), each step looked at off the
+    // window's thread first (on its own mount's): those gone leave the history.
     void travel(int direction);
+    // travel() from the step shown: the next one that way looked at, gone ones noted in gone.
+    void look_ahead(int direction, std::vector<std::string> gone);
+    void arrive(std::size_t step_index);  // the history step shown, its cursor where it was
+    void report_gone(const std::vector<std::string>& names);
     void trash_done(const fs::TransferResult& result);
     void compress_done(const fs::TransferRequest& request, const fs::TransferResult& result);
     void links_done(const fs::TransferRequest& request, const fs::TransferResult& result);
@@ -1195,7 +1225,9 @@ private:
     bool pointer_inside_{false};
     // False once destroyed: renames and new folders still on their way find out here.
     std::shared_ptr<bool> alive_{std::make_shared<bool>(true)};
-    std::size_t operations_{0};  // new folders and renames on workers
+    std::size_t operations_{0};   // new folders and renames on workers
+    std::uint64_t next_pane_{1};  // Pane::serial
+    std::size_t looking_{0};      // folders looked at on the watcher's thread before one opens
 
     // What Ctrl+C or Ctrl+X took.
     struct Clipboard {

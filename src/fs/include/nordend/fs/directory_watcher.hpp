@@ -3,12 +3,15 @@
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <memory>
 #include <string>
 #include <system_error>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "nordend/core/event_loop.hpp"
+#include "nordend/fs/probe_lanes.hpp"
 
 namespace nordend::fs {
 
@@ -30,7 +33,9 @@ struct DirectoryEvent {
 
 // Watches directories through one inotify instance shared by all of them (the kernel limits
 // instances per user, and Miller columns open several directories). Events reach each
-// directory's handler on the loop thread, in kernel order, one batch per read.
+// directory's handler on the loop thread, in kernel order, one batch per read. Paths are looked
+// at on a thread of their mount's (ProbeLanes), so a dead network share stalls only the folders
+// on it, never the window or other disks.
 //
 // Must not outlive the loop. Not copyable or movable: the loop callback keeps a pointer to it.
 class DirectoryWatcher {
@@ -46,11 +51,21 @@ public:
     DirectoryWatcher(DirectoryWatcher&&) = delete;
     DirectoryWatcher& operator=(DirectoryWatcher&&) = delete;
 
-    // Starts watching a directory; 0 and error set on failure (ENOENT, EACCES, ENOSPC when the
-    // per-user watch limit is reached, EMFILE when there was no inotify instance left for this
-    // watcher: it was made anyway, and said so once in the log). The same directory may be
-    // watched more than once.
-    WatchId watch(const std::filesystem::path& directory, Handler handler, std::error_code& error);
+    using Ready = std::function<void(std::error_code error)>;
+
+    // Starts watching a directory and returns its id at once; ready(error) follows on the loop
+    // thread, the handler already in place when error is empty. Errors: ENOENT, EACCES, ENOTDIR,
+    // ENOSPC when the per-user watch limit is reached, EMFILE when there was no inotify instance
+    // left for this watcher (said once in the log). ready is not called after unwatch(id). The
+    // same directory may be watched more than once.
+    WatchId watch(std::filesystem::path directory, Handler handler, Ready ready = {});
+
+    // Runs work(token) on the thread of path's mount and done(result) on the loop thread: any
+    // other look at a path that may hang (whether a folder is still there).
+    template <class Work, class Done>
+    core::CancelToken probe(const std::filesystem::path& path, Work work, Done done) {
+        return probes_->submit(path, std::move(work), std::move(done));
+    }
 
     // Stops one watch; unknown ids are ignored. Safe from inside a handler.
     void unwatch(WatchId id);
@@ -64,8 +79,34 @@ private:
         Handler handler;
     };
 
+    // The inotify descriptor, closed by its last holder: an add still running on a mount's thread
+    // keeps it, so the number never names another file meanwhile.
+    struct Instance {
+        explicit Instance(int descriptor) : fd{descriptor} {}
+
+        ~Instance();
+        Instance(const Instance&) = delete;
+        Instance& operator=(const Instance&) = delete;
+        Instance(Instance&&) = delete;
+        Instance& operator=(Instance&&) = delete;
+        int fd;
+    };
+
+    struct Pending {
+        std::filesystem::path directory;
+        Handler handler;
+        Ready ready;
+        std::uint64_t since;  // removals_count_ when its add was sent
+    };
+
     bool start();  // the inotify instance and its source; false without one
     void on_readable();
+    void add(WatchId id);  // pending_[id]'s kernel watch, on its mount's thread
+    void added(WatchId id, int descriptor, std::error_code error);
+    // Removes a kernel watch, noted while watches are being added: inotify gives an added watch
+    // the descriptor of the same folder's, which may be the one removed.
+    void remove(int descriptor);
+    void forget_removals();  // those no pending watch was sent before
 
     core::EventLoop& loop_;
     int fd_{-1};
@@ -75,6 +116,11 @@ private:
     // directory is watched twice).
     std::unordered_map<int, std::vector<Subscriber>> by_descriptor_;
     std::unordered_map<WatchId, int> descriptor_of_;
+    std::unordered_map<WatchId, Pending> pending_;
+    std::vector<std::pair<std::uint64_t, int>> removals_;  // number, descriptor
+    std::uint64_t removals_count_{0};
+    std::shared_ptr<const Instance> instance_;  // fd_'s, null without one
+    std::unique_ptr<ProbeLanes> probes_;
 };
 
 }  // namespace nordend::fs

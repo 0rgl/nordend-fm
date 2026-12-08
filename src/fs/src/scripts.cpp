@@ -7,6 +7,7 @@
 #include <exception>
 #include <fcntl.h>
 #include <format>
+#include <map>
 #include <string>
 #include <string_view>
 #include <sys/stat.h>
@@ -255,7 +256,7 @@ struct ScriptsWatcher::Impl {
     std::filesystem::path folder;
     Handler handler;
     std::unique_ptr<core::FileWatcher> self;  // the folder itself appearing or going
-    std::vector<DirectoryWatcher::WatchId> watches;
+    std::map<std::filesystem::path, DirectoryWatcher::WatchId> watches;
     core::EventLoop::SourceId timer{0};
     core::CancelToken reading;
     std::shared_ptr<bool> alive = std::make_shared<bool>(true);
@@ -289,18 +290,43 @@ struct ScriptsWatcher::Impl {
             });
     }
 
+    // Folders already watched keep their watch; a new one reads again once its watch is in place,
+    // for what changed before that.
     void rewatch(const std::vector<std::filesystem::path>& folders) {
-        for (const DirectoryWatcher::WatchId id : watches) {
+        std::map<std::filesystem::path, DirectoryWatcher::WatchId> kept;
+        for (const std::filesystem::path& path : folders) {
+            if (const auto it = watches.find(path); it != watches.end()) {
+                kept.insert(watches.extract(it));
+                continue;
+            }
+            auto changed = [this, path](const std::vector<DirectoryEvent>& events) {
+                if (std::ranges::any_of(events, [](const DirectoryEvent& event) {
+                        return event.kind == DirectoryEvent::Kind::directory_gone;
+                    })) {
+                    forget(path);  // a folder made again under the name gets a new watch
+                }
+                schedule();
+            };
+            // Read again for what came before the watch; one that failed is tried at the next read.
+            auto ready = [this, path](std::error_code error) {
+                if (error) {
+                    forget(path);
+                } else {
+                    schedule();
+                }
+            };
+            kept.emplace(path, watcher.watch(path, std::move(changed), std::move(ready)));
+        }
+        for (const auto& [path, id] : watches) {
             watcher.unwatch(id);
         }
-        watches.clear();
-        for (const std::filesystem::path& path : folders) {
-            std::error_code error;
-            const DirectoryWatcher::WatchId id = watcher.watch(
-                path, [this](const std::vector<DirectoryEvent>& /*events*/) { schedule(); }, error);
-            if (id != 0) {
-                watches.push_back(id);
-            }
+        watches = std::move(kept);
+    }
+
+    void forget(const std::filesystem::path& path) {
+        if (const auto it = watches.find(path); it != watches.end()) {
+            watcher.unwatch(it->second);
+            watches.erase(it);
         }
     }
 };
@@ -327,7 +353,7 @@ ScriptsWatcher::~ScriptsWatcher() {
     if (impl_->timer != 0) {
         impl_->loop.remove(impl_->timer);
     }
-    for (const DirectoryWatcher::WatchId id : impl_->watches) {
+    for (const auto& [path, id] : impl_->watches) {
         impl_->watcher.unwatch(id);
     }
 }

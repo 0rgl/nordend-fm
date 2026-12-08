@@ -21,9 +21,33 @@ constexpr std::uint32_t kWatchMask = IN_CREATE | IN_DELETE | IN_MOVED_FROM | IN_
                                      IN_CLOSE_WRITE | IN_ATTRIB | IN_DELETE_SELF | IN_MOVE_SELF |
                                      IN_ONLYDIR | IN_EXCL_UNLINK;
 
+struct Added {
+    int descriptor{-1};
+    std::error_code error;
+};
+
+// Without an inotify instance: what the watch would have said about the path (an archive is not
+// a directory: the model opens it as one on ENOTDIR), then that nothing follows it.
+std::error_code unfollowed(const std::filesystem::path& directory) {
+    struct stat info{};
+    if (::stat(directory.c_str(), &info) != 0) {
+        return {errno, std::generic_category()};
+    }
+    if (!S_ISDIR(info.st_mode)) {
+        return std::make_error_code(std::errc::not_a_directory);
+    }
+    if (::access(directory.c_str(), R_OK) != 0) {
+        return {errno, std::generic_category()};
+    }
+    return std::make_error_code(std::errc::too_many_files_open);
+}
+
 }  // namespace
 
-DirectoryWatcher::DirectoryWatcher(core::EventLoop& loop) : loop_{loop} { start(); }
+DirectoryWatcher::DirectoryWatcher(core::EventLoop& loop)
+    : loop_{loop}, probes_{std::make_unique<ProbeLanes>(loop)} {
+    start();
+}
 
 bool DirectoryWatcher::start() {
     fd_ = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
@@ -47,50 +71,108 @@ bool DirectoryWatcher::start() {
         fd_ = -1;
         throw;
     }
+    instance_ = std::make_shared<const Instance>(fd_);
     return true;
 }
 
+DirectoryWatcher::Instance::~Instance() { close(fd); }  // drops every watch
+
 DirectoryWatcher::~DirectoryWatcher() {
+    probes_.reset();
     if (fd_ >= 0) {
         loop_.remove(source_);
-        close(fd_);  // drops every watch
     }
 }
 
-DirectoryWatcher::WatchId DirectoryWatcher::watch(const std::filesystem::path& directory,
-                                                  Handler handler, std::error_code& error) {
-    if (fd_ < 0) {
-        if (start()) {
-            log::info("directory watcher: an inotify instance again, new folders are followed");
-        } else {
-            // What the watch would have said about the path (an archive is not a directory:
-            // the model opens it as one on ENOTDIR), then that nothing follows it.
-            struct stat info{};
-            if (::stat(directory.c_str(), &info) != 0) {
-                error = {errno, std::generic_category()};
-            } else if (!S_ISDIR(info.st_mode)) {
-                error = std::make_error_code(std::errc::not_a_directory);
-            } else if (::access(directory.c_str(), R_OK) != 0) {
-                error = {errno, std::generic_category()};
-            } else {
-                error = std::make_error_code(std::errc::too_many_files_open);
-            }
-            return 0;
-        }
+DirectoryWatcher::WatchId DirectoryWatcher::watch(std::filesystem::path directory, Handler handler,
+                                                  Ready ready) {
+    if (fd_ < 0 && start()) {
+        log::info("directory watcher: an inotify instance again, new folders are followed");
     }
-    const int descriptor = inotify_add_watch(fd_, directory.c_str(), kWatchMask);
-    if (descriptor < 0) {
-        error = {errno, std::generic_category()};
-        return 0;
-    }
-    error.clear();
     const WatchId id = next_id_++;
-    by_descriptor_[descriptor].push_back({id, std::move(handler)});
-    descriptor_of_[id] = descriptor;
+    pending_.emplace(id, Pending{.directory = std::move(directory),
+                                 .handler = std::move(handler),
+                                 .ready = std::move(ready),
+                                 .since = removals_count_});
+    add(id);
     return id;
 }
 
+void DirectoryWatcher::add(WatchId id) {
+    const std::filesystem::path& directory = pending_.at(id).directory;
+    probes_->submit(
+        directory,
+        [instance = instance_, directory](const core::CancelToken& /*token*/) {
+            Added result;
+            if (!instance) {
+                result.error = unfollowed(directory);
+                return result;
+            }
+            result.descriptor = inotify_add_watch(instance->fd, directory.c_str(), kWatchMask);
+            if (result.descriptor < 0) {
+                result.error = {errno, std::generic_category()};
+            }
+            return result;
+        },
+        [this, id](const Added& result) { added(id, result.descriptor, result.error); });
+}
+
+void DirectoryWatcher::added(WatchId id, int descriptor, std::error_code error) {
+    const auto it = pending_.find(id);
+    if (it == pending_.end()) {
+        if (descriptor >= 0 && !by_descriptor_.contains(descriptor)) {
+            remove(descriptor);  // unwatched meanwhile
+        }
+        forget_removals();
+        return;
+    }
+    Pending& pending = it->second;
+    // inotify gave it the descriptor of a watch on the same folder that was removed meanwhile:
+    // the kernel has none now, so add it again (descriptors are not reused soon).
+    if (descriptor >= 0 && std::ranges::any_of(removals_, [&](const auto& removal) {
+            return removal.first > pending.since && removal.second == descriptor;
+        })) {
+        pending.since = removals_count_;
+        add(id);
+        forget_removals();
+        return;
+    }
+    Pending done = std::move(pending);
+    pending_.erase(it);
+    if (descriptor >= 0) {
+        by_descriptor_[descriptor].push_back({.id = id, .handler = std::move(done.handler)});
+        descriptor_of_[id] = descriptor;
+    }
+    forget_removals();
+    if (done.ready) {
+        done.ready(error);
+    }
+}
+
+void DirectoryWatcher::remove(int descriptor) {
+    inotify_rm_watch(fd_, descriptor);  // may fail if the kernel dropped it already: fine
+    if (!pending_.empty()) {
+        removals_.emplace_back(++removals_count_, descriptor);
+    }
+}
+
+void DirectoryWatcher::forget_removals() {
+    if (pending_.empty()) {
+        removals_.clear();
+        return;
+    }
+    std::uint64_t oldest = removals_count_;
+    for (const auto& [id, pending] : pending_) {
+        oldest = std::min(oldest, pending.since);
+    }
+    std::erase_if(removals_, [oldest](const auto& removal) { return removal.first <= oldest; });
+}
+
 void DirectoryWatcher::unwatch(WatchId id) {
+    if (pending_.erase(id) > 0) {
+        forget_removals();
+        return;
+    }
     const auto it = descriptor_of_.find(id);
     if (it == descriptor_of_.end()) {
         return;
@@ -101,7 +183,7 @@ void DirectoryWatcher::unwatch(WatchId id) {
     std::erase_if(subscribers, [id](const Subscriber& s) { return s.id == id; });
     if (subscribers.empty()) {
         by_descriptor_.erase(descriptor);
-        inotify_rm_watch(fd_, descriptor);  // may fail if the kernel dropped it already: fine
+        remove(descriptor);
     }
 }
 

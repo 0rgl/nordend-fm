@@ -290,8 +290,44 @@ TEST_CASE("model: the directory is deleted, or cannot be opened") {
     CHECK(f.model.listing().entries().empty());
 
     f.model.open(f.dir.path / "absent");
+    CHECK(f.model.loading());  // the path is looked at off the loop thread
+    REQUIRE(run_until(f.loop, [&] { return static_cast<bool>(f.model.error()); }));
     CHECK(f.model.error() == std::errc::no_such_file_or_directory);
     CHECK_FALSE(f.model.loading());
+}
+
+TEST_CASE("watcher: a watch dropped before it is in place says nothing, and keeps the folder's") {
+    const TempDir dir;
+    EventLoop loop;
+    DirectoryWatcher watcher{loop};
+    bool first_ready = false;
+    int first_events = 0;
+    const auto first = watcher.watch(
+        dir.path, [&](const auto& /*events*/) { ++first_events; },
+        [&](std::error_code /*error*/) { first_ready = true; });
+    REQUIRE(run_until(loop, [&] { return first_ready; }));
+
+    // A second watch on the folder shares the first's kernel watch: dropping the first while the
+    // second is on its way must not remove it.
+    std::error_code second_error = std::make_error_code(std::errc::interrupted);
+    int second_events = 0;
+    const auto second = watcher.watch(
+        dir.path, [&](const auto& /*events*/) { ++second_events; },
+        [&](std::error_code error) { second_error = error; });
+    watcher.unwatch(first);
+    bool third_ready = false;
+    const auto third = watcher.watch(
+        dir.path, [](const auto& /*events*/) {},
+        [&](std::error_code /*error*/) { third_ready = true; });
+    watcher.unwatch(third);
+    run_for(loop, 50ms);
+    CHECK_FALSE(third_ready);
+    CHECK_FALSE(second_error);
+
+    dir.write("x", "");
+    REQUIRE(run_until(loop, [&] { return second_events > 0; }));
+    CHECK(first_events == 0);
+    watcher.unwatch(second);
 }
 
 TEST_CASE("model: two models on one directory share the watch") {

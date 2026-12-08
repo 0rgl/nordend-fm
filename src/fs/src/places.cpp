@@ -479,6 +479,23 @@ bool is_bind_mount(std::string_view root, std::string_view options) {
     return normalize_mount_path(*subvol) != normalized;
 }
 
+std::vector<std::filesystem::path> every_mount_point(std::string_view text) {
+    std::vector<std::filesystem::path> points;
+    while (!text.empty()) {
+        const std::size_t end = text.find('\n');
+        std::string_view line = text.substr(0, end);
+        text = end == std::string_view::npos ? std::string_view{} : text.substr(end + 1);
+        for (int field = 0; field < 4 && !line.empty(); ++field) {
+            const std::size_t space = line.find(' ');
+            line = space == std::string_view::npos ? std::string_view{} : line.substr(space + 1);
+        }
+        if (const std::string_view point = line.substr(0, line.find(' ')); point.starts_with('/')) {
+            points.emplace_back(octal_decode(point));
+        }
+    }
+    return points;
+}
+
 std::vector<Place> parse_mounts(std::string_view text, std::string_view fstab) {
     const std::vector<std::pair<std::string, MountHints>> fstab_hints = parse_fstab_hints(fstab);
     std::vector<Place> places;

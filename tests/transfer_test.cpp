@@ -334,6 +334,30 @@ TEST_CASE("transfer: a large file, written out and dropped chunk by chunk, keeps
     CHECK(seen.back().bytes_done == data.size());
 }
 
+TEST_CASE("transfer: copied files waited for on the disk keep every byte and no descriptor") {
+    // More files than may wait at once, and more bytes than may wait unwritten: both limits
+    // make the copy wait for the oldest, and every descriptor kept for that is closed.
+    const auto open_descriptors = [] {
+        return std::ranges::distance(fs::directory_iterator{"/proc/self/fd"});
+    };
+    Tree t;
+    fs::create_directories(t.from / "many");
+    for (int i = 0; i < 300; ++i) {
+        std::ofstream{t.from / "many" / std::format("f{}", i)} << i;
+    }
+    const std::string chunk((std::size_t{15} << 20U) + 7U, 'x');
+    for (int i = 0; i < 5; ++i) {
+        std::ofstream{t.from / "many" / std::format("big{}", i), std::ios::binary} << chunk;
+    }
+    const auto before = open_descriptors();
+    const TransferResult result = t.run(TransferKind::copy, {"many"});
+    CHECK(result.errors.empty());
+    CHECK(open_descriptors() == before);
+    CHECK(listing(t.to / "many").size() == 305);
+    CHECK(read_file(t.to / "many" / "f299") == "299");
+    CHECK(read_file(t.to / "many" / "big4") == chunk);
+}
+
 TEST_CASE("transfer: loose files copied at once, each with its sidecars, in the order asked") {
     TempDir dir;
     const fs::path from = dir.path / "from";

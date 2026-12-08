@@ -229,3 +229,25 @@ TEST_CASE("erase: an item a file system is mounted in is refused whole, nothing 
     CHECK(plan.items.empty());
     CHECK(plan.entries == 0);
 }
+
+TEST_CASE("erase: a folder standing for a mounted disk refuses the delete; the trash keeps it") {
+    const TempDir dir;
+    make(dir.path / "photos" / "Trip" / "usb" / "on-the-disk.txt", "x");
+    make(dir.path / "photos" / "a.txt", "a");
+    const fs::path table = dir.path / "mountinfo";
+    std::ofstream{table} << "1 0 8:1 / / rw - ext4 /dev/sda1 rw\n"
+                         << "2 1 8:17 / "
+                         << fs::canonical(dir.path / "photos" / "Trip" / "usb").string()
+                         << " rw - ext4 /dev/sdb1 rw\n";
+    TransferRequest request = erase(dir.path / "photos", {"a.txt", "Trip"});
+    request.mount_table = table;
+    const ErasePlan plan = nordend::fs::plan_erase(request, CancelToken{});
+    REQUIRE(plan.mounted.size() == 1);
+    CHECK(plan.mounted.front().name == "Trip");
+    CHECK_FALSE(plan.mounted.front().at_item);
+    const TransferResult result = nordend::fs::run_erase(request, CancelToken{}, {});
+    CHECK(result.placed.empty());  // all or nothing
+    CHECK(result.errors == Names{"Trip: a disk is mounted in it"});
+    CHECK(listing(dir.path / "photos") == Names{"Trip", "a.txt"});
+    CHECK(fs::exists(dir.path / "photos" / "Trip" / "usb" / "on-the-disk.txt"));
+}

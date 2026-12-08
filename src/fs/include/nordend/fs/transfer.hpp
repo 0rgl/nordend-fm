@@ -34,6 +34,9 @@ struct TransferRequest {
     // Tests: trash into this top directory's trash, as if the items were on another disk.
     std::filesystem::path trash_top{};  // NOLINT(readability-redundant-member-init): GCC wants one
                                         // for designated initializers that leave it out
+    // Tests: the mount table a move or a permanent delete reads (/proc/self/mountinfo's format),
+    // to stand a folder in for a mounted disk.
+    std::filesystem::path mount_table{"/proc/self/mountinfo"};
     // Threads copying a folder's files at once; 0: Nordend's choice. Tests and measurements.
     std::size_t threads{0};
     // An undo of a move: the destination (where the items came from) is made again when that

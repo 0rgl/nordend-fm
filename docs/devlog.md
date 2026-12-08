@@ -4,6 +4,39 @@ Work log, newest first. Each entry: what was done, decisions, measurements, open
 
 ---
 
+## 2026-12-08 — A move between disks leaves mounted disks alone
+
+**Done**
+- A move between file systems copies, then removes each file once it arrived: a folder with a
+  USB disk, a share or a bind mount mounted in it had that disk's files carried off it. The
+  engine now reads the mount table (`mounts_within()`, as #192's permanent delete) when a move
+  copies and refuses the whole request when an item, or a darktable sidecar, has a mount at or
+  under it, before anything is counted.
+- The mount points under the request's folder are found once (that folder's own mount aside:
+  moving off a disk is what a move does), so with none, nothing more is looked at. Every item a
+  move copies is checked as it comes, after a rename refused with `EXDEV` on one disk (a bind
+  mount) and inside a merge too: a mount at it, under it or above it on the way from the
+  request's folder (a merged folder that is itself mounted), or one mounted at it since the move
+  started (`is_mount_point_at()`, a merged folder's too), leaves it with an error. While a folder is copied, a subfolder
+  that is a mount point is not entered, its folder above stays. The check before the move stops
+  when the move is cancelled.
+- A copy is unchanged (it takes what is mounted, as `cp -r`), and a move on one disk stays a
+  rename, the mount going along.
+- `TransferRequest::mount_table` lets tests stand a folder in for a mounted disk without
+  mounting anything; the permanent delete reads it too.
+- Four new texts, in all eight languages.
+
+**Open**
+- A subfolder mounted after its folder was listed for the copy is noticed by path, not through
+  the opened folder: its files are copied first, so nothing is lost, but they could leave it.
+- On the `EXDEV` path (a bind mount of one disk) the check comes item by item, so a photo can
+  arrive before its sidecar, itself a mount, is refused; and from the first `EXDEV` on, the rest
+  of the request is copied, not renamed, without the free space check.
+- A file bind-mounted inside a copied folder after the check is copied, its removal then fails
+  with `EBUSY`.
+
+---
+
 ## 2026-12-08 — Permanent delete never enters a mounted disk
 
 **Done**
@@ -27,10 +60,8 @@ Work log, newest first. Each entry: what was done, decisions, measurements, open
 - Five new texts, in all eight languages.
 
 **Open**
-- Moving a folder with a mount in it to another disk (a copy, then each file removed once
-  copied) still moves the mounted disk's files along: nothing is lost, but they leave that disk.
-  A move or a trashing on the same disk is a rename and takes the mount along untouched; the
-  trash never copies (an item on another disk than its trash stays, with an error).
+- Moving a folder with a mount in it to another disk moved the mounted disk's files along: done
+  in "A move between disks leaves mounted disks alone".
 - A disk mounted over the folder that holds the items (not in them) after the card was
   confirmed is not noticed: the items are removed by their full paths, so a folder of the same
   name on that disk would be emptied. Removing them relative to the folder opened at the plan

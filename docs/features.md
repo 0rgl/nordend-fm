@@ -823,7 +823,10 @@ FileChooser and portals.conf; org.freedesktop.FileManager1.
 
 ## Next
 
-0.14.2 is out (the sidebar's Devices section is Drives, with the file system first among the
+0.15.0 is out (a share that stops answering no longer freezes the window; nothing is written
+under an fstab mount point with nothing mounted; Shift+Delete and moves between disks leave disks
+mounted inside a folder alone; a copy ends when its disk has it; scrollbars fade out when not in
+use; `[syntax]` sets the code colours), after 0.14.2 (the sidebar's Devices section is Drives, with the file system first among the
 disks; Go to Link Target in the menu of a symbolic link), after 0.14.1 (New File in a filtered file chooser can be named; whole labels on the Disk Usage
 buttons; `nordend-setup` checks for `msgfmt`; packages for openSUSE Tumbleweed in the Open Build
 Service), after 0.14.0 (built-in Disk Usage analyzer with Treemap and GPU Sunburst; parallel `getdents64`

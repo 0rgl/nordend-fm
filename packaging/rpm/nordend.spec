@@ -19,7 +19,7 @@
 %endif
 
 Name:           nordend
-Version:        0.14.2
+Version:        0.15.0
 Release:        1%{?dist}
 Summary:        Native Wayland file manager
 
@@ -156,6 +156,12 @@ test -x %{_vpath_builddir}/tests/nordend-tests
 %{_datadir}/zsh/site-functions/_nordend
 
 %changelog
+* Wed Dec 09 2026 0rgl <30941756+0rgl@users.noreply.github.com> - 0.15.0-1
+- A share that stops answering no longer freezes the window; nothing is written
+  under an fstab mount point with nothing mounted; Shift+Delete and moves leave
+  disks mounted inside a folder alone; a copy ends when its disk has it;
+  scrollbars fade out; [syntax] sets the code colours
+
 * Sun Dec 06 2026 0rgl <30941756+0rgl@users.noreply.github.com> - 0.14.2-1
 - The sidebar's Devices section is Drives, with the file system in it; Go to
   Link Target in the menu of a symbolic link

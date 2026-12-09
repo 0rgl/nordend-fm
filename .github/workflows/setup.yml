@@ -49,8 +49,8 @@ jobs:
             image: ubuntu:26.04
             apt: true
             git: apt-get install -y --no-install-recommends git ca-certificates
-          - name: fedora-43
-            image: fedora:43
+          - name: fedora-45
+            image: fedora:45
             git: dnf install -y git
           - name: arch
             image: archlinux:latest

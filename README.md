@@ -46,7 +46,7 @@ requires Linux with a Wayland compositor that supports xdg-shell and a GPU drive
 set up: it checks your system, shows the exact command that installs what is missing (and asks
 before anything that needs sudo), builds the latest release from its source, installs it into
 `/usr/local` (or `~/.local`) and can make it your file chooser and folder opener. It knows apt,
-dnf, pacman, zypper and xbps; tried in CI on Debian 13, Ubuntu 26.04, Fedora 43, Arch and
+dnf, pacman, zypper and xbps; tried in CI on Debian 13, Ubuntu 26.04, Fedora 45, Arch and
 openSUSE Tumbleweed. Ubuntu 24.04 and Linux Mint 22 cannot build Nordend (their sdbus-c++ is
 1.x): the script says so.
 

@@ -829,7 +829,8 @@ FileChooser and portals.conf; org.freedesktop.FileManager1.
 
 ## Next
 
-0.15.0 is out (a share that stops answering no longer freezes the window; nothing is written
+0.15.1 is out (builds and runs on musl, from Redefa's issue #189; programs and the file picker
+start with nothing of Nordend's but what they are given), after 0.15.0 (a share that stops answering no longer freezes the window; nothing is written
 under an fstab mount point with nothing mounted; Shift+Delete and moves between disks leave disks
 mounted inside a folder alone; a copy ends when its disk has it; scrollbars fade out when not in
 use; `[syntax]` sets the code colours), after 0.14.2 (the sidebar's Devices section is Drives, with the file system first among the

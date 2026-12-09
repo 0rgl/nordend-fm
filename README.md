@@ -9,10 +9,10 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/0rgl/nordend-fm/releases/tag/v0.15.0"><img src="https://img.shields.io/badge/release-v0.15.0-2a6a9e" alt="release v0.15.0"></a>
+  <a href="https://github.com/0rgl/nordend-fm/releases/tag/v0.15.1"><img src="https://img.shields.io/badge/release-v0.15.1-2a6a9e" alt="release v0.15.1"></a>
   <img src="https://img.shields.io/badge/C%2B%2B-20-00599C?logo=cplusplus&logoColor=white" alt="C++20">
   <img src="https://img.shields.io/badge/Wayland-native-FFBC00?logo=wayland&logoColor=black" alt="Wayland native">
-  <img src="https://img.shields.io/badge/tests-929%20%C2%B7%20ASan%20%C2%B7%20TSan-4B32C3" alt="929 tests, ASan, TSan">
+  <img src="https://img.shields.io/badge/tests-931%20%C2%B7%20ASan%20%C2%B7%20TSan-4B32C3" alt="931 tests, ASan, TSan">
   <img src="https://img.shields.io/badge/fuzzed-7%20parsers-c0392b" alt="7 parsers fuzzed">
   <a href="https://github.com/0rgl/nordend-fm/actions/workflows/ci.yml"><img src="https://github.com/0rgl/nordend-fm/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
   <img src="https://img.shields.io/badge/license-MIT-3DA639" alt="MIT license">
@@ -25,13 +25,11 @@
 </p>
 
 > [!NOTE]
-> **Latest update · Nordend 0.15.0**
+> **Latest update · Nordend 0.15.1**
 >
-> **The window never waits for a share, and mounted disks are safe.** A network share that stops
-> answering no longer freezes the window. Nothing is written under a mount point from fstab when
-> nothing is mounted there, and Shift+Delete or a move leaves a disk mounted inside a folder alone.
-> A copy ends when its disk has it, so a USB stick can come out when the bar is done. Scrollbars
-> fade out when not in use. [Install it](#install).
+> **Nordend on musl.** It builds and runs on Alpine and other musl systems, and CI checks it there
+> on every change. Programs started from Nordend get only what they are given, on musl as on glibc,
+> and the file picker now gets the same clean start. [Install it](#install).
 
 ## Install
 
@@ -53,7 +51,7 @@ openSUSE Tumbleweed. Ubuntu 24.04 and Linux Mint 22 cannot build Nordend (their 
 Download it, read it, run it:
 
 ```sh
-curl -fLO https://raw.githubusercontent.com/0rgl/nordend-fm/v0.15.0/scripts/nordend-setup
+curl -fLO https://raw.githubusercontent.com/0rgl/nordend-fm/v0.15.1/scripts/nordend-setup
 less nordend-setup
 sh nordend-setup           # asks what to do; or: sh nordend-setup install
 ```
@@ -137,7 +135,7 @@ cp -r /tmp/nordend-fm/packaging/void/nordend srcpkgs/
 sudo xbps-install -R hostdir/binpkgs nordend
 ```
 
-The package is the latest release, **0.15.0**. What `main` gains after it comes with the next
+The package is the latest release, **0.15.1**. What `main` gains after it comes with the next
 release; to have it at once, build from source.
 
 </details>
@@ -218,7 +216,7 @@ command and it shows where things stand and asks what to do, or name the command
 A new release, for example:
 
 ```sh
-nordend-setup check     # ✓ Nordend 0.15.0 is out: nordend-setup update
+nordend-setup check     # ✓ Nordend 0.15.1 is out: nordend-setup update
 nordend-setup update    # builds and installs it; your settings stay
 ```
 
@@ -494,9 +492,9 @@ The latest three; every release is in [CHANGELOG.md](CHANGELOG.md):
 
 | Version | What it brought |
 |---|---|
+| [0.15.1](https://github.com/0rgl/nordend-fm/releases/tag/v0.15.1), 2026-12-09 | Builds and runs on musl (Alpine), from Redefa's issue #189, with a CI job there (#205, #206); programs, preview helpers and the file picker start with none of Nordend's other descriptors and default signals (#205); `nordend-setup` tried on Fedora 45 (#204) |
 | [0.15.0](https://github.com/0rgl/nordend-fm/releases/tag/v0.15.0), 2026-12-09 | A share that stops answering no longer freezes the window (#190, #200); nothing is written under an fstab mount point with nothing mounted (#196, #198); Shift+Delete and moves between disks leave disks mounted inside a folder alone (#192, #193, #194); a copy ends when its disk has it (#197, #199); scrollbars fade out (#191); `[syntax]` sets the code colours (#195); no icon flash in Quick Look (#201) |
 | [0.14.2](https://github.com/0rgl/nordend-fm/releases/tag/v0.14.2), 2026-12-06 | The sidebar's Devices section is Drives, with the file system first among the disks; the old `devices_*` keys still read (#185); Go to Link Target in the menu of a symbolic link and in Ctrl+K (#186) |
-| [0.14.1](https://github.com/0rgl/nordend-fm/releases/tag/v0.14.1), 2026-12-06 | New File in a filtered file chooser makes a file you can see and name (#180); the Disk Usage buttons show their whole labels (#177) and `nordend-setup` checks for `msgfmt` (#176), both from pankaspe; the RPM spec builds on openSUSE Tumbleweed, packaged in the Open Build Service (#178) with Debian 13 and Ubuntu 26.04/26.10; no GCC 16 LTO warning in the TIFF decoder (#179) |
 
 ## What's next
 

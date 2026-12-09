@@ -4,6 +4,17 @@ Work log, newest first. Each entry: what was done, decisions, measurements, open
 
 ---
 
+## 2026-12-09 — Nordend 0.15.1
+
+**Done**
+- musl support from Redefa's issue #189 (#205, #206) and `nordend-setup` tried on Fedora 45
+  (#204).
+- The version, the spec, the Debian changelog, `nordend-setup`, the README, the CHANGELOG and
+  features.md for 0.15.1.
+- The `musl` job is required in the ruleset of `main`; `fedora-43` is no longer.
+
+---
+
 ## 2026-12-09 — The preview helper's cage and musl's stdio
 
 **Done**

@@ -19,7 +19,7 @@
 %endif
 
 Name:           nordend
-Version:        0.15.0
+Version:        0.15.1
 Release:        1%{?dist}
 Summary:        Native Wayland file manager
 
@@ -156,6 +156,10 @@ test -x %{_vpath_builddir}/tests/nordend-tests
 %{_datadir}/zsh/site-functions/_nordend
 
 %changelog
+* Wed Dec 09 2026 0rgl <30941756+0rgl@users.noreply.github.com> - 0.15.1-1
+- Builds and runs on musl; programs, preview helpers and the file picker start
+  with only the descriptors they are given
+
 * Wed Dec 09 2026 0rgl <30941756+0rgl@users.noreply.github.com> - 0.15.0-1
 - A share that stops answering no longer freezes the window; nothing is written
   under an fstab mount point with nothing mounted; Shift+Delete and moves leave

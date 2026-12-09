@@ -44,8 +44,8 @@ TEST_CASE("memory report: the process, malloc and the lines for the log") {
     std::vector<std::uint8_t> block(size, 1);
     asm volatile("" : : "r"(block.data()) : "memory");  // NOLINT(hicpp-no-assembler)
     const nordend::core::MemoryReport during = nordend::core::read_memory_report();
-#if !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
-    // Under a sanitizer malloc is the sanitizer's: glibc's mallinfo2 reports nothing.
+#if defined(__GLIBC__) && !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
+    // glibc's counters (mallinfo2): musl has none, and under a sanitizer malloc is its own.
     CHECK(during.heap_in_use >= before.heap_in_use + size);
 #endif
 
@@ -76,13 +76,13 @@ TEST_CASE("memory report: the process, malloc and the lines for the log") {
     const std::vector<std::string> lines = nordend::core::describe(during);
     REQUIRE(lines.size() >= 3);
     CHECK(lines[0].starts_with("process: rss "));
-    CHECK(lines[1].starts_with("malloc: in use "));
+    CHECK(lines.at(1).starts_with("malloc: "));
     CHECK(lines[2].starts_with("gpu: "));  // "?" without a GPU client in the tests
     CHECK(block.back() == 1);
 }
 
 TEST_CASE("memory: large blocks go back to the system once freed") {
-#if !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
+#if defined(__GLIBC__) && !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
     nordend::core::give_back_large_blocks();
     const nordend::core::MemoryReport before = nordend::core::read_memory_report();
     for (int i = 0; i < 8; ++i) {

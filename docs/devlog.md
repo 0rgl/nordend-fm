@@ -4,6 +4,38 @@ Work log, newest first. Each entry: what was done, decisions, measurements, open
 
 ---
 
+## 2026-12-09 — musl (#189)
+
+**Done**
+- Nordend builds on Alpine edge (musl 1.2.6, GCC 15) with `-Werror` and passes all 931 tests;
+  a `musl` job in CI keeps it so.
+- `core::spawn` starts the launcher's programs, the preview helpers, About's `--version` checks
+  and `nordend --pick` (ProgramOutput, which until now neither closed Nordend's other
+  descriptors nor reset every signal). With glibc it is `posix_spawn` with `closefrom` and
+  `pidfd_spawn`, each action's error checked. musl has neither, so there it does what libcs do
+  inside posix_spawn: `clone` with `CLONE_VM` and `CLONE_VFORK` (and `CLONE_PIDFD` when asked)
+  on a 64 KiB stack of its own, only system calls in the child, `close_range` for every
+  descriptor not given (one by one up to `RLIMIT_NOFILE` where it is missing), every signal
+  blocked around the clone, default signals and an empty mask, PATH searched as glibc does, and
+  the errno back through a close-on-exec pipe. The plan was `clone3`, but container seccomp
+  profiles answer it with ENOSYS, and without `CLONE_VM` every start copied Nordend's page
+  tables. The clone path is tested on glibc too.
+- The preview helper's socket is set up before its stdin and stdout, so a Nordend started with
+  them closed still gives the helper its socket.
+- glibc's malloc calls (`mallinfo2`, `mallopt`, `malloc_trim`) only with glibc: mallocng maps
+  large blocks itself and gives freed memory back on its own. The memory report says
+  "malloc: n/a" there.
+- The preview helper's seccomp filter refuses `stat` and `lstat` with EACCES, as `open`: musl's
+  `stat()` uses them where glibc uses `newfstatat`, and the helper would have been killed.
+- gettext comes from libintl with musl (`find_package(Intl)`); a second `init_translations`
+  makes GNU libintl forget the old language (`textdomain`), which musl's `setlocale` does not.
+- Smaller musl differences: `CMSG_NXTHDR` and `msg_controllen` types, `f_type` unsigned,
+  `towupper` turning ß into ẞ (kept ß, as glibc).
+- Tests: musl's locales have no collation (names sort as in C), so the collation tests skip
+  there; `true(1)` as a copied program only when it is not a multi-call binary.
+
+---
+
 ## 2026-12-09 — nordend-setup tried on Fedora 45
 
 **Done**

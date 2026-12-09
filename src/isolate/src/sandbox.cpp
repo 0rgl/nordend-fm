@@ -134,12 +134,18 @@ constexpr std::array kAllowedSanitized{
 constexpr std::array kNeverExecutable{__NR_mmap, __NR_mprotect};
 
 // Opening a path fails with EACCES: a library that tries gets an error, not a dead helper.
+// musl's stat and lstat are the old calls of their own name, glibc's are newfstatat.
 constexpr std::array kRefused{
 #ifdef __NR_open
     __NR_open,
 #endif
-    __NR_openat,
-    __NR_openat2,
+#ifdef __NR_stat
+    __NR_stat,
+#endif
+#ifdef __NR_lstat
+    __NR_lstat,
+#endif
+    __NR_openat, __NR_openat2,
 };
 
 using Program = std::vector<sock_filter>;

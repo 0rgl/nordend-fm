@@ -10,7 +10,6 @@
 #include <format>
 #include <fstream>
 #include <poll.h>
-#include <spawn.h>
 #include <sys/stat.h>
 #include <sys/utsname.h>
 #include <sys/wait.h>
@@ -18,6 +17,7 @@
 #include <unistd.h>
 
 #include "nordend/core/file.hpp"
+#include "nordend/core/spawn.hpp"
 
 namespace nordend::platform {
 namespace {
@@ -140,30 +140,21 @@ std::string version_of(const std::filesystem::path& program, std::chrono::millis
     }
     Fd read_end{ends[0]};
     Fd write_end{ends[1]};
-    posix_spawn_file_actions_t actions{};
-    posix_spawn_file_actions_init(&actions);
-    posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, "/dev/null", O_RDONLY, 0);
-    posix_spawn_file_actions_adddup2(&actions, write_end.get(), STDOUT_FILENO);
-    posix_spawn_file_actions_addopen(&actions, STDERR_FILENO, "/dev/null", O_WRONLY, 0);
-    posix_spawn_file_actions_addclosefrom_np(&actions, STDERR_FILENO + 1);  // nothing of ours
-    posix_spawnattr_t attr{};
-    posix_spawnattr_init(&attr);
-    sigset_t none{};
-    sigemptyset(&none);
-    sigset_t all{};
-    sigfillset(&all);
-    posix_spawnattr_setsigmask(&attr, &none);
-    posix_spawnattr_setsigdefault(&attr, &all);
-    posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF);
     std::string path = program.string();
     std::string flag = "--version";
     std::array<char*, 3> argv{path.data(), flag.data(), nullptr};
-    pid_t pid = 0;
-    const int spawned = posix_spawn(&pid, path.c_str(), &actions, &attr, argv.data(), environ);
-    posix_spawn_file_actions_destroy(&actions);
-    posix_spawnattr_destroy(&attr);
+    const std::array<core::ChildFd, 3> fds{
+        {
+            {.target = STDIN_FILENO},
+            {.target = STDOUT_FILENO, .source = write_end.get()},
+            {.target = STDERR_FILENO},
+        },
+    };
+    core::Child child;
+    const std::error_code spawned = core::spawn(
+        {.program = path.c_str(), .argv = argv.data(), .envp = environ, .fds = fds}, child);
     write_end.reset();  // the child's copy is all that is left: EOF when it is done
-    if (spawned != 0) {
+    if (spawned) {
         return {};
     }
 
@@ -193,10 +184,10 @@ std::string version_of(const std::filesystem::path& program, std::chrono::millis
         }
     }
     if (!done) {
-        kill(pid, SIGKILL);  // too slow, or it does not stop talking
+        kill(child.pid, SIGKILL);  // too slow, or it does not stop talking
     }
     int status = 0;
-    while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {
+    while (waitpid(child.pid, &status, 0) < 0 && errno == EINTR) {
     }
     if (!done || !WIFEXITED(status) || WEXITSTATUS(status) != 0) {
         return {};

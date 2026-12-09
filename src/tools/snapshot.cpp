@@ -64,7 +64,6 @@
 #include <format>
 #include <fstream>
 #include <functional>
-#include <malloc.h>
 #include <memory>
 #include <optional>
 #include <span>
@@ -914,7 +913,7 @@ int main(int argc, char** argv) {
                 }
                 if (trim) {
                     const auto start = std::chrono::steady_clock::now();
-                    malloc_trim(0);
+                    nordend::core::give_back_free_memory();  // nothing to do without glibc
                     std::printf("memory: malloc_trim(0) took %.2f ms\n",
                                 std::chrono::duration<double, std::milli>(
                                     std::chrono::steady_clock::now() - start)

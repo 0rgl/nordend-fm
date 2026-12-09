@@ -47,6 +47,14 @@ namespace {
 
 constexpr int kTrimAfterMs = 1000;
 
+// The free memory at the top of malloc's arenas back to the system: glibc keeps it, musl's
+// mallocng gives it back by itself.
+void give_back() {
+#ifdef __GLIBC__
+    ::malloc_trim(0);
+#endif
+}
+
 // A memfd holding bytes, sealed so that neither side can change its size; -1 on an error.
 int sealed_memfd(const char* name, std::span<const std::byte> bytes) {
     const int fd = ::memfd_create(name, MFD_CLOEXEC | MFD_ALLOW_SEALING);
@@ -280,7 +288,7 @@ void warm_up() {
             ::close(fd);
         }
     }
-    ::malloc_trim(0);
+    give_back();
 }
 
 bool debug_log() {
@@ -347,7 +355,7 @@ int main(int argc, char** argv) {
         }
         if (ready == 0 && holding) {
             sequence().forget();  // a second without a read: the extraction is over
-            ::malloc_trim(0);
+            give_back();
             holding = false;
             idle_left = std::max(idle_left - wait_ms, 0);
             continue;

@@ -141,7 +141,7 @@ bool is_remote(const std::filesystem::path& path) {
             mount_type = mount_type_of(read_proc_file("/proc/self/mountinfo"), st.st_dev);
         }
     }
-    return is_remote_type(info.f_type, mount_type);
+    return is_remote_type(static_cast<std::int64_t>(info.f_type), mount_type);
 }
 
 Measurer::Measurer(const MeasureOptions& options, const core::CancelToken& token, Progress progress)

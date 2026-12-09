@@ -21,6 +21,9 @@ std::atomic<bool> active{false};
 
 void init_translations(const std::filesystem::path& folder) {
     std::setlocale(LC_MESSAGES, "");
+    // What gettext found for the language before is forgotten: glibc's setlocale does that
+    // itself, musl's does not tell GNU libintl.
+    textdomain(textdomain(nullptr));
     bindtextdomain(kDomain, folder.c_str());
     bind_textdomain_codeset(kDomain, "UTF-8");
     // gettext answers "" with the catalog's header when it found a catalog, else with "".

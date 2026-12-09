@@ -22,6 +22,18 @@ void Packet::close_fds() {
     }
 }
 
+namespace {
+
+// musl's CMSG_NXTHDR compares a pointer difference with a size.
+cmsghdr* next_header(msghdr* message, cmsghdr* header) {
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wsign-conversion"
+    return CMSG_NXTHDR(message, header);
+#pragma GCC diagnostic pop
+}
+
+}  // namespace
+
 bool send_packet(int socket, std::span<const std::byte> bytes, std::span<const int> fds) {
     iovec part{.iov_base = const_cast<std::byte*>(bytes.data()),  // NOLINT: sendmsg's iovec
                .iov_len = bytes.size()};
@@ -35,11 +47,13 @@ bool send_packet(int socket, std::span<const std::byte> bytes, std::span<const i
             return false;
         }
         message.msg_control = control.data();
-        message.msg_controllen = CMSG_SPACE(sizeof(int) * fds.size());
+        message.msg_controllen =
+            static_cast<decltype(message.msg_controllen)>(CMSG_SPACE(sizeof(int) * fds.size()));
         cmsghdr* header = CMSG_FIRSTHDR(&message);
         header->cmsg_level = SOL_SOCKET;
         header->cmsg_type = SCM_RIGHTS;
-        header->cmsg_len = CMSG_LEN(sizeof(int) * fds.size());
+        header->cmsg_len =
+            static_cast<decltype(header->cmsg_len)>(CMSG_LEN(sizeof(int) * fds.size()));
         std::memcpy(CMSG_DATA(header), fds.data(), sizeof(int) * fds.size());
     }
     while (true) {
@@ -59,14 +73,14 @@ std::optional<Packet> receive_packet(int socket) {
     message.msg_iovlen = 1;
     alignas(cmsghdr) std::array<char, CMSG_SPACE(sizeof(int) * (kMaxFds + 2))> control{};
     message.msg_control = control.data();
-    message.msg_controllen = control.size();
+    message.msg_controllen = static_cast<decltype(message.msg_controllen)>(control.size());
     ssize_t got = ::recvmsg(socket, &message, MSG_CMSG_CLOEXEC);
     while (got < 0 && errno == EINTR) {
         got = ::recvmsg(socket, &message, MSG_CMSG_CLOEXEC);
     }
     // The descriptors first: they must be closed whatever else happens.
     for (cmsghdr* header = CMSG_FIRSTHDR(&message); header != nullptr;
-         header = CMSG_NXTHDR(&message, header)) {
+         header = next_header(&message, header)) {
         if (header->cmsg_level != SOL_SOCKET || header->cmsg_type != SCM_RIGHTS) {
             continue;
         }

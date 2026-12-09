@@ -140,12 +140,14 @@ void read_mappings(MemoryReport& report) {
     std::ranges::sort(report.mappings, std::ranges::greater{}, &MemoryReport::Mapping::rss);
 }
 
-void read_heap(MemoryReport& report) {
+void read_heap([[maybe_unused]] MemoryReport& report) {
+#ifdef __GLIBC__
     const struct mallinfo2 info = mallinfo2();
     report.heap_arena = info.arena;
     report.heap_mmapped = info.hblkhd;
     report.heap_in_use = info.uordblks + info.hblkhd;
     report.heap_free = info.fordblks;
+#endif
 }
 
 void read_gpu(MemoryReport& report) {
@@ -189,9 +191,12 @@ std::string mb(const std::optional<std::uint64_t>& bytes) {
 
 }  // namespace
 
+// musl's malloc (mallocng) needs neither: it maps large blocks itself and gives freed groups back.
 void give_back_large_blocks() {
+#ifdef __GLIBC__
     constexpr int threshold = 16 << 20;  // 16 MB: measured against 1 and 4 MB (benchmarks, 6.3c)
     mallopt(M_MMAP_THRESHOLD, threshold);
+#endif
 }
 
 MemoryReport read_memory_report() {
@@ -211,9 +216,13 @@ std::vector<std::string> describe(const MemoryReport& report) {
                     "shared {}",
                     mb(report.rss), mb(report.peak_rss), mb(report.anonymous),
                     mb(report.private_clean), mb(report.private_dirty), mb(report.shared)));
+#ifdef __GLIBC__
     lines.push_back(std::format("malloc: in use {}, freed but kept {}, arenas {}, mmapped {}",
                                 mb(report.heap_in_use), mb(report.heap_free), mb(report.heap_arena),
                                 mb(report.heap_mmapped)));
+#else
+    lines.emplace_back("malloc: n/a (not glibc)");
+#endif
     lines.push_back(std::format("gpu: vram {}, gtt {}, cpu {}", mb(report.gpu_vram),
                                 mb(report.gpu_gtt), mb(report.gpu_cpu)));
     constexpr std::size_t shown = 8;
@@ -225,6 +234,10 @@ std::vector<std::string> describe(const MemoryReport& report) {
     return lines;
 }
 
-void give_back_free_memory() { malloc_trim(0); }
+void give_back_free_memory() {
+#ifdef __GLIBC__
+    malloc_trim(0);
+#endif
+}
 
 }  // namespace nordend::core

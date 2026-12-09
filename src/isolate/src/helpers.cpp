@@ -14,7 +14,6 @@
 #include <optional>
 #include <poll.h>
 #include <span>
-#include <spawn.h>
 #include <string>
 #include <string_view>
 #include <sys/mman.h>
@@ -28,6 +27,7 @@
 
 #include "nordend/core/i18n.hpp"
 #include "nordend/core/log.hpp"
+#include "nordend/core/spawn.hpp"
 #include "protocol.hpp"
 
 extern char** environ;  // NOLINT(readability-redundant-declaration): POSIX, not in a header
@@ -200,21 +200,6 @@ std::optional<Helpers::Helper> Helpers::spawn() const {
     if (::socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0, ends.data()) != 0) {
         return std::nullopt;
     }
-    posix_spawn_file_actions_t actions{};
-    posix_spawn_file_actions_init(&actions);
-    posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, "/dev/null", O_RDONLY, 0);
-    posix_spawn_file_actions_addopen(&actions, STDOUT_FILENO, "/dev/null", O_WRONLY, 0);
-    posix_spawn_file_actions_adddup2(&actions, ends[1], protocol::kSocketFd);
-    posix_spawn_file_actions_addclosefrom_np(&actions, protocol::kSocketFd + 1);
-    posix_spawnattr_t attr{};
-    posix_spawnattr_init(&attr);
-    sigset_t none{};
-    sigemptyset(&none);
-    sigset_t all{};
-    sigfillset(&all);
-    posix_spawnattr_setsigmask(&attr, &none);
-    posix_spawnattr_setsigdefault(&attr, &all);
-    posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF);
     // Nordend closes idle helpers itself; a helper's own idle time, longer, is only a fallback.
     std::vector<std::string> args{options_.program.string(), "--idle-ms",
                                   std::to_string((options_.idle.count() * 2) + 1000)};
@@ -225,17 +210,24 @@ std::optional<Helpers::Helper> Helpers::spawn() const {
         argv.push_back(arg.data());
     }
     argv.push_back(nullptr);
-    pid_t pid = -1;
-    const int spawned =
-        ::posix_spawn(&pid, args.front().c_str(), &actions, &attr, argv.data(), environ);
-    posix_spawn_file_actions_destroy(&actions);
-    posix_spawnattr_destroy(&attr);
-    ::close(ends[1]);
-    if (spawned != 0) {
-        ::close(ends[0]);
+    const auto [ours, theirs] = ends;
+    const std::array<core::ChildFd, 3> fds{
+        {
+            // The socket first: with Nordend's stdio closed it may be descriptor 0 or 1.
+            {.target = protocol::kSocketFd, .source = theirs},
+            {.target = STDIN_FILENO},
+            {.target = STDOUT_FILENO},
+        },
+    };
+    core::Child child;
+    const std::error_code error = core::spawn(
+        {.program = argv.front(), .argv = argv.data(), .envp = environ, .fds = fds}, child);
+    ::close(theirs);
+    if (error) {
+        ::close(ours);
         return std::nullopt;
     }
-    return Helper{.pid = pid, .socket = ends[0], .idle_since = {}};
+    return Helper{.pid = child.pid, .socket = ours, .idle_since = {}};
 }
 
 std::optional<Helpers::Helper> Helpers::take() {

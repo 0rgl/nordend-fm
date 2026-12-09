@@ -120,6 +120,36 @@ jobs:
           fi
           exit $status
 
+  # musl (#189): Alpine edge, GCC, the same tests. musl's locales have no collation, so the
+  # sort tests that need one skip themselves.
+  musl:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    container:
+      image: alpine:edge
+      options: --security-opt seccomp=unconfined
+    steps:
+      - name: Install packages
+        run: |
+          apk add --no-cache bash git cmake samurai pkgconf build-base gettext gettext-dev \
+            linux-headers wayland-dev wayland-protocols mesa-dev libxkbcommon-dev harfbuzz-dev \
+            freetype-dev fontconfig-dev tomlplusplus-dev libwebp-dev libjxl-dev pcre2-dev \
+            zlib-dev sdbus-cpp-dev doctest-dev shared-mime-info mesa-dri-gallium font-dejavu \
+            libraw-dev adwaita-icon-theme dbus coreutils
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DNORDEND_BUILD_TESTS=ON \
+            -DNORDEND_WERROR=ON
+      - name: Build
+        run: cmake --build build
+      - name: Test
+        run: |
+          adduser -D tester
+          chown -R tester build
+          su tester -c build/tests/nordend-tests
+
   # The Nix package (flake.nix, packaging/nix): built and its tests run in Nix's own build
   # sandbox, with nixpkgs' libraries (flake.lock) instead of Void's.
   nix:

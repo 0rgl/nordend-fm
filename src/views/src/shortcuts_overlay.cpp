@@ -70,8 +70,12 @@ std::string upper_case(std::string_view text) {
         }
         at += length;
         const auto wide = static_cast<wint_t>(code);
-        const auto capital =
-            static_cast<char32_t>(kUtf8 != nullptr ? towupper_l(wide, kUtf8) : towupper(wide));
+        // ß has no capital of its own in Unicode's simple mapping; musl gives ẞ.
+        char32_t capital = code;
+        if (code != U'\u00DF') {
+            capital =
+                static_cast<char32_t>(kUtf8 != nullptr ? towupper_l(wide, kUtf8) : towupper(wide));
+        }
         if (capital < 0x80U) {
             out += static_cast<char>(capital);
         } else if (capital < 0x800U) {

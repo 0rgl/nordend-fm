@@ -6,15 +6,15 @@
 #include <cstring>
 #include <fcntl.h>
 #include <poll.h>
-#include <spawn.h>
 #include <sys/syscall.h>
 #include <sys/wait.h>
 #include <unistd.h>
 #include <utility>
 
 #include "nordend/core/log.hpp"
+#include "nordend/core/spawn.hpp"
 
-extern char** environ;  // NOLINT(readability-redundant-declaration): for posix_spawn
+extern char** environ;  // NOLINT(readability-redundant-declaration): unistd.h hides it in C++
 
 namespace nordend::platform {
 namespace {
@@ -62,33 +62,23 @@ bool ProgramOutput::start(const std::filesystem::path& program,
     }
     argv.push_back(nullptr);
 
-    posix_spawn_file_actions_t actions{};
-    posix_spawn_file_actions_init(&actions);
-    posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, "/dev/null", O_RDONLY, 0);
-    posix_spawn_file_actions_adddup2(&actions, pipe_fds[1], STDOUT_FILENO);
     // Nordend and its services block the signals they read from a signalfd: the program starts
-    // without that.
-    posix_spawnattr_t attributes{};
-    posix_spawnattr_init(&attributes);
-    sigset_t none{};
-    sigemptyset(&none);
-    sigset_t defaults{};
-    sigemptyset(&defaults);
-    for (const int signal : {SIGTERM, SIGINT, SIGPIPE, SIGUSR1}) {
-        sigaddset(&defaults, signal);
-    }
-    posix_spawnattr_setsigmask(&attributes, &none);
-    posix_spawnattr_setsigdefault(&attributes, &defaults);
-    posix_spawnattr_setflags(&attributes, POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF);
-    const int spawned =
-        posix_spawn(&pid_, argv.front(), &actions, &attributes, argv.data(), environ);
-    posix_spawnattr_destroy(&attributes);
-    posix_spawn_file_actions_destroy(&actions);
+    // without that, and with none of Nordend's descriptors but its stdout.
+    const std::array<core::ChildFd, 2> fds{
+        {
+            {.target = STDIN_FILENO},
+            {.target = STDOUT_FILENO, .source = pipe_fds.at(1)},
+        },
+    };
+    core::Child child;
+    const std::error_code spawned = core::spawn(
+        {.program = argv.front(), .argv = argv.data(), .envp = environ, .fds = fds}, child);
+    pid_ = child.pid;
     close(pipe_fds[1]);
-    if (spawned != 0) {
+    if (spawned) {
         pid_ = -1;
         close(pipe_fds[0]);
-        log::warn("cannot start {}: {}", program.string(), std::strerror(spawned));
+        log::warn("cannot start {}: {}", program.string(), spawned.message());
         return false;
     }
     output_ = pipe_fds[0];

@@ -1,41 +1,19 @@
 #include "nordend/platform/launcher.hpp"
 
-#include <csignal>
-#include <fcntl.h>
+#include <array>
 #include <poll.h>
-#include <spawn.h>
 #include <string_view>
 #include <sys/wait.h>
 #include <unistd.h>
 #include <utility>
 
 #include "nordend/core/log.hpp"
+#include "nordend/core/spawn.hpp"
 
 extern char** environ;  // NOLINT(readability-redundant-declaration): unistd.h hides it in C++
 
 namespace nordend::platform {
 namespace {
-
-// posix_spawn's attributes and file actions, released on every path.
-struct SpawnSetup {
-    SpawnSetup() {
-        posix_spawnattr_init(&attr);
-        posix_spawn_file_actions_init(&actions);
-    }
-
-    ~SpawnSetup() {
-        posix_spawn_file_actions_destroy(&actions);
-        posix_spawnattr_destroy(&attr);
-    }
-
-    SpawnSetup(const SpawnSetup&) = delete;
-    SpawnSetup& operator=(const SpawnSetup&) = delete;
-    SpawnSetup(SpawnSetup&&) = delete;
-    SpawnSetup& operator=(SpawnSetup&&) = delete;
-
-    posix_spawnattr_t attr{};
-    posix_spawn_file_actions_t actions{};
-};
 
 // Nordend's environment with env's variables replacing or added to it.
 std::vector<std::string> child_environment(std::span<const std::string> env) {
@@ -87,34 +65,33 @@ std::error_code Launcher::spawn(const std::vector<std::string>& argv,
     if (argv.empty()) {
         return std::make_error_code(std::errc::invalid_argument);
     }
-    SpawnSetup setup;
-    sigset_t none{};
-    sigemptyset(&none);
-    sigset_t all{};
-    sigfillset(&all);
-    posix_spawnattr_setsigmask(&setup.attr, &none);
-    posix_spawnattr_setsigdefault(&setup.attr, &all);
-    posix_spawnattr_setflags(&setup.attr,
-                             POSIX_SPAWN_SETSID | POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF);
-    for (const int fd : {STDIN_FILENO, STDOUT_FILENO, STDERR_FILENO}) {
-        posix_spawn_file_actions_addopen(&setup.actions, fd, "/dev/null",
-                                         fd == STDIN_FILENO ? O_RDONLY : O_WRONLY, 0);
-    }
-    posix_spawn_file_actions_addclosefrom_np(&setup.actions, STDERR_FILENO + 1);
-    if (!directory.empty()) {
-        posix_spawn_file_actions_addchdir_np(&setup.actions, directory.c_str());
-    }
-
     std::vector<std::string> args = argv;
     std::vector<std::string> environment = child_environment(env);
     const std::vector<char*> c_args = c_array(args);
     const std::vector<char*> c_env = c_array(environment);
-    int pidfd = -1;
-    const int error = pidfd_spawnp(&pidfd, c_args.front(), &setup.actions, &setup.attr,
-                                   c_args.data(), c_env.data());
-    if (error != 0) {
-        return {error, std::generic_category()};
+    const std::array<core::ChildFd, 3> fds{
+        {
+            {.target = STDIN_FILENO},
+            {.target = STDOUT_FILENO},
+            {.target = STDERR_FILENO},
+        },
+    };
+    core::Child child;
+    if (const std::error_code error = core::spawn(
+            {
+                .program = c_args.front(),
+                .argv = c_args.data(),
+                .envp = c_env.data(),
+                .fds = fds,
+                .directory = directory.empty() ? nullptr : directory.c_str(),
+                .search_path = true,
+                .new_session = true,
+                .pidfd = true,
+            },
+            child)) {
+        return error;
     }
+    const int pidfd = child.pidfd;
     log::debug("launcher: started {} (pidfd {})", argv.front(), pidfd);
     const core::EventLoop::SourceId source =
         loop_.add_fd(pidfd, POLLIN, [this, pidfd](short /*revents*/) { reap(pidfd); });

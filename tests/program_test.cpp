@@ -103,12 +103,13 @@ bool run_until(EventLoop& loop, const std::function<bool()>& done) {
     return ok;
 }
 
-// A real, harmless ELF program: true(1), which only exits 0. Never the test binary itself.
+// A real, harmless ELF program: true(1), which only exits 0. Never the test binary itself, nor a
+// multi-call one (busybox, Alpine's coreutils): copied under another name, it does not know it.
 fs::path harmless_program() {
     for (const char* const candidate : {"/usr/bin/true", "/bin/true"}) {
         std::error_code error;
         const fs::path real = fs::canonical(candidate, error);
-        if (!error && nordend::platform::check_program(real).program) {
+        if (!error && real.filename() == "true" && nordend::platform::check_program(real).program) {
             return real;
         }
     }

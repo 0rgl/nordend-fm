@@ -77,11 +77,16 @@ TEST_CASE("natural order: a dot before letters and digits") {
 
 namespace {
 
-// Sorts by a locale's collation while alive; false when it is not installed.
+// Sorts by a locale's collation while alive; false when it is not installed, and with musl,
+// whose locales have no collation: everything sorts in the C order there.
 struct Collation {
     bool ok;
 
+#ifdef __GLIBC__
     explicit Collation(const char* locale) : ok{nordend::fs::set_collation(locale)} {}
+#else
+    explicit Collation(const char* /*locale*/) : ok{false} {}
+#endif
 
     ~Collation() { nordend::fs::set_collation("C"); }
 
@@ -140,7 +145,10 @@ TEST_CASE("natural order: the locale's collation") {
         CHECK(natural_compare("a\xFFz", "a\xFFz") == 0);
     }
     SUBCASE("an unknown locale changes nothing") {
-        CHECK_FALSE(nordend::fs::set_collation("xx_NOPE.UTF-8"));
+        [[maybe_unused]] const bool made = nordend::fs::set_collation("xx_NOPE.UTF-8");
+#ifdef __GLIBC__
+        CHECK_FALSE(made);  // musl's newlocale takes any name, and sorts in C order with it
+#endif
         CHECK(less("zebra", "\xC3\xA8lan"));
     }
 }

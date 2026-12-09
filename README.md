@@ -187,6 +187,15 @@ cmake --build build
 cmake --install build --prefix ~/.local --strip   # nordend, its desktop entry and icon
 ```
 
+It builds with musl too (Alpine, since 0.15.1). There names sort as in the C locale, since musl's
+locales have no collation.
+
+```sh
+sudo apk add build-base cmake samurai pkgconf gettext-dev linux-headers wayland-dev \
+    wayland-protocols mesa-dev libxkbcommon-dev harfbuzz-dev freetype-dev fontconfig-dev \
+    tomlplusplus-dev libwebp-dev libjxl-dev pcre2-dev zlib-dev sdbus-cpp-dev
+```
+
 To have Nordend as the file chooser of other applications (below), install it under `/usr`
 instead: `sudo cmake --install build --prefix /usr --strip`.
 

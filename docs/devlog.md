@@ -4,6 +4,19 @@ Work log, newest first. Each entry: what was done, decisions, measurements, open
 
 ---
 
+## 2026-12-09 — Nordend 0.15.0
+
+**Done**
+- Paths looked at off the loop thread (#190, #200), fading scrollbars (#191), mounted disks left
+  alone by Shift+Delete and moves (#192, #193, #194), `[syntax]` (#195), nothing written under an
+  fstab mount point with nothing mounted (#196, #198), copies done when the disk has them (#197,
+  #199), and no icon flash in Quick Look (#201).
+- The version, the spec, the Debian changelog, `nordend-setup`, the README, the CHANGELOG and
+  features.md for 0.15.0.
+- The `--pick` modal release barrier is dropped: the dimmed parent on KWin was not reproduced.
+
+---
+
 ## 2026-12-09 — Quick Look: no icon between two images
 
 **Done**

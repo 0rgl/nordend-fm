@@ -911,14 +911,20 @@ int main(int argc, char** argv) {
                     frame();
                     glFinish();
                 }
+#ifdef __GLIBC__
                 if (trim) {
                     const auto start = std::chrono::steady_clock::now();
-                    nordend::core::give_back_free_memory();  // nothing to do without glibc
+                    nordend::core::give_back_free_memory();
                     std::printf("memory: malloc_trim(0) took %.2f ms\n",
                                 std::chrono::duration<double, std::milli>(
                                     std::chrono::steady_clock::now() - start)
                                     .count());
                 }
+#else
+                if (trim) {
+                    std::printf("memory: no malloc_trim without glibc\n");
+                }
+#endif
                 for (const std::string& line :
                      nordend::core::describe(nordend::core::read_memory_report())) {
                     std::printf("memory: %s\n", line.c_str());

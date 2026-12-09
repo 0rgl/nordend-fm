@@ -4,6 +4,19 @@ Work log, newest first. Each entry: what was done, decisions, measurements, open
 
 ---
 
+## 2026-12-09 — The preview helper's cage and musl's stdio
+
+**Done**
+- musl's stdio writes and reads through `writev` and `readv`, which the preview helper's seccomp
+  filter did not allow: with `NORDEND_LOG=debug`, or a decoder library printing a warning, the
+  helper was killed on musl. Both are allowed now; like `write` and `read`, they reach only
+  descriptors the helper already has. The sandbox probe writes to stderr and reads a memfd
+  through stdio inside the cage.
+- `nordend-snapshot --memory --trim` says there is no `malloc_trim` without glibc instead of
+  timing a call that does nothing.
+
+---
+
 ## 2026-12-09 — musl (#189)
 
 **Done**

@@ -4,6 +4,14 @@ Work log, newest first. Each entry: what was done, decisions, measurements, open
 
 ---
 
+## 2026-12-09 — nordend-setup tried on Fedora 45
+
+**Done**
+- Fedora 43 reached its end of life on 2 December: the `setup.yml` job that runs `nordend-setup`
+  from a bare container to removed now uses `fedora:45`, and the README and features.md say so.
+
+---
+
 ## 2026-12-09 — Nordend 0.15.0
 
 **Done**

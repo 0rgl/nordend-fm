@@ -683,7 +683,7 @@ README's [What's next](../README.md#whats-next).
 - **Settings:** `configure` makes Nordend the file chooser (`nordend --set-file-chooser`) and
   the folder opener (`xdg-mime`, remembering the one before) or gives them back, and says where
   to set a key for it; `uninstall` gives them back before removing the files.
-- Tried in CI (`.github/workflows/setup.yml`, weekly too) on Debian 13, Ubuntu 26.04, Fedora 43,
+- Tried in CI (`.github/workflows/setup.yml`, weekly too) on Debian 13, Ubuntu 26.04, Fedora 45,
   Arch and openSUSE Tumbleweed, from a bare container to installed, updated and removed; by hand
   on Void with GNOME and Plasma.
 

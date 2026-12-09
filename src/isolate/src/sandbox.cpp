@@ -88,6 +88,8 @@ constexpr std::array kAllowed{
     __NR_read,
     __NR_pread64,
     __NR_write,
+    __NR_readv,  // musl's stdio reads and writes through these
+    __NR_writev,
     __NR_recvmsg,
     __NR_sendmsg,
     __NR_ppoll,

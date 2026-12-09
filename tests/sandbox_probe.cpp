@@ -4,6 +4,7 @@
 // implied-exec (READ_IMPLIES_EXEC set before the cage: a writable page run as code), or landlock
 // (landlock alone: a file and a TCP connection).
 #include <arpa/inet.h>
+#include <array>
 #include <cerrno>
 #include <cstdint>
 #include <cstdio>
@@ -115,8 +116,17 @@ int main(int argc, char** argv) {
         std::memset(memory, 1, std::size_t{64} << 20);
         std::free(memory);  // NOLINT
         struct stat info{};
-        const bool fine = mapped && fd >= 0 && ::ftruncate(fd, 4096) == 0 &&
-                          ::fstat(fd, &info) == 0 && info.st_size == 4096;
+        bool fine = mapped && fd >= 0 && ::ftruncate(fd, 4096) == 0 && ::fstat(fd, &info) == 0 &&
+                    info.st_size == 4096;
+        // stdio, as a library's warning uses it: writev and readv with musl.
+        fine = fine && std::fputs("probe: stdio\n", stderr) >= 0 && std::fflush(stderr) == 0;
+        if (FILE* const file = ::fdopen(::fcntl(fd, F_DUPFD_CLOEXEC, 0), "r")) {
+            std::array<char, 16> bytes{};
+            fine = fine && std::fread(bytes.data(), 1, bytes.size(), file) == bytes.size();
+            std::fclose(file);  // NOLINT(cert-err33-c,cppcoreguidelines-owning-memory): read only
+        } else {
+            fine = false;
+        }
         say(fine ? "ok" : "failed");
     } else if (what == "open") {
         say_errno(::open("/etc/hostname", O_RDONLY | O_CLOEXEC));

@@ -208,7 +208,7 @@ TransferResult run_link(const TransferRequest& request, const core::CancelToken&
     report();
 
     for (const std::string& name : request.names) {
-        if (token.cancelled()) {
+        if (transfer_stopped(token, callbacks)) {
             result.cancelled = true;
             break;
         }

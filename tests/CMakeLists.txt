@@ -45,6 +45,7 @@ add_executable(nordend-tests
     spawn_test.cpp
     mime_test.cpp
     navigation_test.cpp
+    operations_panel_test.cpp
     palette_test.cpp
     paste_test.cpp
     path_entry_test.cpp

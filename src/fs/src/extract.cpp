@@ -411,13 +411,13 @@ private:
         Folders folders{staging_.get()};
         // Shift+Esc stops an entry being written, however large: the engine is stopped with it.
         std::unique_ptr<archive::EntrySequence> sequence = archive::open_entry_sequence(
-            archive, tree_->format(), [this] { return token_.cancelled(); });
+            archive, tree_->format(), [this] { return transfer_stopped(token_, callbacks_); });
         std::unordered_map<std::string, std::string> made;  // inner path -> out path, files
         std::vector<const Item*> folder_items;
         std::vector<const Item*> links;
         std::vector<const Item*> written;
         for (const Item& item : items_) {
-            if (token_.cancelled()) {
+            if (transfer_stopped(token_, callbacks_)) {
                 return;
             }
             const archive::Entry* entry = item.entry;

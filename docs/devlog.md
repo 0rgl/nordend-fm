@@ -4,6 +4,27 @@ Work log, newest first. Each entry: what was done, decisions, measurements, open
 
 ---
 
+## 2026-12-10 — Operations queue with pause and per-job cancel
+
+**Done**
+- `fs::TransferQueue` now assigns each submitted transfer a `TransferId`, supports pausing and
+  resuming (`pause()`, `resume()`, `toggle_pause()`) and cancelling any running or queued transfer
+  by id (`cancel(TransferId)`).
+- Pause uses a lock-free `std::atomic<bool>` fast path on the transfer threads and sleeps on the
+  queue's condition variable while paused (0 CPU), wired through `TransferCallbacks::wait_if_paused`
+  into copy/move, extract, compress, erase, trash, restore and link engines. Resuming or cancelling
+  wakes all waiting threads at once; finishing or emptying the queue clears pause so later
+  transfers start right away.
+- `views::OperationsPanel` shows the active transfer (with progress bar, Pause/Resume and Cancel),
+  queued transfers (each with its own Cancel button) and up to 10 recent operations from the
+  current session (with Clear). Opened by clicking the transfer text in the status bar or through
+  `Ctrl+K` ("Operations Queue"); the status bar also has a Pause/Resume button beside the stop
+  button and dims the progress bar while paused.
+- `Browser` matches finished transfers by `TransferId` so cancelling a queued job leaves the
+  active transfer's progress, rate, conflict dialog and undo batches intact.
+
+---
+
 ## 2026-12-10 — Starting programs off the loop thread
 
 **Done**

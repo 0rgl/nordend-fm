@@ -36,6 +36,7 @@ struct FreeSpace {
 struct TransferStatus {
     std::string text;       // "Copying 163 files · 2.1 of 3.4 GB · 180 MB/s · 8 s left"
     float fraction{-1.0F};  // done, 0 to 1; negative: not known yet
+    bool paused{false};
 };
 
 // "12 items", "12 items, 3 hidden" ("3 filtered out" in a file chooser), "3 of 12 selected",
@@ -97,6 +98,12 @@ public:
 
     void set_cancel_handler(std::function<void()> cancel) { cancel_ = std::move(cancel); }
 
+    void set_pause_handler(std::function<void()> pause) { pause_ = std::move(pause); }
+
+    void set_operations_handler(std::function<void()> open_operations) {
+        open_operations_ = std::move(open_operations);
+    }
+
     void pointer(const ui::PointerEvent& event);
 
     // The free space as last read; nullopt before it arrives or when it cannot be read.
@@ -124,8 +131,14 @@ private:
 
     std::optional<TransferStatus> transfer_;
     std::function<void()> cancel_;
+    std::function<void()> pause_;
+    std::function<void()> open_operations_;
     ui::Rect cancel_button_{};  // as last drawn; empty without a transfer
     bool cancel_hovered_{false};
+    ui::Rect pause_button_{};  // as last drawn; empty without a transfer or pause_
+    bool pause_hovered_{false};
+    ui::Rect transfer_area_{};  // clickable transfer text opening the operations panel
+    bool transfer_hovered_{false};
     std::string message_;
     bool message_error_{false};
     core::EventLoop::SourceId message_timer_{0};

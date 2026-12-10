@@ -225,7 +225,7 @@ private:
 
 // NOLINTNEXTLINE(misc-no-recursion): as deep as the tree
 bool Eraser::remove(int parent, const std::string& name, const std::string& shown) {
-    if (token_.cancelled()) {
+    if (transfer_stopped(token_, callbacks_)) {
         result_.cancelled = true;
         return false;
     }
@@ -343,7 +343,7 @@ TransferResult Eraser::run() {
     report();
 
     for (const Group& group : groups) {
-        if (token_.cancelled()) {
+        if (transfer_stopped(token_, callbacks_)) {
             result_.cancelled = true;
             break;
         }

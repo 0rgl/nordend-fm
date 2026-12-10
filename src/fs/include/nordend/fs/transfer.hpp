@@ -117,7 +117,20 @@ struct TransferCallbacks {
     std::function<void(const TransferProgress&)> progress;  // often: throttle it
     // Asked for every taken name, on the transfer's thread; it may block until the user answers.
     std::function<Resolution(const Conflict&)> resolve;
+    // Blocks while the transfer is paused; returns early on resume or cancellation. Safe from any
+    // worker thread of the transfer.
+    std::function<void()> wait_if_paused{};  // NOLINT(readability-redundant-member-init):
+                                             // designated initializers leave it out
 };
+
+// Waits while the transfer is paused, then reports whether it has been cancelled.
+[[nodiscard]] inline bool transfer_stopped(const core::CancelToken& token,
+                                           const TransferCallbacks& callbacks) {
+    if (callbacks.wait_if_paused) {
+        callbacks.wait_if_paused();
+    }
+    return token.cancelled();
+}
 
 // Copies or moves request.names from request.source into request.destination.
 //

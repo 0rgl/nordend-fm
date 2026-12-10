@@ -50,6 +50,7 @@
 #include "nordend/views/grid_view.hpp"
 #include "nordend/views/info_pane.hpp"
 #include "nordend/views/name_editor.hpp"
+#include "nordend/views/operations_panel.hpp"
 #include "nordend/views/pane.hpp"
 #include "nordend/views/path_entry.hpp"
 #include "nordend/views/pick_bar.hpp"
@@ -738,6 +739,21 @@ public:
 
     [[nodiscard]] DiskUsagePanel& disk_usage_panel() noexcept { return disk_usage_panel_; }
 
+    [[nodiscard]] const OperationsPanel& operations_panel() const noexcept {
+        return operations_panel_;
+    }
+
+    [[nodiscard]] OperationsPanel& operations_panel() noexcept { return operations_panel_; }
+
+    // Opens the operations queue card.
+    void open_operations();
+
+    // Pauses or resumes the transfer queue.
+    void toggle_pause_transfer();
+
+    // Cancels one running or queued transfer by its id.
+    void cancel_transfer(fs::TransferId id);
+
     // Opens the Disk Usage overlay (Treemap + Sunburst) for a local folder.
     void open_disk_usage(const std::filesystem::path& folder);
 
@@ -1071,9 +1087,12 @@ private:
     // thumbnails following the names.
     void renamed(const std::filesystem::path& directory, const fs::BatchRenamed& result,
                  Purpose purpose);
-    void transfer_progress(const fs::TransferRequest& request,
+    void transfer_progress(fs::TransferId id, const fs::TransferRequest& request,
                            const fs::TransferProgress& progress);
-    void transfer_done(const fs::TransferRequest& request, const fs::TransferResult& result);
+    void transfer_done(fs::TransferId id, const fs::TransferRequest& request,
+                       const fs::TransferResult& result);
+    void sync_operations();
+    void update_transfer_bar();
     void ask(const fs::Conflict& conflict, std::function<void(fs::Resolution)> answer);
     bool take_key(const ui::KeyEvent& event, Clock::time_point now);
     void take_pointer(const ui::PointerEvent& event, Clock::time_point now);
@@ -1189,6 +1208,7 @@ private:
     ConfirmDialog confirm_;
     RenamePanel rename_panel_;
     DiskUsagePanel disk_usage_panel_;
+    OperationsPanel operations_panel_;
     ContextMenu menu_;
     CommandPalette palette_;
     std::vector<std::string> palette_recent_;
@@ -1315,14 +1335,21 @@ private:
     float auto_scroll_{0.0F};  // wheel notches per tick near an edge; 0: none
     core::EventLoop::SourceId auto_scroll_timer_{0};
 
-    // For each transfer submitted and not done, in order (the queue's): its batch and the
-    // clipboard generation to empty after it (submit()).
+    // For each transfer submitted and not done, in order (the queue's): its id, its batch, the
+    // clipboard generation to empty after it (submit()), and its title for the operations card.
     struct Submitted {
+        fs::TransferId id{0};
         std::uint64_t batch{0};
         std::optional<std::uint64_t> empty_clipboard;
+        std::string title;
     };
 
     std::deque<Submitted> submitted_;
+    std::optional<fs::TransferId> active_transfer_;
+    std::string active_detail_;
+    float active_fraction_{-1.0F};
+    static constexpr std::size_t kMaxRecentOperations = 10;
+    std::deque<FinishedOperation> recent_operations_;
 
     struct Batch {
         Purpose purpose{Purpose::user};

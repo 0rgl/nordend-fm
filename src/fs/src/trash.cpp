@@ -434,7 +434,7 @@ TransferResult Trasher::run() {
     report();
 
     for (const Group& group : groups) {
-        if (token_.cancelled()) {
+        if (transfer_stopped(token_, callbacks_)) {
             result_.cancelled = true;
             break;
         }
@@ -810,7 +810,7 @@ TransferResult Restorer::run() {
     report();
 
     for (const Group& group : groups) {
-        if (token_.cancelled()) {
+        if (transfer_stopped(token_, callbacks_)) {
             result_.cancelled = true;
             break;
         }

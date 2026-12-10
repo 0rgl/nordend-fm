@@ -37,6 +37,7 @@ std::string first_chord(Command command) {
 void Browser::open_palette() {
     menu_.close();
     shortcuts_.close();
+    operations_panel_.close();
     palette_use_ = PaletteUse::commands;
     palette_.open(palette_items(), palette_recent_, core::tr("Type a command, a place or a tab"));
 }
@@ -172,7 +173,13 @@ std::vector<PaletteItem> Browser::palette_items() {
         command(Command::redo, "redo", core::tr("Redo"));
     }
     if (transfers_.pending() > 0) {
+        add("command:pause_transfer",
+            transfers_.paused() ? core::tr("Resume the Transfer") : core::tr("Pause the Transfer"),
+            "", [this] { toggle_pause_transfer(); });
         command(Command::stop_transfer, "stop_transfer", core::tr("Stop the Transfer"));
+    }
+    if (!pick_ || transfers_.pending() > 0 || !recent_operations_.empty()) {
+        add("command:operations", core::tr("Operations Queue"), "", [this] { open_operations(); });
     }
     if (folder) {
         view_command("select_all", core::tr("Select All"), "Ctrl+A", XKB_KEY_a, {.ctrl = true});

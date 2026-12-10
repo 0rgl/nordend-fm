@@ -1,5 +1,7 @@
 #include "nordend/fs/transfer_queue.hpp"
 
+#include <algorithm>
+#include <atomic>
 #include <condition_variable>
 #include <cstdint>
 #include <deque>
@@ -15,12 +17,22 @@
 #include "nordend/fs/trash.hpp"
 
 namespace nordend::fs {
+namespace {
+
+struct QueuedJob {
+    TransferId id{0};
+    TransferRequest request;
+};
+
+}  // namespace
 
 struct TransferQueue::Shared {
     std::mutex mutex;
     std::condition_variable wake;
-    std::deque<TransferRequest> jobs;
+    std::deque<QueuedJob> jobs;
     bool stopping{false};
+    std::atomic<bool> paused{false};  // read lock-free on the hot path, written under mutex
+    TransferId running_id{0};
     core::CancelToken current;  // the running transfer's
     // The question the transfer waits on: its number, and the answer once given.
     std::uint64_t question{0};
@@ -41,6 +53,7 @@ TransferQueue::~TransferQueue() {
     {
         const std::scoped_lock lock{shared_->mutex};
         shared_->stopping = true;
+        shared_->paused.store(false, std::memory_order_release);
         shared_->jobs.clear();
         shared_->current.cancel();
     }
@@ -48,13 +61,18 @@ TransferQueue::~TransferQueue() {
     thread_.join();
 }
 
-void TransferQueue::submit(TransferRequest request) {
+TransferId TransferQueue::submit(TransferRequest request) {
+    if (pending_ == 0 && paused_) {
+        set_paused(false);
+    }
+    const TransferId id = next_id_++;
     ++pending_;
     {
         const std::scoped_lock lock{shared_->mutex};
-        shared_->jobs.push_back(std::move(request));
+        shared_->jobs.push_back({.id = id, .request = std::move(request)});
     }
     shared_->wake.notify_all();
+    return id;
 }
 
 void TransferQueue::cancel() {
@@ -69,19 +87,91 @@ void TransferQueue::cancel() {
     shared_->wake.notify_all();
 }
 
+bool TransferQueue::cancel(TransferId id) {
+    std::shared_ptr<const TransferRequest> dropped;
+    {
+        const std::scoped_lock lock{shared_->mutex};
+        if (shared_->running_id == id) {
+            shared_->current.cancel();
+            if (shared_->asking) {
+                shared_->answer = Resolution::cancel;
+                shared_->asking = false;
+            }
+            shared_->wake.notify_all();
+            return true;
+        }
+        const auto it = std::ranges::find(shared_->jobs, id, &QueuedJob::id);
+        if (it == shared_->jobs.end()) {
+            return false;
+        }
+        dropped = std::make_shared<const TransferRequest>(std::move(it->request));
+        shared_->jobs.erase(it);
+    }
+    loop_.post([this, alive = alive_, id, request = std::move(dropped)] {
+        if (!*alive) {
+            return;
+        }
+        --pending_;
+        if (pending_ == 0 && paused_) {
+            set_paused(false);
+        }
+        if (done_) {
+            TransferResult result;
+            result.cancelled = true;
+            done_(id, *request, result);
+        }
+    });
+    return true;
+}
+
+void TransferQueue::set_paused(bool paused) {
+    if (paused_ == paused) {
+        return;
+    }
+    paused_ = paused;
+    {
+        const std::scoped_lock lock{shared_->mutex};
+        shared_->paused.store(paused, std::memory_order_release);
+    }
+    shared_->wake.notify_all();
+}
+
+void TransferQueue::pause() {
+    if (pending_ > 0) {
+        set_paused(true);
+    }
+}
+
+void TransferQueue::resume() { set_paused(false); }
+
+void TransferQueue::toggle_pause() {
+    if (paused_) {
+        resume();
+    } else {
+        pause();
+    }
+}
+
 void TransferQueue::work() {
     const std::shared_ptr<Shared> shared = shared_;
     for (;;) {
         core::CancelToken token;
+        TransferId id = 0;
         std::shared_ptr<const TransferRequest> request;
         {
             std::unique_lock lock{shared->mutex};
-            shared->wake.wait(lock, [&] { return shared->stopping || !shared->jobs.empty(); });
+            shared->wake.wait(lock, [&] {
+                return shared->stopping ||
+                       (!shared->jobs.empty() && !shared->paused.load(std::memory_order_relaxed));
+            });
             if (shared->stopping) {
                 return;
             }
-            request = std::make_shared<const TransferRequest>(std::move(shared->jobs.front()));
+            id = shared->jobs.front().id;
+            request =
+                std::make_shared<const TransferRequest>(std::move(shared->jobs.front().request));
             shared->jobs.pop_front();
+            shared->running_id = id;
             shared->current = token;
         }
 
@@ -93,10 +183,20 @@ void TransferQueue::work() {
                 return;  // the loop thread redraws at most this often
             }
             last = now;
-            loop_.post([this, alive = alive_, request, progress] {
+            loop_.post([this, alive = alive_, id, request, progress] {
                 if (*alive && progress_) {
-                    progress_(*request, progress);
+                    progress_(id, *request, progress);
                 }
+            });
+        };
+        callbacks.wait_if_paused = [shared, token] {
+            if (!shared->paused.load(std::memory_order_acquire)) {
+                return;
+            }
+            std::unique_lock lock{shared->mutex};
+            shared->wake.wait(lock, [&] {
+                return !shared->paused.load(std::memory_order_relaxed) || shared->stopping ||
+                       token.cancelled();
             });
         };
         callbacks.resolve = [&](const Conflict& conflict) {
@@ -161,13 +261,21 @@ void TransferQueue::work() {
                 result = run_link(*request, token, callbacks);
                 break;
         }
-        loop_.post([this, alive = alive_, request, result = std::move(result)] {
+        {
+            const std::scoped_lock lock{shared->mutex};
+            shared->running_id = 0;
+            shared->current = {};
+        }
+        loop_.post([this, alive = alive_, id, request, result = std::move(result)] {
             if (!*alive) {
                 return;
             }
             --pending_;
+            if (pending_ == 0 && paused_) {
+                set_paused(false);
+            }
             if (done_) {
-                done_(*request, result);
+                done_(id, *request, result);
             }
         });
     }

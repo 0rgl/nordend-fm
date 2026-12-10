@@ -852,7 +852,9 @@ FileChooser and portals.conf; org.freedesktop.FileManager1.
 
 ## Next
 
-0.15.1 is out (builds and runs on musl, from Redefa's issue #189; programs and the file picker
+0.16.0 is out (split view; pause and per-job cancel of transfers on the operations card; quitting
+while a transfer runs asks first; programs start without freezing the window, even from a share
+that stops answering), after 0.15.1 (builds and runs on musl, from Redefa's issue #189; programs and the file picker
 start with nothing of Nordend's but what they are given), after 0.15.0 (a share that stops answering no longer freezes the window; nothing is written
 under an fstab mount point with nothing mounted; Shift+Delete and moves between disks leave disks
 mounted inside a folder alone; a copy ends when its disk has it; scrollbars fade out when not in

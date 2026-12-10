@@ -4,6 +4,16 @@ Work log, newest first. Each entry: what was done, decisions, measurements, open
 
 ---
 
+## 2026-12-10 — Nordend 0.16.0
+
+**Done**
+- 0.16.0 released: split view (#212), the operations card with pause and per-job cancel (#210),
+  a question before quitting while a transfer runs (#213), programs started off the loop thread
+  on per-mount threads (#209, #211), with the review fixes in #214. Version, spec,
+  Debian changelog, nordend-setup, README, CHANGELOG and features.md updated.
+
+---
+
 ## 2026-12-10 — Pre-0.16.0 review fixes
 
 **Done**

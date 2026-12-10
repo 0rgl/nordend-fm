@@ -19,7 +19,7 @@
 %endif
 
 Name:           nordend
-Version:        0.15.1
+Version:        0.16.0
 Release:        1%{?dist}
 Summary:        Native Wayland file manager
 
@@ -156,6 +156,10 @@ test -x %{_vpath_builddir}/tests/nordend-tests
 %{_datadir}/zsh/site-functions/_nordend
 
 %changelog
+* Thu Dec 10 2026 0rgl <30941756+0rgl@users.noreply.github.com> - 0.16.0-1
+- Split view; pause and per-job cancel of transfers; quitting asks while a
+  transfer runs; programs start without blocking the window
+
 * Wed Dec 09 2026 0rgl <30941756+0rgl@users.noreply.github.com> - 0.15.1-1
 - Builds and runs on musl; programs, preview helpers and the file picker start
   with only the descriptors they are given

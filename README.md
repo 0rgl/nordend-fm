@@ -9,10 +9,10 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/0rgl/nordend-fm/releases/tag/v0.15.1"><img src="https://img.shields.io/badge/release-v0.15.1-2a6a9e" alt="release v0.15.1"></a>
+  <a href="https://github.com/0rgl/nordend-fm/releases/tag/v0.16.0"><img src="https://img.shields.io/badge/release-v0.16.0-2a6a9e" alt="release v0.16.0"></a>
   <img src="https://img.shields.io/badge/C%2B%2B-20-00599C?logo=cplusplus&logoColor=white" alt="C++20">
   <img src="https://img.shields.io/badge/Wayland-native-FFBC00?logo=wayland&logoColor=black" alt="Wayland native">
-  <img src="https://img.shields.io/badge/tests-931%20%C2%B7%20ASan%20%C2%B7%20TSan-4B32C3" alt="931 tests, ASan, TSan">
+  <img src="https://img.shields.io/badge/tests-968%20%C2%B7%20ASan%20%C2%B7%20TSan-4B32C3" alt="968 tests, ASan, TSan">
   <img src="https://img.shields.io/badge/fuzzed-7%20parsers-c0392b" alt="7 parsers fuzzed">
   <a href="https://github.com/0rgl/nordend-fm/actions/workflows/ci.yml"><img src="https://github.com/0rgl/nordend-fm/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
   <img src="https://img.shields.io/badge/license-MIT-3DA639" alt="MIT license">
@@ -25,11 +25,12 @@
 </p>
 
 > [!NOTE]
-> **Latest update · Nordend 0.15.1**
+> **Latest update · Nordend 0.16.0**
 >
-> **Nordend on musl.** It builds and runs on Alpine and other musl systems, and CI checks it there
-> on every change. Programs started from Nordend get only what they are given, on musl as on glibc,
-> and the file picker now gets the same clean start. [Install it](#install).
+> **Split view and an operations queue.** F3 puts two folders side by side in one tab, to compare
+> them and drag files across. Transfers pause, and each queued one can be cancelled on its own
+> from the operations card. Quitting while a transfer runs asks first. A program on a share that
+> stops answering no longer freezes the window. [Install it](#install).
 
 ## Install
 
@@ -51,7 +52,7 @@ openSUSE Tumbleweed. Ubuntu 24.04 and Linux Mint 22 cannot build Nordend (their 
 Download it, read it, run it:
 
 ```sh
-curl -fLO https://raw.githubusercontent.com/0rgl/nordend-fm/v0.15.1/scripts/nordend-setup
+curl -fLO https://raw.githubusercontent.com/0rgl/nordend-fm/v0.16.0/scripts/nordend-setup
 less nordend-setup
 sh nordend-setup           # asks what to do; or: sh nordend-setup install
 ```
@@ -135,7 +136,7 @@ cp -r /tmp/nordend-fm/packaging/void/nordend srcpkgs/
 sudo xbps-install -R hostdir/binpkgs nordend
 ```
 
-The package is the latest release, **0.15.1**. What `main` gains after it comes with the next
+The package is the latest release, **0.16.0**. What `main` gains after it comes with the next
 release; to have it at once, build from source.
 
 </details>
@@ -216,7 +217,7 @@ command and it shows where things stand and asks what to do, or name the command
 A new release, for example:
 
 ```sh
-nordend-setup check     # ✓ Nordend 0.15.1 is out: nordend-setup update
+nordend-setup check     # ✓ Nordend 0.16.0 is out: nordend-setup update
 nordend-setup update    # builds and installs it; your settings stay
 ```
 
@@ -267,6 +268,8 @@ method behind it ([Speed](#speed)), and each safety guarantee with how it is kep
   you want them (`[view] per_folder = true`)
 - Tabs (<kbd>Ctrl</kbd>+<kbd>T</kbd>, or a middle click on a folder), each with its folder, view
   and history, all back at the next start
+- Split view (<kbd>F3</kbd>): two folders side by side in a tab, <kbd>Tab</kbd> between them,
+  files dragged from one to the other
 - Command palette (<kbd>Ctrl</kbd>+<kbd>K</kbd>): every command, place and tab, fuzzy-matched
   (fzy), the recently used first
 - Find files (<kbd>Ctrl</kbd>+<kbd>F</kbd>): fuzzy search of every file under the folder, first
@@ -305,6 +308,8 @@ method behind it ([Speed](#speed)), and each safety guarantee with how it is kep
   (nearly twice as fast as `cp`), merging folders asking about each taken file; rename, new
   folder or file from templates, undo and redo (<kbd>Ctrl</kbd>+<kbd>Z</kbd>), a real
   freedesktop trash with restore, delete permanently
+- An operations card: pause and resume transfers, cancel any queued one on its own; quitting
+  while one runs asks first
 - Drag and drop within Nordend and with other apps (pictures and text dropped from a browser
   become files); rubber-band selection; the system clipboard
 - Symbolic links from the menu ("Create Link"), never made over anything; undo sends them to the
@@ -492,9 +497,9 @@ The latest three; every release is in [CHANGELOG.md](CHANGELOG.md):
 
 | Version | What it brought |
 |---|---|
+| [0.16.0](https://github.com/0rgl/nordend-fm/releases/tag/v0.16.0), 2026-12-10 | Split view: two folders side by side in a tab, F3 and Tab (#212); pause, resume and per-job cancel of transfers on the operations card (#210); quitting while a transfer runs asks first (#213); programs start off the window's thread, on per-disk threads, so a share that stops answering no longer freezes the window (#209, #211) |
 | [0.15.1](https://github.com/0rgl/nordend-fm/releases/tag/v0.15.1), 2026-12-09 | Builds and runs on musl (Alpine), from Redefa's issue #189, with a CI job there (#205, #206); programs, preview helpers and the file picker start with none of Nordend's other descriptors and default signals (#205); `nordend-setup` tried on Fedora 45 (#204) |
 | [0.15.0](https://github.com/0rgl/nordend-fm/releases/tag/v0.15.0), 2026-12-09 | A share that stops answering no longer freezes the window (#190, #200); nothing is written under an fstab mount point with nothing mounted (#196, #198); Shift+Delete and moves between disks leave disks mounted inside a folder alone (#192, #193, #194); a copy ends when its disk has it (#197, #199); scrollbars fade out (#191); `[syntax]` sets the code colours (#195); no icon flash in Quick Look (#201) |
-| [0.14.2](https://github.com/0rgl/nordend-fm/releases/tag/v0.14.2), 2026-12-06 | The sidebar's Devices section is Drives, with the file system first among the disks; the old `devices_*` keys still read (#185); Go to Link Target in the menu of a symbolic link and in Ctrl+K (#186) |
 
 ## What's next
 
@@ -507,7 +512,6 @@ order:
   tags); more archive formats (7z, xz, zstd)
 - Colour labels and star ratings of your own, not tied to any raw editor
 - A Quick Look for photographers: 100 % zoom, EXIF, histogram, comparison
-- A dual pane and a queue of operations
 - More languages; plugins in Luau (one system, each plugin caged, for things outside Nordend
   such as local AI search)
 

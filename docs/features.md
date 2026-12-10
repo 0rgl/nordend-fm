@@ -319,6 +319,11 @@ README's [What's next](../README.md#whats-next).
     leaving the running one and later jobs alone) and up to 10 recent operations from the
     session (with Clear); Space or P pauses/resumes while the card is open and Escape closes it;
     what arrived is selected afterwards;
+  - quitting while any transfer is running, paused or queued (Ctrl+Q, Quit in Ctrl+K, the window's
+    × button, or a compositor close) asks for confirmation above any open card or conflict dialog,
+    showing the same live summary as the status bar; both Enter and Escape cancel and leave the
+    transfers running, only clicking "Stop and Quit" cancels them and exits, and if the transfers
+    finish on their own while the prompt is open Nordend quits automatically;
   - nothing half-copied ever carries a real name: each file is written under a hidden temporary
     name and renamed when complete, and a folder is built whole the same way. Stopping leaves
     nothing behind;

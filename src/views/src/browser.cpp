@@ -200,12 +200,7 @@ Browser::Browser(core::EventLoop& loop, core::WorkerPool& pool, fs::DirectoryWat
                   [this] { shortcuts_.open(); }},
       pick_bar_{redraw,
                 {.accept = [this] { accept_pick(); },
-                 .cancel =
-                     [this] {
-                         if (cancel_) {
-                             cancel_();
-                         }
-                     },
+                 .cancel = [this] { confirm_exit(cancel_); },
                  .new_folder = [this] { new_folder(); },
                  .item = [this](std::size_t item, float x, float y) { pick_item(item, x, y); }}},
       shortcuts_{redraw},
@@ -219,6 +214,7 @@ Browser::Browser(core::EventLoop& loop, core::WorkerPool& pool, fs::DirectoryWat
               [this](std::string problem) { show_message(std::move(problem), true); }},
       conflict_{redraw},
       confirm_{redraw},
+      quit_confirm_{redraw},
       rename_panel_{pool, redraw},
       disk_usage_panel_{
           loop,
@@ -1021,10 +1017,7 @@ void Browser::paste() {
             system_.clear();
         }
     }
-    if (!status_bar_.transfer()) {
-        status_bar_.set_transfer(
-            TransferStatus{.text = getting_ready(extract, cut), .fraction = -1.0F});
-    }
+    set_initial_transfer_detail(getting_ready(extract, cut));
     redraw_();
 }
 
@@ -1086,6 +1079,7 @@ void Browser::submit(fs::TransferRequest request, std::uint64_t batch,
         update_transfer_bar();
     }
     sync_operations();
+    sync_quit_confirm();
 }
 
 bool Browser::can_paste() const {
@@ -1131,10 +1125,7 @@ void Browser::transfer_paths(const std::filesystem::path& destination,
                 .from_archive = from_archive},
                batch, empty_clipboard);
     }
-    if (!status_bar_.transfer()) {
-        status_bar_.set_transfer(
-            TransferStatus{.text = getting_ready(from_archive, move), .fraction = -1.0F});
-    }
+    set_initial_transfer_detail(getting_ready(from_archive, move));
     redraw_();
 }
 
@@ -1489,12 +1480,8 @@ void Browser::submit_erase() {
     submit(std::move(erase_->request), 0);
     erase_.reset();
     remember({.kind = FileOperation::Kind::erase, .items = {}, .modes = {}});  // no way back
-    if (!status_bar_.transfer()) {
-        status_bar_.set_transfer(
-            TransferStatus{.text = emptying ? core::tr("Getting ready to empty the trash…")
-                                            : core::tr("Getting ready to delete…"),
-                           .fraction = -1.0F});
-    }
+    set_initial_transfer_detail(std::string{emptying ? core::tr("Getting ready to empty the trash…")
+                                                     : core::tr("Getting ready to delete…")});
     redraw_();
 }
 
@@ -1920,6 +1907,7 @@ void Browser::toggle_pause_transfer() {
     }
     update_transfer_bar();
     sync_operations();
+    sync_quit_confirm();
 }
 
 void Browser::open_operations() {
@@ -1931,10 +1919,9 @@ void Browser::open_operations() {
     operations_panel_.open();
 }
 
-void Browser::update_transfer_bar() {
+std::string Browser::transfer_summary() const {
     if (transfers_.pending() == 0) {
-        status_bar_.set_transfer(std::nullopt);
-        return;
+        return {};
     }
     const bool paused = transfers_.paused();
     std::string text = active_detail_;
@@ -1944,14 +1931,94 @@ void Browser::update_transfer_bar() {
             text = it->title;
         }
     }
+    if (text.empty() && !submitted_.empty()) {
+        text = submitted_.front().title;
+    }
     if (paused) {
         text = text.empty() ? std::string{core::tr("Paused")} : core::trf("Paused · {}", text);
     }
     if (transfers_.pending() > 1) {
         text += core::trf(" · {} more waiting", transfers_.pending() - 1);
     }
-    status_bar_.set_transfer(
-        TransferStatus{.text = std::move(text), .fraction = active_fraction_, .paused = paused});
+    return text;
+}
+
+void Browser::set_initial_transfer_detail(std::string text) {
+    if (!active_detail_.empty()) {
+        return;
+    }
+    active_detail_ = std::move(text);
+    active_fraction_ = -1.0F;
+    update_transfer_bar();
+    sync_operations();
+    sync_quit_confirm();
+}
+
+void Browser::update_transfer_bar() {
+    if (transfers_.pending() == 0) {
+        status_bar_.set_transfer(std::nullopt);
+        return;
+    }
+    status_bar_.set_transfer(TransferStatus{
+        .text = transfer_summary(),
+        .fraction = active_fraction_,
+        .paused = transfers_.paused(),
+    });
+}
+
+void Browser::request_quit() { confirm_exit(quit_); }
+
+void Browser::confirm_exit(std::function<void()> action) {
+    const std::size_t count = transfers_.pending();
+    if (count == 0) {
+        quit_confirm_.close();
+        pending_exit_ = nullptr;
+        if (action) {
+            action();
+        }
+        return;
+    }
+    if (quit_confirm_.is_open()) {
+        return;
+    }
+    pending_exit_ = std::move(action);
+    quit_confirm_.open(
+        core::trnf("Stop the transfer and quit?", "Stop {} transfers and quit?", count, count),
+        transfer_summary(), std::string{core::tr("Stop and Quit")},
+        [this](bool confirmed) {
+            std::function<void()> exit = std::exchange(pending_exit_, nullptr);
+            if (!confirmed) {
+                return;
+            }
+            conflict_.close();
+            confirm_.close();
+            erase_.reset();
+            transfers_.cancel_all();
+            if (exit) {
+                exit();
+            }
+        },
+        std::string{
+            core::tr("Files already done stay where they went; the one in progress is not kept.")},
+        ConfirmDialog::Default::cancel);
+}
+
+void Browser::sync_quit_confirm() {
+    if (!quit_confirm_.is_open()) {
+        return;
+    }
+    const std::size_t count = transfers_.pending();
+    if (count == 0) {
+        quit_confirm_.close();
+        std::function<void()> exit = std::exchange(pending_exit_, nullptr);
+        if (exit) {
+            exit();
+        }
+        return;
+    }
+    quit_confirm_.set_title(
+        core::trnf("Stop the transfer and quit?", "Stop {} transfers and quit?", count, count));
+    quit_confirm_.set_detail(transfer_summary());
 }
 
 void Browser::sync_operations() {
@@ -2107,6 +2174,7 @@ void Browser::transfer_progress(fs::TransferId id, const fs::TransferRequest& re
     active_fraction_ = status.fraction;
     update_transfer_bar();
     sync_operations();
+    sync_quit_confirm();
 }
 
 void Browser::transfer_done(fs::TransferId id, const fs::TransferRequest& request,
@@ -2174,6 +2242,7 @@ void Browser::transfer_done(fs::TransferId id, const fs::TransferRequest& reques
         }
     }
     sync_operations();
+    sync_quit_confirm();
 }
 
 void Browser::forget_thumbnails(Forgotten forgotten) {
@@ -2446,11 +2515,7 @@ void Browser::create_links() {
             .names = std::move(names),
             .destination = folder->path()},
            open_batch(Purpose::user, FileOperation::Kind::copy));
-    if (!status_bar_.transfer()) {
-        status_bar_.set_transfer(
-            TransferStatus{.text = core::trnf("Making {} link…", "Making {} links…", count, count),
-                           .fraction = -1.0F});
-    }
+    set_initial_transfer_detail(core::trnf("Making {} link…", "Making {} links…", count, count));
     redraw_();
 }
 
@@ -2465,11 +2530,8 @@ void Browser::link_paths(const std::filesystem::path& destination,
                 .destination = destination},
                batch);
     }
-    if (!status_bar_.transfer()) {
-        status_bar_.set_transfer(TransferStatus{
-            .text = core::trnf("Making {} link…", "Making {} links…", paths.size(), paths.size()),
-            .fraction = -1.0F});
-    }
+    set_initial_transfer_detail(
+        core::trnf("Making {} link…", "Making {} links…", paths.size(), paths.size()));
     redraw_();
 }
 
@@ -2497,10 +2559,7 @@ void Browser::compress(bool tar_gz) {
             .archive_name = std::move(name),
             .tar_gz = tar_gz},
            open_batch(Purpose::user, FileOperation::Kind::copy));
-    if (!status_bar_.transfer()) {
-        status_bar_.set_transfer(
-            TransferStatus{.text = core::tr("Getting ready to compress…"), .fraction = -1.0F});
-    }
+    set_initial_transfer_detail(std::string{core::tr("Getting ready to compress…")});
     redraw_();
 }
 
@@ -4641,8 +4700,9 @@ void Browser::draw(ui::Renderer& renderer, const ui::Rect& bounds, const theme::
     rename_panel_.draw(renderer, bounds, palette);
     disk_usage_panel_.draw(renderer, bounds, palette, icons, now);
     operations_panel_.draw(renderer, bounds, palette, icons, now);
-    conflict_.draw(renderer, bounds, palette);  // last: over everything else
+    conflict_.draw(renderer, bounds, palette);  // over panels and views
     confirm_.draw(renderer, bounds, palette);
+    quit_confirm_.draw(renderer, bounds, palette);  // last: over every other card
     if (thumbnails_) {
         thumbnails_->end_frame();
     }
@@ -4836,6 +4896,9 @@ ui::CursorShape Browser::cursor_at(float x, float y) const {
     using Shape = ui::CursorShape;
     const auto hand = [](bool clickable) { return clickable ? Shape::pointer : Shape::standard; };
     // What takes the pointer first, as take_pointer() hands it out.
+    if (quit_confirm_.is_open()) {
+        return hand(quit_confirm_.clickable_at(x, y));
+    }
     if (conflict_.is_open()) {
         return hand(conflict_.clickable_at(x, y));
     }
@@ -4905,9 +4968,9 @@ void Browser::take_pointer(const ui::PointerEvent& event, Clock::time_point now)
         found_after_.reset();
     }
     if (event.kind == ui::PointerEvent::Kind::release &&
-        (conflict_.is_open() || confirm_.is_open() || rename_panel_.is_open() ||
-         disk_usage_panel_.is_open() || operations_panel_.is_open() || palette_.is_open() ||
-         menu_.is_open() || shortcuts_.is_open() || quick_look_.is_open())) {
+        (quit_confirm_.is_open() || conflict_.is_open() || confirm_.is_open() ||
+         rename_panel_.is_open() || disk_usage_panel_.is_open() || operations_panel_.is_open() ||
+         palette_.is_open() || menu_.is_open() || shortcuts_.is_open() || quick_look_.is_open())) {
         // Taken by what the press opened (a menu from a right click): the button is up all the
         // same, and the next press finds its target again; a text field's drag ends.
         button_held_ = false;
@@ -4921,6 +4984,10 @@ void Browser::take_pointer(const ui::PointerEvent& event, Clock::time_point now)
         palette_.end_field_drag();
         path_entry_.end_field_drag();
         rename_panel_.end_field_drag();
+    }
+    if (quit_confirm_.is_open()) {
+        quit_confirm_.pointer(event);
+        return;
     }
     if (conflict_.is_open()) {
         conflict_.pointer(event);  // the question first: nothing under it reacts
@@ -5463,9 +5530,9 @@ void Browser::set_window_header(std::optional<float> reserve) {
 }
 
 bool Browser::window_drag_at(float x, float y) const {
-    if (!header_reserve_ || conflict_.is_open() || confirm_.is_open() || rename_panel_.is_open() ||
-        disk_usage_panel_.is_open() || operations_panel_.is_open() || palette_.is_open() ||
-        menu_.is_open() || shortcuts_.is_open() || quick_look_.is_open()) {
+    if (!header_reserve_ || quit_confirm_.is_open() || conflict_.is_open() || confirm_.is_open() ||
+        rename_panel_.is_open() || disk_usage_panel_.is_open() || operations_panel_.is_open() ||
+        palette_.is_open() || menu_.is_open() || shortcuts_.is_open() || quick_look_.is_open()) {
         return false;
     }
     if (sidebar_top_.contains(x, y)) {
@@ -6448,10 +6515,7 @@ void Browser::extract_here(const std::filesystem::path& archive) {
                     .extract_into = std::move(into),
                     .from_archive = true},
                    open_batch(Purpose::user, FileOperation::Kind::copy));
-            if (!status_bar_.transfer()) {
-                status_bar_.set_transfer(TransferStatus{
-                    .text = core::tr("Getting ready to extract…"), .fraction = -1.0F});
-            }
+            set_initial_transfer_detail(std::string{core::tr("Getting ready to extract…")});
             redraw_();
         });
 }
@@ -6658,6 +6722,9 @@ bool Browser::key(const ui::KeyEvent& event, Clock::time_point now) {
 }
 
 bool Browser::take_key(const ui::KeyEvent& event, Clock::time_point now) {
+    if (quit_confirm_.is_open()) {
+        return quit_confirm_.key(event);
+    }
     if (drag_ && event.keysym == XKB_KEY_Escape && event.modifiers == ui::Modifiers{}) {
         if (dnd_.cancel) {
             dnd_.cancel();
@@ -6815,9 +6882,7 @@ bool Browser::take_key(const ui::KeyEvent& event, Clock::time_point now) {
         }
     }
     if (pick_ && event.keysym == XKB_KEY_Escape && event.modifiers == ui::Modifiers{}) {
-        if (cancel_) {
-            cancel_();
-        }
+        confirm_exit(cancel_);
         return true;
     }
     if (pick_ && (event.keysym == XKB_KEY_Return || event.keysym == XKB_KEY_KP_Enter) &&
@@ -7552,9 +7617,11 @@ void Browser::choose(std::vector<std::filesystem::path> paths) {
     for (const Choice& choice : pick_->choices) {
         picked.choices.emplace_back(choice.id, choice.selected);
     }
-    if (chosen_) {
-        chosen_(std::move(picked));
-    }
+    confirm_exit([this, picked = std::move(picked)] {
+        if (chosen_) {
+            chosen_(picked);
+        }
+    });
 }
 
 void Browser::open_terminal() {

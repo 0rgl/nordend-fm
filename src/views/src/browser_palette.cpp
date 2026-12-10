@@ -340,7 +340,7 @@ std::vector<PaletteItem> Browser::palette_items() {
     }
     command(Command::show_shortcuts, "show_shortcuts", core::tr("Keyboard Shortcuts"));
     if (quit_) {
-        add("command:quit", core::tr("Quit"), "Ctrl+Q", [this] { quit_(); });
+        add("command:quit", core::tr("Quit"), "Ctrl+Q", [this] { request_quit(); });
     }
     return items;
 }

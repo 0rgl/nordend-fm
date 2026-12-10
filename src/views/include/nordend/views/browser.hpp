@@ -686,8 +686,13 @@ public:
     // calls it, tests too. A key or a click meanwhile forgets it.
     void settle_found(Clock::time_point now);
 
-    // Quits Nordend (the palette's "Quit"; Ctrl+Q is the app's). Without one, no "Quit".
+    // Quits Nordend (Ctrl+Q, the palette's "Quit", the window's × and compositor close).
+    // Without one, no "Quit" in the palette.
     void set_quit_handler(std::function<void()> quit) { quit_ = std::move(quit); }
+
+    // Quits right away when idle; while transfers are running or queued (including paused),
+    // opens quit_dialog() so only an explicit click on "Stop and Quit" cancels them and quits.
+    void request_quit();
 
     // Choosing files for an application (nordend --pick, the desktop's file chooser).
     // An application's own choice in the chooser: a list ("Encoding": UTF-8, Latin-1) or, without
@@ -754,6 +759,10 @@ public:
     void follow_pick_cursor();
 
     [[nodiscard]] const ConfirmDialog& confirm_dialog() const noexcept { return confirm_; }
+
+    [[nodiscard]] const ConfirmDialog& quit_dialog() const noexcept { return quit_confirm_; }
+
+    [[nodiscard]] ConfirmDialog& quit_dialog() noexcept { return quit_confirm_; }
 
     [[nodiscard]] const RenamePanel& rename_panel() const noexcept { return rename_panel_; }
 
@@ -1132,7 +1141,11 @@ private:
     void transfer_done(fs::TransferId id, const fs::TransferRequest& request,
                        const fs::TransferResult& result);
     void sync_operations();
+    [[nodiscard]] std::string transfer_summary() const;
+    void set_initial_transfer_detail(std::string text);
     void update_transfer_bar();
+    void confirm_exit(std::function<void()> action);
+    void sync_quit_confirm();
     void ask(const fs::Conflict& conflict, std::function<void(fs::Resolution)> answer);
     bool take_key(const ui::KeyEvent& event, Clock::time_point now);
     void take_pointer(const ui::PointerEvent& event, Clock::time_point now);
@@ -1268,6 +1281,7 @@ private:
     NameEditor editor_;
     ConflictDialog conflict_;
     ConfirmDialog confirm_;
+    ConfirmDialog quit_confirm_;
     RenamePanel rename_panel_;
     DiskUsagePanel disk_usage_panel_;
     OperationsPanel operations_panel_;
@@ -1289,6 +1303,7 @@ private:
     std::optional<FoundAfter> found_after_;
     std::function<void()> quit_;
     std::function<void()> cancel_;
+    std::function<void()> pending_exit_;
     std::optional<Pick> pick_;
     std::optional<std::filesystem::path> pick_asking_;  // the folder when_mounted() waits for
     Chosen chosen_;

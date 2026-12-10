@@ -32,6 +32,7 @@ using nordend::fs::Conflict;
 using nordend::fs::PlacedItem;
 using nordend::fs::Resolution;
 using nordend::fs::TransferCallbacks;
+using nordend::fs::TransferId;
 using nordend::fs::TransferKind;
 using nordend::fs::TransferProgress;
 using nordend::fs::TransferQueue;
@@ -737,17 +738,18 @@ TEST_CASE("transfer queue: progress, a question answered later, the result") {
     int progress_seen = 0;
     std::optional<std::function<void(Resolution)>> answer;
     std::optional<TransferResult> done;
-    TransferQueue queue{loop,
-                        [&](const TransferRequest& /*request*/,
-                            const TransferProgress& /*progress*/) { ++progress_seen; },
-                        [&](const Conflict& conflict, std::function<void(Resolution)> reply) {
-                            CHECK(conflict.name == "notes.txt");
-                            answer = std::move(reply);
-                        },
-                        [&](const TransferRequest& request, const TransferResult& result) {
-                            CHECK(request.names == Names{"notes.txt", "Trip"});
-                            done = result;
-                        }};
+    TransferQueue queue{
+        loop,
+        [&](TransferId /*id*/, const TransferRequest& /*request*/,
+            const TransferProgress& /*progress*/) { ++progress_seen; },
+        [&](const Conflict& conflict, std::function<void(Resolution)> reply) {
+            CHECK(conflict.name == "notes.txt");
+            answer = std::move(reply);
+        },
+        [&](TransferId /*id*/, const TransferRequest& request, const TransferResult& result) {
+            CHECK(request.names == Names{"notes.txt", "Trip"});
+            done = result;
+        }};
     queue.submit({.kind = TransferKind::copy,
                   .source = t.from,
                   .names = {"notes.txt", "Trip"},
@@ -783,17 +785,159 @@ TEST_CASE("transfer queue: a link request runs and reports like the others") {
     Tree t;
     EventLoop loop;
     std::optional<TransferResult> done;
-    TransferQueue queue{loop, nullptr, nullptr,
-                        [&](const TransferRequest& request, const TransferResult& result) {
-                            CHECK(request.kind == TransferKind::link);
-                            done = result;
-                        }};
+    TransferQueue queue{
+        loop, nullptr, nullptr,
+        [&](TransferId /*id*/, const TransferRequest& request, const TransferResult& result) {
+            CHECK(request.kind == TransferKind::link);
+            done = result;
+        }};
     queue.submit(
         {.kind = TransferKind::link, .source = t.from, .names = {"P1.ORF"}, .destination = t.to});
     REQUIRE(run_until(loop, [&] { return done.has_value(); }));
     CHECK(done.value_or(TransferResult{}).placed == Names{"P1.ORF"});
     CHECK(fs::read_symlink(t.to / "P1.ORF") == "../from/P1.ORF");
     CHECK(listing(t.to) == Names{"P1.ORF"});  // the sidecars stay with the photo
+}
+
+TEST_CASE("transfer queue: cancelling a queued job leaves the running one and later jobs alone") {
+    Tree t;
+    std::ofstream{t.to / "notes.txt"} << "old";
+    const fs::path to2 = t.dir.path / "to2";
+    const fs::path to3 = t.dir.path / "to3";
+    fs::create_directories(to2);
+    fs::create_directories(to3);
+
+    EventLoop loop;
+    std::optional<std::function<void(Resolution)>> answer;
+    std::vector<std::pair<TransferId, TransferResult>> finished;
+    TransferQueue queue{loop, nullptr,
+                        [&](const Conflict& /*conflict*/, std::function<void(Resolution)> reply) {
+                            answer = std::move(reply);
+                        },
+                        [&](TransferId id, const TransferRequest& /*request*/,
+                            const TransferResult& result) { finished.emplace_back(id, result); }};
+    const TransferId id1 = queue.submit({.kind = TransferKind::copy,
+                                         .source = t.from,
+                                         .names = {"notes.txt"},
+                                         .destination = t.to});
+    const TransferId id2 = queue.submit(
+        {.kind = TransferKind::copy, .source = t.from, .names = {"P1.ORF"}, .destination = to2});
+    const TransferId id3 = queue.submit(
+        {.kind = TransferKind::copy, .source = t.from, .names = {"Trip"}, .destination = to3});
+    CHECK(queue.pending() == 3);
+    REQUIRE(run_until(loop, [&] { return answer.has_value(); }));
+
+    // Cancel job 2 while job 1 waits on its conflict: job 2 completes cancelled at once, job 1
+    // and job 3 stay intact.
+    CHECK(queue.cancel(id2));
+    CHECK_FALSE(queue.cancel(id2));
+    CHECK_FALSE(queue.cancel(999999));
+    REQUIRE(run_until(loop, [&] { return finished.size() == 1; }));
+    CHECK(finished.at(0).first == id2);
+    CHECK(finished.at(0).second.cancelled);
+    CHECK(queue.pending() == 2);
+    CHECK(listing(to2).empty());
+
+    answer.value_or(std::function<void(Resolution)>{})(Resolution::keep_both);
+    REQUIRE(run_until(loop, [&] { return finished.size() == 3; }));
+    CHECK(queue.pending() == 0);
+    CHECK(finished.at(1).first == id1);
+    CHECK_FALSE(finished.at(1).second.cancelled);
+    CHECK(finished.at(2).first == id3);
+    CHECK_FALSE(finished.at(2).second.cancelled);
+    CHECK(listing(to2).empty());
+    CHECK(listing(to3) == Names{"Trip"});
+}
+
+TEST_CASE("transfer queue: pause stops work until resumed, and cancel or destruction wakes it") {
+    Tree t;
+    std::ofstream{t.to / "notes.txt"} << "old";
+    const fs::path to2 = t.dir.path / "to2";
+    fs::create_directories(to2);
+
+    EventLoop loop;
+    std::optional<std::function<void(Resolution)>> answer;
+    std::vector<std::pair<TransferId, TransferResult>> finished;
+    TransferQueue queue{loop, nullptr,
+                        [&](const Conflict& /*conflict*/, std::function<void(Resolution)> reply) {
+                            answer = std::move(reply);
+                        },
+                        [&](TransferId id, const TransferRequest& /*request*/,
+                            const TransferResult& result) { finished.emplace_back(id, result); }};
+    const TransferId id1 = queue.submit({.kind = TransferKind::copy,
+                                         .source = t.from,
+                                         .names = {"notes.txt"},
+                                         .destination = t.to});
+    const TransferId id2 = queue.submit(
+        {.kind = TransferKind::copy, .source = t.from, .names = {"P1.ORF"}, .destination = to2});
+    REQUIRE(run_until(loop, [&] { return answer.has_value(); }));
+
+    // Pause before letting job 1 finish: job 1 stops after its conflict is answered or job 2
+    // stays queued until resumed.
+    queue.pause();
+    CHECK(queue.paused());
+    answer.value_or(std::function<void(Resolution)>{})(Resolution::skip);
+    REQUIRE(run_until(loop, [&] { return finished.size() == 1; }));
+    CHECK(finished.at(0).first == id1);
+    // Give the worker thread a moment: while paused, job 2 must not run.
+    const auto hold = loop.add_timer(50ms, 0ms, [&loop] { loop.quit(0); });
+    loop.run();
+    loop.remove(hold);
+    CHECK(finished.size() == 1);
+    CHECK(listing(to2).empty());
+    CHECK(queue.paused());
+
+    queue.resume();
+    CHECK_FALSE(queue.paused());
+    REQUIRE(run_until(loop, [&] { return finished.size() == 2; }));
+    CHECK(finished.at(1).first == id2);
+    CHECK_FALSE(finished.at(1).second.cancelled);
+    CHECK(listing(to2) == Names{"P1.ORF", "P1.ORF.xmp", "P1_01.ORF.xmp"});
+
+    // Cancelling while paused wakes the paused transfer and clears pause once the queue empties.
+    const fs::path big_dir = t.dir.path / "big";
+    const fs::path big_to = t.dir.path / "big_to";
+    fs::create_directories(big_dir);
+    fs::create_directories(big_to);
+    std::ofstream{big_to / "a.txt"} << "taken";
+    std::ofstream{big_dir / "a.txt"} << "fresh";
+    std::ofstream{big_dir / "b.txt"} << "second";
+    answer.reset();
+    finished.clear();
+    const TransferId id3 = queue.submit({.kind = TransferKind::copy,
+                                         .source = big_dir,
+                                         .names = {"a.txt", "b.txt"},
+                                         .destination = big_to});
+    REQUIRE(run_until(loop, [&] { return answer.has_value(); }));
+    queue.pause();
+    answer.value_or(std::function<void(Resolution)>{})(Resolution::skip);
+    // Cancel wakes b.txt (or the paused loop) immediately.
+    CHECK(queue.cancel(id3));
+    REQUIRE(run_until(loop, [&] { return finished.size() == 1; }));
+    CHECK(finished.at(0).first == id3);
+    CHECK_FALSE(queue.paused());  // empty queue resets pause
+
+    // Destroying a paused queue must not deadlock.
+    const fs::path d_to = t.dir.path / "d_to";
+    fs::create_directories(d_to);
+    std::ofstream{d_to / "a.txt"} << "taken";
+    answer.reset();
+    auto owned = std::make_unique<TransferQueue>(
+        loop, nullptr,
+        [&](const Conflict& /*conflict*/, std::function<void(Resolution)> reply) {
+            answer = std::move(reply);
+        },
+        nullptr);
+    owned->submit({.kind = TransferKind::copy,
+                   .source = big_dir,
+                   .names = {"a.txt", "b.txt"},
+                   .destination = d_to});
+    REQUIRE(run_until(loop, [&] { return answer.has_value(); }));
+    owned->pause();
+    answer.value_or(std::function<void(Resolution)>{})(Resolution::skip);
+    const auto before = std::chrono::steady_clock::now();
+    owned.reset();
+    CHECK(std::chrono::steady_clock::now() - before < 2s);
 }
 
 namespace {

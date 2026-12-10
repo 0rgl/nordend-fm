@@ -136,6 +136,10 @@ void StatusBar::set_transfer(std::optional<TransferStatus> transfer) {
     if (!transfer_) {
         cancel_button_ = {};
         cancel_hovered_ = false;
+        pause_button_ = {};
+        pause_hovered_ = false;
+        transfer_area_ = {};
+        transfer_hovered_ = false;
     }
     redraw_();
 }
@@ -173,14 +177,17 @@ void StatusBar::draw(ui::Renderer& renderer, const ui::Rect& bounds, const theme
                    button.y + ((kButtonHeight - kIconSize) / 2.0F), kIconSize, color);
     }
 
-    // A transfer: its progress along the top edge, a button to stop it before the views'.
+    // A transfer: its progress along the top edge, buttons to pause and stop it before the views'.
     float text_right = buttons_.front().x - kPadding;
+    cancel_button_ = {};
+    pause_button_ = {};
+    transfer_area_ = {};
     if (transfer_) {
         if (transfer_->fraction >= 0.0F) {
             renderer.fill_rect(
                 {bounds.x, bounds.y, bounds.width * std::clamp(transfer_->fraction, 0.0F, 1.0F),
                  kProgressHeight},
-                palette.primary);
+                transfer_->paused ? palette.outline : palette.primary);
         }
         cancel_button_ = {buttons_.front().x - kHelpGap - kButtonWidth, top, kButtonWidth,
                           kButtonHeight};
@@ -198,6 +205,29 @@ void StatusBar::draw(ui::Renderer& renderer, const ui::Rect& bounds, const theme
         renderer.draw_text(kStopKey, key_x, bounds.y + ((kHeight - kTextSize) / 2.0F) - 2.0F,
                            kTextSize, palette.outline);
         text_right = key_x - kPadding;
+        if (pause_) {
+            const std::string label = transfer_->paused ? core::tr("Resume") : core::tr("Pause");
+            const float label_width =
+                renderer.fonts().layout(label, kTextSize, renderer.scale()).width /
+                renderer.scale();
+            const float pause_w = label_width + 16.0F;
+            pause_button_ = {key_x - 10.0F - pause_w, top, pause_w, kButtonHeight};
+            if (pause_hovered_ || transfer_->paused) {
+                renderer.draw_box(pause_button_,
+                                  {.fill = pause_hovered_ ? palette.surface_container_highest
+                                                          : palette.surface_container_high,
+                                   .radius = ui::Corners::all(6.0F)});
+            }
+            ui::Color label_color =
+                pause_hovered_ ? palette.on_surface : palette.on_surface_variant;
+            if (transfer_->paused) {
+                label_color = palette.primary;
+            }
+            renderer.draw_text(label, pause_button_.x + 8.0F,
+                               bounds.y + ((kHeight - kTextSize) / 2.0F) - 2.0F, kTextSize,
+                               label_color);
+            text_right = pause_button_.x - kPadding;
+        }
     }
 
     // The message, else a transfer, else the status and the free space; cut in the middle when
@@ -206,7 +236,11 @@ void StatusBar::draw(ui::Renderer& renderer, const ui::Rect& bounds, const theme
     ui::Color color = message_error_ ? palette.error : palette.on_surface;
     if (message_.empty() && transfer_) {
         text = transfer_->text;
-        color = palette.on_surface;
+        color = transfer_hovered_ ? palette.primary : palette.on_surface;
+        if (open_operations_ && text_right > bounds.x + kPadding) {
+            transfer_area_ = {bounds.x + kPadding, bounds.y, text_right - (bounds.x + kPadding),
+                              bounds.height};
+        }
     } else if (message_.empty()) {
         text = status_of(folder);
         if (free_ && !folder.model().error()) {
@@ -231,7 +265,8 @@ std::optional<std::size_t> StatusBar::button_at(float x, float y) const {
 }
 
 bool StatusBar::clickable_at(float x, float y) const {
-    return button_at(x, y).has_value() || cancel_button_.contains(x, y);
+    return button_at(x, y).has_value() || cancel_button_.contains(x, y) ||
+           pause_button_.contains(x, y) || transfer_area_.contains(x, y);
 }
 
 bool StatusBar::claims(float x, float y) const {
@@ -241,26 +276,41 @@ bool StatusBar::claims(float x, float y) const {
 
 void StatusBar::pointer(const ui::PointerEvent& event) {
     using Kind = ui::PointerEvent::Kind;
-    const bool on_cancel = event.kind != Kind::leave && !cancel_button_.empty() &&
-                           event.x >= cancel_button_.x && event.x < cancel_button_.right() &&
-                           event.y >= cancel_button_.y && event.y < cancel_button_.bottom();
-    if (on_cancel != cancel_hovered_) {
+    const bool inside = event.kind != Kind::leave;
+    const bool on_cancel = inside && cancel_button_.contains(event.x, event.y);
+    const bool on_pause = inside && pause_button_.contains(event.x, event.y);
+    const bool on_transfer = inside && transfer_area_.contains(event.x, event.y);
+    const std::optional<std::size_t> over = inside ? button_at(event.x, event.y) : std::nullopt;
+    if (on_cancel != cancel_hovered_ || on_pause != pause_hovered_ ||
+        on_transfer != transfer_hovered_ || over != hovered_) {
         cancel_hovered_ = on_cancel;
+        pause_hovered_ = on_pause;
+        transfer_hovered_ = on_transfer;
+        hovered_ = over;
         redraw_();
     }
-    if (on_cancel && event.kind == Kind::press && event.button == ui::PointerButton::left) {
+    if (event.kind != Kind::press || event.button != ui::PointerButton::left) {
+        return;
+    }
+    if (on_cancel) {
         if (cancel_) {
             cancel_();
         }
         return;
     }
-    const std::optional<std::size_t> over =
-        event.kind == Kind::leave ? std::nullopt : button_at(event.x, event.y);
-    if (over != hovered_) {
-        hovered_ = over;
-        redraw_();
+    if (on_pause) {
+        if (pause_) {
+            pause_();
+        }
+        return;
     }
-    if (event.kind != Kind::press || event.button != ui::PointerButton::left || !over) {
+    if (on_transfer) {
+        if (open_operations_) {
+            open_operations_();
+        }
+        return;
+    }
+    if (!over) {
         return;
     }
     if (*over == kViews) {

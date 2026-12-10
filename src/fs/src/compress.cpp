@@ -210,9 +210,10 @@ private:
 // Reads a regular file's bytes, piece by piece, checked against what the walk saw.
 class Reader {
 public:
-    Reader(const Item& item, const core::CancelToken& token)
+    Reader(const Item& item, const core::CancelToken& token, const TransferCallbacks& callbacks)
         : item_{item},
           token_{token},
+          callbacks_{callbacks},
           fd_{::open(item.disk.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK)} {
         struct stat now{};
         if (fd_ < 0 || ::fstat(fd_, &now) != 0 || !S_ISREG(now.st_mode) ||
@@ -241,7 +242,7 @@ public:
         const auto size = static_cast<std::uint64_t>(item_.info.st_size);
         std::uint64_t done = 0;
         for (;;) {
-            if (token_.cancelled()) {
+            if (transfer_stopped(token_, callbacks_)) {
                 throw Stop{};
             }
             const ssize_t got = ::read(fd_, piece.data(), piece.size());
@@ -268,6 +269,7 @@ public:
 private:
     const Item& item_;
     const core::CancelToken& token_;
+    const TransferCallbacks& callbacks_;
     int fd_;
 };
 
@@ -300,7 +302,7 @@ public:
         report();
         for (const std::string& name : request_.names) {
             walk(request_.source / name, name);
-            if (token_.cancelled()) {
+            if (transfer_stopped(token_, callbacks_)) {
                 result_.cancelled = true;
                 return std::move(result_);
             }
@@ -351,7 +353,7 @@ private:
     // tree may be deeper than the stack would allow).
     void walk(const std::filesystem::path& top, const std::string& top_name) {
         std::vector<std::pair<std::filesystem::path, std::string>> waiting{{top, top_name}};
-        while (!waiting.empty() && !token_.cancelled()) {
+        while (!waiting.empty() && !transfer_stopped(token_, callbacks_)) {
             auto [path, name] = std::move(waiting.back());
             waiting.pop_back();
             Item item{.name = name, .disk = path, .info = {}, .link = {}};
@@ -420,7 +422,7 @@ private:
     void read_file(const Item& item, const Use& use) {
         progress_.current = item.name;
         report();
-        Reader reader{item, token_};
+        Reader reader{item, token_, callbacks_};
         reader.each(piece_, [&](std::span<const std::uint8_t> bytes) {
             use(bytes);
             progress_.bytes_done += bytes.size();

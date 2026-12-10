@@ -234,19 +234,27 @@ Browser::Browser(core::EventLoop& loop, core::WorkerPool& pool, fs::DirectoryWat
                [this](const std::filesystem::path& path) {
                    copy_text(path.string(), core::trf("Copied path “{}”", path.string()));
                }}},
+      operations_panel_{{.redraw = redraw,
+                         .toggle_pause = [this] { toggle_pause_transfer(); },
+                         .cancel = [this](fs::TransferId id) { cancel_transfer(id); },
+                         .clear_recent =
+                             [this] {
+                                 recent_operations_.clear();
+                                 sync_operations();
+                             }}},
       menu_{std::move(redraw)},
       palette_{redraw_},
       trash_model_{loop, pool, watcher, std::move(mime)},
       transfers_{loop,
-                 [this](const fs::TransferRequest& request, const fs::TransferProgress& progress) {
-                     transfer_progress(request, progress);
+                 [this](fs::TransferId id, const fs::TransferRequest& request,
+                        const fs::TransferProgress& progress) {
+                     transfer_progress(id, request, progress);
                  },
                  [this](const fs::Conflict& conflict, std::function<void(fs::Resolution)> answer) {
                      ask(conflict, std::move(answer));
                  },
-                 [this](const fs::TransferRequest& request, const fs::TransferResult& result) {
-                     transfer_done(request, result);
-                 }} {
+                 [this](fs::TransferId id, const fs::TransferRequest& request,
+                        const fs::TransferResult& result) { transfer_done(id, request, result); }} {
     add_pane(0);
     palette_.set_chosen_handler([this](const std::string& id) {
         std::erase(palette_recent_, id);
@@ -264,6 +272,8 @@ Browser::Browser(core::EventLoop& loop, core::WorkerPool& pool, fs::DirectoryWat
     });
     sidebar_.set_eject_handler([this](const fs::Place& place) { eject_place(place); });
     status_bar_.set_cancel_handler([this] { cancel_transfer(); });
+    status_bar_.set_pause_handler([this] { toggle_pause_transfer(); });
+    status_bar_.set_operations_handler([this] { open_operations(); });
     sidebar_.set_menu_handler(
         [this](const fs::Place& place, float x, float y) { place_menu(place, x, y); });
     sidebar_.set_rename_handler(
@@ -781,13 +791,57 @@ std::uint64_t Browser::open_batch(Purpose purpose, FileOperation::Kind kind) {
     return id;
 }
 
+namespace {
+
+std::string transfer_title(const fs::TransferRequest& request) {
+    const std::size_t count = request.names.size();
+    const std::string destination = request.destination.has_filename()
+                                        ? request.destination.filename().string()
+                                        : request.destination.string();
+    switch (request.kind) {
+        case fs::TransferKind::copy:
+            return request.from_archive
+                       ? core::trnf("Extracting {} item → {}", "Extracting {} items → {}", count,
+                                    count, destination)
+                       : core::trnf("Copying {} item → {}", "Copying {} items → {}", count, count,
+                                    destination);
+        case fs::TransferKind::move:
+            return core::trnf("Moving {} item → {}", "Moving {} items → {}", count, count,
+                              destination);
+        case fs::TransferKind::trash:
+            return core::trnf("Moving {} item to Trash", "Moving {} items to Trash", count, count);
+        case fs::TransferKind::restore:
+            return core::trnf("Restoring {} item", "Restoring {} items", count, count);
+        case fs::TransferKind::erase:
+            return core::trnf("Deleting {} item", "Deleting {} items", count, count);
+        case fs::TransferKind::empty_trash:
+            return std::string{core::tr("Emptying Trash")};
+        case fs::TransferKind::compress:
+            return core::trf("Compressing into “{}”", request.archive_name);
+        case fs::TransferKind::link:
+            return core::trnf("Creating {} link → {}", "Creating {} links → {}", count, count,
+                              destination);
+    }
+    return {};
+}
+
+}  // namespace
+
 void Browser::submit(fs::TransferRequest request, std::uint64_t batch,
                      std::optional<std::uint64_t> empty_clipboard) {
     if (const auto it = batches_.find(batch); it != batches_.end()) {
         ++it->second.pending;
     }
-    submitted_.push_back({.batch = batch, .empty_clipboard = empty_clipboard});
-    transfers_.submit(std::move(request));
+    std::string title = transfer_title(request);
+    const fs::TransferId id = transfers_.submit(std::move(request));
+    submitted_.push_back(
+        {.id = id, .batch = batch, .empty_clipboard = empty_clipboard, .title = std::move(title)});
+    if (!active_transfer_) {
+        active_transfer_ = id;
+    } else {
+        update_transfer_bar();
+    }
+    sync_operations();
 }
 
 bool Browser::can_paste() const {
@@ -1605,6 +1659,80 @@ void Browser::cancel_transfer() {
     conflict_.close();
 }
 
+void Browser::cancel_transfer(fs::TransferId id) {
+    if (active_transfer_ && *active_transfer_ == id) {
+        conflict_.close();
+    }
+    transfers_.cancel(id);
+}
+
+void Browser::toggle_pause_transfer() {
+    if (transfers_.pending() == 0) {
+        return;
+    }
+    transfers_.toggle_pause();
+    if (!transfers_.paused()) {
+        copy_started_.reset();  // pause time does not count in the transfer rate
+    }
+    update_transfer_bar();
+    sync_operations();
+}
+
+void Browser::open_operations() {
+    menu_.close();
+    palette_.close();
+    shortcuts_.close();
+    disk_usage_panel_.close();
+    sync_operations();
+    operations_panel_.open();
+}
+
+void Browser::update_transfer_bar() {
+    if (transfers_.pending() == 0) {
+        status_bar_.set_transfer(std::nullopt);
+        return;
+    }
+    const bool paused = transfers_.paused();
+    std::string text = active_detail_;
+    if (text.empty() && active_transfer_) {
+        if (const auto it = std::ranges::find(submitted_, *active_transfer_, &Submitted::id);
+            it != submitted_.end()) {
+            text = it->title;
+        }
+    }
+    if (paused) {
+        text = text.empty() ? std::string{core::tr("Paused")} : core::trf("Paused · {}", text);
+    }
+    if (transfers_.pending() > 1) {
+        text += core::trf(" · {} more waiting", transfers_.pending() - 1);
+    }
+    status_bar_.set_transfer(
+        TransferStatus{.text = std::move(text), .fraction = active_fraction_, .paused = paused});
+}
+
+void Browser::sync_operations() {
+    OperationsSnapshot snapshot;
+    const bool paused = transfers_.paused();
+    for (const Submitted& entry : submitted_) {
+        if (active_transfer_ && entry.id == *active_transfer_) {
+            std::string detail = active_detail_;
+            if (paused) {
+                detail = detail.empty() ? std::string{core::tr("Paused")}
+                                        : core::trf("Paused · {}", detail);
+            }
+            snapshot.active = ActiveOperation{.id = entry.id,
+                                              .title = entry.title,
+                                              .detail = std::move(detail),
+                                              .fraction = active_fraction_,
+                                              .paused = paused};
+        } else {
+            snapshot.queued.push_back({.id = entry.id, .title = entry.title});
+        }
+    }
+    snapshot.recent.assign(recent_operations_.begin(), recent_operations_.end());
+    operations_panel_.set_snapshot(std::move(snapshot));
+}
+
 void Browser::ask(const fs::Conflict& conflict, std::function<void(fs::Resolution)> answer) {
     if (!conflict.question.empty()) {
         // An archive that unpacks to far more than it weighs: asked, never remembered.
@@ -1652,8 +1780,9 @@ std::string format_duration(double seconds) {
 
 }  // namespace
 
-void Browser::transfer_progress(const fs::TransferRequest& request,
+void Browser::transfer_progress(fs::TransferId id, const fs::TransferRequest& request,
                                 const fs::TransferProgress& progress) {
+    active_transfer_ = id;
     const bool copy = request.kind == fs::TransferKind::copy;
     const std::size_t items = request.names.size();
     TransferStatus status;
@@ -1730,17 +1859,44 @@ void Browser::transfer_progress(const fs::TransferRequest& request,
                                                    : -1.0F;
         status.text = core::trf("Moving {} of {} items", progress.files_done, progress.files_total);
     }
-    if (transfers_.pending() > 1) {
-        status.text += core::trf(" · {} more waiting", transfers_.pending() - 1);
-    }
-    status_bar_.set_transfer(std::move(status));
+    active_detail_ = status.text;
+    active_fraction_ = status.fraction;
+    update_transfer_bar();
+    sync_operations();
 }
 
-void Browser::transfer_done(const fs::TransferRequest& request, const fs::TransferResult& result) {
+void Browser::transfer_done(fs::TransferId id, const fs::TransferRequest& request,
+                            const fs::TransferResult& result) {
     Submitted submitted;
-    if (!submitted_.empty()) {
-        submitted = submitted_.front();
-        submitted_.pop_front();
+    if (const auto it = std::ranges::find(submitted_, id, &Submitted::id); it != submitted_.end()) {
+        submitted = std::move(*it);
+        submitted_.erase(it);
+    }
+    std::string title = submitted.title.empty() ? transfer_title(request) : submitted.title;
+    FinishedOperation finished{.title = std::move(title), .status = {}, .error = false};
+    if (!result.refused.empty()) {
+        finished.status = result.refused;
+        finished.error = true;
+    } else if (result.cancelled) {
+        finished.status = core::tr("Cancelled");
+    } else if (!result.errors.empty()) {
+        finished.status = result.errors.front();
+        finished.error = true;
+    } else {
+        finished.status = core::tr("Done");
+    }
+    recent_operations_.push_front(std::move(finished));
+    if (recent_operations_.size() > kMaxRecentOperations) {
+        recent_operations_.pop_back();
+    }
+    const bool was_active = !active_transfer_ || *active_transfer_ == id;
+    if (was_active) {
+        active_transfer_.reset();
+        active_detail_.clear();
+        active_fraction_ = -1.0F;
+        if (!submitted_.empty()) {
+            active_transfer_ = submitted_.front().id;
+        }
     }
     // Another program's cut that moved something: nobody should move those files again. Unless
     // the clipboard holds something else by now.
@@ -1748,25 +1904,32 @@ void Browser::transfer_done(const fs::TransferRequest& request, const fs::Transf
         system_.generation && system_.generation() == *submitted.empty_clipboard) {
         system_.clear();
     }
-    report_done(request, result);
+    if (was_active) {
+        report_done(request, result);
+        if (transfers_.pending() > 0) {
+            update_transfer_bar();
+        }
+    } else {
+        update_transfer_bar();
+    }
     const auto batch = batches_.find(submitted.batch);
-    if (batch == batches_.end()) {
-        return;
+    if (batch != batches_.end()) {
+        Batch& done = batch->second;
+        done.items.insert(done.items.end(), result.items.begin(), result.items.end());
+        done.replaced += result.replaced;
+        done.failed =
+            done.failed || result.cancelled || !result.errors.empty() || !result.refused.empty();
+        if (--done.pending == 0) {
+            Batch completed = std::move(done);
+            batches_.erase(batch);
+            record({.kind = completed.kind,
+                    .items = std::move(completed.items),
+                    .modes = {},
+                    .replaced = completed.replaced},
+                   completed.purpose, completed.failed);
+        }
     }
-    Batch& done = batch->second;
-    done.items.insert(done.items.end(), result.items.begin(), result.items.end());
-    done.replaced += result.replaced;
-    done.failed =
-        done.failed || result.cancelled || !result.errors.empty() || !result.refused.empty();
-    if (--done.pending == 0) {
-        Batch finished = std::move(done);
-        batches_.erase(batch);
-        record({.kind = finished.kind,
-                .items = std::move(finished.items),
-                .modes = {},
-                .replaced = finished.replaced},
-               finished.purpose, finished.failed);
-    }
+    sync_operations();
 }
 
 void Browser::forget_thumbnails(Forgotten forgotten) {
@@ -3973,6 +4136,7 @@ void Browser::open_disk_usage(const std::filesystem::path& folder) {
     palette_.close();
     quick_look_.close();
     shortcuts_.close();
+    operations_panel_.close();
     disk_usage_panel_.open(folder);
 }
 
@@ -4092,6 +4256,7 @@ void Browser::draw(ui::Renderer& renderer, const ui::Rect& bounds, const theme::
     // Under the questions, which take the keys first: what is seen is what answers.
     rename_panel_.draw(renderer, bounds, palette);
     disk_usage_panel_.draw(renderer, bounds, palette, icons, now);
+    operations_panel_.draw(renderer, bounds, palette, icons, now);
     conflict_.draw(renderer, bounds, palette);  // last: over everything else
     confirm_.draw(renderer, bounds, palette);
     if (thumbnails_) {
@@ -4128,7 +4293,8 @@ bool Browser::animating() const {
             break;
     }
     return view || info_pane_.animating() || sidebar_.animating() || shortcuts_.animating() ||
-           quick_look_.animating(Clock::now()) || disk_usage_panel_.animating();
+           quick_look_.animating(Clock::now()) || disk_usage_panel_.animating() ||
+           operations_panel_.animating();
 }
 
 bool Browser::loading() const {
@@ -4207,6 +4373,9 @@ ui::CursorShape Browser::cursor_at(float x, float y) const {
     if (disk_usage_panel_.is_open()) {
         return hand(disk_usage_panel_.clickable_at(x, y));
     }
+    if (operations_panel_.is_open()) {
+        return hand(operations_panel_.clickable_at(x, y));
+    }
     if (palette_.is_open()) {
         if (palette_.field_bounds().contains(x, y)) {
             return Shape::text;
@@ -4255,8 +4424,8 @@ void Browser::take_pointer(const ui::PointerEvent& event, Clock::time_point now)
     }
     if (event.kind == ui::PointerEvent::Kind::release &&
         (conflict_.is_open() || confirm_.is_open() || rename_panel_.is_open() ||
-         disk_usage_panel_.is_open() || palette_.is_open() || menu_.is_open() ||
-         shortcuts_.is_open() || quick_look_.is_open())) {
+         disk_usage_panel_.is_open() || operations_panel_.is_open() || palette_.is_open() ||
+         menu_.is_open() || shortcuts_.is_open() || quick_look_.is_open())) {
         // Taken by what the press opened (a menu from a right click): the button is up all the
         // same, and the next press finds its target again; a text field's drag ends.
         button_held_ = false;
@@ -4283,6 +4452,10 @@ void Browser::take_pointer(const ui::PointerEvent& event, Clock::time_point now)
     }
     if (disk_usage_panel_.is_open()) {
         disk_usage_panel_.pointer(event, now);
+        return;
+    }
+    if (operations_panel_.is_open()) {
+        operations_panel_.pointer(event, now);
         return;
     }
     if (palette_.is_open()) {
@@ -4710,8 +4883,8 @@ void Browser::set_window_header(std::optional<float> reserve) {
 
 bool Browser::window_drag_at(float x, float y) const {
     if (!header_reserve_ || conflict_.is_open() || confirm_.is_open() || rename_panel_.is_open() ||
-        disk_usage_panel_.is_open() || palette_.is_open() || menu_.is_open() ||
-        shortcuts_.is_open() || quick_look_.is_open()) {
+        disk_usage_panel_.is_open() || operations_panel_.is_open() || palette_.is_open() ||
+        menu_.is_open() || shortcuts_.is_open() || quick_look_.is_open()) {
         return false;
     }
     if (sidebar_top_.contains(x, y)) {
@@ -5860,6 +6033,9 @@ bool Browser::take_key(const ui::KeyEvent& event, Clock::time_point now) {
     }
     if (disk_usage_panel_.is_open()) {
         return disk_usage_panel_.key(event, now);
+    }
+    if (operations_panel_.is_open()) {
+        return operations_panel_.key(event, now);
     }
     found_after_.reset();  // a key while a file found is on its way: it stays shown, no more
     if (palette_.is_open()) {

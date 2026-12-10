@@ -140,6 +140,7 @@ struct Fixture {
         browser.context_menu().close();
         browser.command_palette().close();
         browser.confirm_dialog().close();
+        browser.close_split();
         browser.sidebar().set_focused(false);
         make_files();
         browser.open(root);
@@ -206,6 +207,12 @@ TEST_CASE("shortcuts: every one listed for a view works there") {
             }
             for (const KeyEvent& event : chords_of(shortcut)) {
                 f.reset(mode);
+                if (shortcut.command == Command::switch_pane) {
+                    // Tab only consumes the key while split view is open.
+                    CHECK_FALSE(f.browser.key(event, Browser::Clock::now()));
+                    f.browser.toggle_split();
+                    REQUIRE(run_until(f.loop, [&] { return !f.browser.loading(); }));
+                }
                 CHECK_MESSAGE(f.browser.key(event, Browser::Clock::now()),
                               describe(event) << " in mode " << static_cast<int>(mode));
             }
@@ -225,6 +232,18 @@ TEST_CASE("shortcuts: every one listed for the sidebar and Quick Look works ther
             }
             if ((shortcut.scope & scope::kQuickLook) != 0) {
                 f.reset(Browser::Mode::grid, "a.txt");
+                if (shortcut.command == Command::switch_pane) {
+                    // Tab without split view does not swallow the key in Quick Look either.
+                    f.browser.key(chord(XKB_KEY_space, {}), Browser::Clock::now());
+                    REQUIRE(f.browser.quick_look().is_open());
+                    CHECK_FALSE(f.browser.key(event, Browser::Clock::now()));
+                    CHECK(f.browser.quick_look().is_open());
+                    f.browser.toggle_split();
+                    REQUIRE(run_until(f.loop, [&] { return !f.browser.loading(); }));
+                    f.folder()->select_name("a.txt");
+                    REQUIRE(
+                        run_until(f.loop, [&] { return f.folder()->cursor_entry() != nullptr; }));
+                }
                 f.browser.key(chord(XKB_KEY_space, {}), Browser::Clock::now());
                 REQUIRE(f.browser.quick_look().is_open());
                 CHECK_MESSAGE(f.browser.key(event, Browser::Clock::now()), describe(event)

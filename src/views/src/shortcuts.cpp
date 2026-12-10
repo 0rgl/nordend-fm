@@ -83,6 +83,24 @@ constexpr std::array kShortcuts{
              .scope = scope::kViews | scope::kSidebar,
              .keysyms = {XKB_KEY_F6},
              .command = Command::focus_sidebar},
+    Shortcut{
+        .group = core::translatable("General"),
+        .keys = "F3",
+        .action = core::translatable("Split view"),
+        .scope = static_cast<std::uint16_t>(static_cast<unsigned>(scope::kViews) |
+                                            static_cast<unsigned>(scope::kSidebar) |
+                                            static_cast<unsigned>(scope::kQuickLook)),
+        .keysyms = {XKB_KEY_F3},
+        .command = Command::toggle_split,
+    },
+    Shortcut{
+        .group = core::translatable("General"),
+        .keys = "Tab",
+        .action = core::translatable("Switch pane (split view)"),
+        .scope = scope::kViews | scope::kQuickLook,
+        .keysyms = {XKB_KEY_Tab},
+        .command = Command::switch_pane,
+    },
     Shortcut{.group = core::translatable("General"),
              .keys = "Ctrl+K",
              .action = core::translatable("Command palette"),

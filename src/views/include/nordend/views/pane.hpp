@@ -41,6 +41,12 @@ struct Pane {
          const std::function<void(ui::CursorShape)>& set_cursor, Thumbnails* thumbnails,
          InfoPane* info_pane);
 
+    void set_info_pane(InfoPane* info_pane) noexcept {
+        columns.set_info_pane(info_pane);
+        grid.set_info_pane(info_pane);
+        details.set_info_pane(info_pane);
+    }
+
     ColumnView columns;  // before grid: grid folders may report to it
     GridView grid;
     DetailsView details;

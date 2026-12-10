@@ -34,6 +34,8 @@ enum class Command : std::uint8_t {
     toggle_info,
     toggle_sidebar,
     focus_sidebar,
+    toggle_split,
+    switch_pane,
     quick_look,
     show_shortcuts,
     rename,

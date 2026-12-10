@@ -48,6 +48,17 @@ README's [What's next](../README.md#whats-next).
   New Tab (Tabs, for several folders), opens it in a tab behind the one shown; a middle click on
   a selected folder opens every selected folder. The order, hidden files, the sidebar and the info pane
   are the window's, the same in every tab.
+- **Split view** (F3): two folders side by side in the same tab, each with its own view, zoom and
+  back/forward history, as in Dolphin and Thunar (disabled in `--pick`). Pressing F3 opens a second
+  pane on the current folder and focuses it; pressing F3 again closes the inactive pane. Tab
+  switches between panes, a click or scroll over the inactive pane activates it, dragging the
+  divider resizes the split (double click resets it to 50/50) and a thin accent line marks the
+  active pane. The breadcrumb, status bar, info pane (drawn once to the right of both panes when
+  there is room), Quick Look, file operations, undo/redo and Ctrl+L follow the active pane; files
+  drag and drop directly between panes. Ctrl+K and the shortcuts card list Split View / Close Split
+  View, Switch Pane, Swap Panes and Open Same Folder in Other Pane, and folder context menus add
+  Open in Split View / Open in Other Pane. Split tabs show `left | right` in the tab bar and are
+  saved in `state.toml` and restored by Ctrl+Shift+T with both histories.
 - **One folder, three ways of looking at it.** Switching views keeps the cursor, the selection and
   the file types already detected. The status bar has a button for each view.
 - **A view for each folder**, off by default, as Thunar's "Remember view settings for each

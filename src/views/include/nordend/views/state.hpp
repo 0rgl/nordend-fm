@@ -45,17 +45,32 @@ struct State {
     std::int32_t window_height{640};
     bool maximized{false};
 
-    // The tabs when there were two or more (ROADMAP 9.1d), restored when Nordend starts without
-    // a folder; empty with one tab. Each has its folder and view; in the columns, the first
-    // column's folder too, so they unfold again from there.
+    // The tabs when there were two or more (ROADMAP 9.1d), or one with split view, restored when
+    // Nordend starts without a folder; empty with a single unsplit tab. Each has its folder and
+    // view; in the columns, the first column's folder too, so they unfold again from there.
     struct Tab {
+        struct Split {
+            std::filesystem::path folder;
+            Mode mode{Mode::columns};
+            std::filesystem::path root;
+            std::string cursor;
+            std::optional<std::size_t> list_size{std::nullopt};
+            std::optional<std::int32_t> grid_icon{std::nullopt};
+
+            bool operator==(const Split&) const = default;
+        };
+
         std::filesystem::path folder;
         Mode mode{Mode::columns};
         std::filesystem::path root;  // the columns' first folder; empty in the other views
         std::string cursor;          // the name under the cursor in folder; empty: none
         // The tab's zoom; none (a tab written before): the window's list_size and grid_icon.
-        std::optional<std::size_t> list_size;
-        std::optional<std::int32_t> grid_icon;
+        std::optional<std::size_t> list_size{std::nullopt};
+        std::optional<std::int32_t> grid_icon{std::nullopt};
+        // Split view: the secondary pane, primary's width share and whether secondary is active.
+        std::optional<Split> split{std::nullopt};
+        float split_fraction{0.5F};
+        bool split_active{false};
 
         bool operator==(const Tab&) const = default;
     };

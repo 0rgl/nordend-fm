@@ -73,6 +73,7 @@ add_executable(nordend-tests
     scale_test.cpp
     scripts_test.cpp
     sort_test.cpp
+    split_view_test.cpp
     syntax_test.cpp
     syntax_colors_test.cpp
     state_test.cpp

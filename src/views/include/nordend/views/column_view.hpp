@@ -144,6 +144,8 @@ public:
     // Where a drag over the window would drop (the browser's).
     void set_drop_mark(const DropMark* drop) { drop_ = drop; }
 
+    void set_info_pane(InfoPane* info_pane) noexcept { info_pane_ = info_pane; }
+
     // The column and row at a window point, as last drawn; nullopt off the columns (a divider,
     // the info pane, outside).
     [[nodiscard]] std::optional<ViewHit> hit(float x, float y) const;
@@ -247,6 +249,8 @@ private:
     bool over_divider_{false};
     Axis gesture_axis_{Axis::none};  // touchpad gesture lock
     std::optional<std::size_t> gesture_column_;
+    // False once destroyed: folders that left columns_ earlier must not call back into a gone view.
+    std::shared_ptr<bool> alive_{std::make_shared<bool>(true)};
 };
 
 }  // namespace nordend::views

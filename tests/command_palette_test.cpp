@@ -448,6 +448,10 @@ TEST_CASE("palette in the browser: every command is offered where it can be used
     seen.merge(f.ids());
     f.browser.close_tab(0);
     seen.merge(f.ids());
+    f.browser.toggle_split();
+    REQUIRE(f.settle());
+    seen.merge(f.ids());
+    f.browser.close_split();
 
     // Every command of the shortcuts but those the palette has no use for (or offers only
     // while there is something to undo, redo or stop).
@@ -461,6 +465,8 @@ TEST_CASE("palette in the browser: every command is offered where it can be used
         {Command::toggle_info, "toggle_info"},
         {Command::toggle_sidebar, "toggle_sidebar"},
         {Command::focus_sidebar, "focus_sidebar"},
+        {Command::toggle_split, "toggle_split"},
+        {Command::switch_pane, "switch_pane"},
         {Command::quick_look, "quick_look"},
         {Command::show_shortcuts, "show_shortcuts"},
         {Command::rename, "rename"},
@@ -500,9 +506,21 @@ TEST_CASE("palette in the browser: every command is offered where it can be used
         CAPTURE(id);
         CHECK(seen.contains(id));
     }
-    for (const char* id : {"sort:size", "sort:descending", "view:zoom_in", "view:select_all",
-                           "view:invert_selection", "view:parent", "go:", "command:empty_trash",
-                           "command:new_file", "command:open", "command:create_link"}) {
+    for (const char* id : {
+             "sort:size",
+             "sort:descending",
+             "view:zoom_in",
+             "view:select_all",
+             "view:invert_selection",
+             "view:parent",
+             "go:",
+             "command:empty_trash",
+             "command:new_file",
+             "command:open",
+             "command:create_link",
+             "command:swap_panes",
+             "command:same_other_pane",
+         }) {
         if (std::string_view{id} == "go:") {
             CHECK(seen.contains("go:" + f.b.string()));
         } else {

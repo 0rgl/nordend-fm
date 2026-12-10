@@ -4,6 +4,39 @@ Work log, newest first. Each entry: what was done, decisions, measurements, open
 
 ---
 
+## 2026-12-10 — Split view (two panes in a tab)
+
+**Done**
+- Each tab in `Browser` now holds a primary `Pane`, an optional secondary `Pane`, which side is
+  active and a split fraction clamped to `[0.2, 0.8]` (default `0.5`). `pane()` returns the active
+  pane so the breadcrumb, status bar, info pane, Quick Look, file operations, undo/redo and
+  `Ctrl+L` follow whichever side has focus.
+- `F3` opens a second pane on the current folder and focuses it, or closes the inactive pane when
+  pressed again (disabled in `--pick`). `Tab` switches between panes when split (outside text
+  fields, menus, the palette and `--pick` save mode). Clicking or scrolling over the inactive pane
+  activates it right away; dragging the divider resizes the split (double click resets to `0.5`).
+- Drag and drop works across panes through `Browser::view_hit` and the existing transfer engine.
+  While split, the shared `InfoPane` draws once on the right of both panes when there is room
+  instead of inside each pane, and split tabs show `left | right` in the tab bar.
+- Command palette (`Ctrl+K`) and shortcuts overlay (`?`) expose *Split View* / *Close Split View*,
+  *Switch Pane*, *Swap Panes* and *Open Same Folder in Other Pane*; folder context menus add
+  *Open in Split View* / *Open in Other Pane*.
+- `State::Tab` persists the split pane's folder, mode, root, cursor, zoom, fraction and active
+  side in `state.toml` (including for a single split tab, backwards compatible with older state
+  files; a split tab with Trash on one side keeps the non-Trash pane; `NaN` or out-of-range
+  `split_fraction` drops the split cleanly), and `Ctrl+Shift+T` restores closed split tabs along
+  with both histories while dropping a secondary pane whose folder disappeared.
+- Documented split view in `docs/features.md`.
+- `ColumnView` guards its `Folder` change callback with a shared alive flag so a folder detached
+  before its pane is destroyed cannot call back into a freed view.
+- Hardened split interactions: `F3` releases sidebar focus, `Tab` does not swallow keys when not
+  split, `close_split()` closes Quick Look symmetrically with `toggle_split()`/`switch_pane()`,
+  `leave_pane()`/`drop_if_gone()` and narrow windows cancel active divider/info drags, DnD
+  auto-scroll skips `split_info_area_`, and `report_done()`/`drop_saved()` select arriving files
+  in either pane of the active tab.
+
+---
+
 ## 2026-12-10 — Spawn lane routing through symlinks, risky-mount programs and nordend-open wait
 
 **Done**

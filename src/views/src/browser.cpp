@@ -58,6 +58,10 @@ std::optional<fs::Saved> unmounted_drop(const std::filesystem::path& folder) {
 // no content to save.
 constexpr std::string_view kArchiveDrag = "application/x-nordend-archive-drag";
 
+constexpr float kSplitGrab = 4.0F;
+constexpr float kMinSplitPaneWidth = 220.0F;
+constexpr float kActivePaneBarHeight = 2.0F;
+
 // A descriptor closed with its owner.
 struct OwnedFd {
     int fd{-1};
@@ -293,13 +297,75 @@ Browser::Browser(core::EventLoop& loop, core::WorkerPool& pool, fs::DirectoryWat
     trash_model_.open(fs::trash_path());
 }
 
-Pane& Browser::add_pane(std::size_t at) {
-    at = std::min(at, panes_.size());
-    const auto it =
-        panes_.insert(panes_.begin() + static_cast<std::ptrdiff_t>(at),
-                      std::make_unique<Pane>(loop_, pool_, watcher_, mime_, redraw_,
-                                             resize_cursor(), thumbnails_.get(), &info_pane_));
-    Pane& added = **it;
+std::size_t Browser::tab_count() const noexcept { return tabs_.size(); }
+
+bool Browser::is_split() const noexcept { return tabs_.at(active_).secondary != nullptr; }
+
+bool Browser::secondary_active() const noexcept {
+    return tabs_.at(active_).secondary != nullptr && tabs_.at(active_).secondary_active;
+}
+
+float Browser::split_fraction() const noexcept { return tabs_.at(active_).split_fraction; }
+
+Pane* Browser::inactive_pane() noexcept {
+    const Tab& tab = tabs_.at(active_);
+    if (!tab.secondary) {
+        return nullptr;
+    }
+    return tab.secondary_active ? tab.primary.get() : tab.secondary.get();
+}
+
+const Pane* Browser::inactive_pane() const noexcept {
+    const Tab& tab = tabs_.at(active_);
+    if (!tab.secondary) {
+        return nullptr;
+    }
+    return tab.secondary_active ? tab.primary.get() : tab.secondary.get();
+}
+
+Pane& Browser::pane() noexcept {
+    Tab& tab = tabs_.at(active_);
+    return tab.secondary_active && tab.secondary ? *tab.secondary : *tab.primary;
+}
+
+const Pane& Browser::pane() const noexcept {
+    const Tab& tab = tabs_.at(active_);
+    return tab.secondary_active && tab.secondary ? *tab.secondary : *tab.primary;
+}
+
+template <typename Fn>
+void Browser::for_each_pane(const Fn& fn) {
+    for (Tab& tab : tabs_) {
+        fn(*tab.primary);
+        if (tab.secondary) {
+            fn(*tab.secondary);
+        }
+    }
+}
+
+void Browser::sync_pane_info(Tab& tab) noexcept {
+    if (tab.secondary) {
+        tab.primary->set_info_pane(nullptr);
+        tab.secondary->set_info_pane(nullptr);
+    } else {
+        tab.primary->set_info_pane(&info_pane_);
+    }
+}
+
+void Browser::reset_split_drag() noexcept {
+    if (pointer_target_ == Target::split_divider || pointer_target_ == Target::split_info) {
+        pointer_target_ = Target::view;
+    }
+    split_divider_drag_ = false;
+    split_divider_hover_ = false;
+    split_info_drag_.reset();
+    split_info_edge_hover_ = false;
+}
+
+std::unique_ptr<Pane> Browser::make_pane(const Pane* from) {
+    auto created = std::make_unique<Pane>(loop_, pool_, watcher_, mime_, redraw_, resize_cursor(),
+                                          thumbnails_.get(), &info_pane_);
+    Pane& added = *created;
     added.serial = next_pane_++;
     const auto wire = [this](auto& view) {
         view.set_open_handler([this] { open_selection(); });
@@ -311,8 +377,7 @@ Pane& Browser::add_pane(std::size_t at) {
     wire(added.columns);
     wire(added.grid);
     wire(added.details);
-    // A zoom is the window's: every list, or every grid, takes the size.
-    // A zoom is the tab's: its two lists take the size (the grid has its own).
+    // A zoom is the pane's: its two lists take the size (the grid has its own).
     Pane* const zoomed = &added;
     const auto lists = [zoomed](std::size_t index) {
         zoomed->columns.set_list_size(index);
@@ -322,17 +387,14 @@ Pane& Browser::add_pane(std::size_t at) {
     added.details.set_zoom_handler(lists);
     added.details.set_sort_handler(
         [this](const fs::SortOrder& order) { choose_sort(order.key, order.descending); });
-    if (panes_.size() > 1) {
-        // The window's order and column widths; the zoom of the tab it comes from (the one shown,
-        // which the insertion after it did not move).
-        const Pane& from = *panes_[at <= active_ ? active_ + 1 : active_];
-        added.details.set_sort(from.details.order().key, from.details.order().descending);
+    if (from != nullptr) {
+        added.details.set_sort(from->details.order().key, from->details.order().descending);
         added.columns.set_order(added.details.order());
         added.grid.set_order(added.details.order());
-        added.details.set_widths(from.details.widths());
-        added.columns.set_list_size(from.details.list_size());
-        added.details.set_list_size(from.details.list_size());
-        added.grid.set_size_index(from.grid.size_index());
+        added.details.set_widths(from->details.widths());
+        added.columns.set_list_size(from->details.list_size());
+        added.details.set_list_size(from->details.list_size());
+        added.grid.set_size_index(from->grid.size_index());
     }
     added.columns.set_show_hidden(show_hidden_);
     added.grid.set_show_hidden(show_hidden_);
@@ -342,7 +404,153 @@ Pane& Browser::add_pane(std::size_t at) {
     added.details.set_only(only_);
     added.grid.set_info_visible(info_visible_);
     added.details.set_info_visible(info_visible_);
-    return added;
+    return created;
+}
+
+Pane& Browser::add_pane(std::size_t at) {
+    at = std::min(at, tabs_.size());
+    const Pane* const from = tabs_.empty() ? nullptr : &pane();
+    const auto it = tabs_.insert(tabs_.begin() + static_cast<std::ptrdiff_t>(at),
+                                 Tab{.primary = make_pane(from)});
+    return *it->primary;
+}
+
+void Browser::activate_pane(bool secondary) {
+    Tab& tab = tabs_.at(active_);
+    if (!tab.secondary || tab.secondary_active == secondary) {
+        return;
+    }
+    path_entry_.close();
+    stop_typing();
+    note_location();
+    leave_pane();
+    tab.secondary_active = secondary;
+    redraw_();
+}
+
+void Browser::activate_pane_at(float x, float y) {
+    if (!is_split()) {
+        return;
+    }
+    if (left_pane_area_.contains(x, y) && secondary_active()) {
+        activate_pane(false);
+    } else if (right_pane_area_.contains(x, y) && !secondary_active()) {
+        activate_pane(true);
+    }
+}
+
+void Browser::toggle_split() {
+    if (pick_) {
+        return;
+    }
+    sidebar_.set_focused(false);
+    if (is_split()) {
+        close_split();
+        return;
+    }
+    const std::shared_ptr<Folder> shown = current_folder();
+    const std::filesystem::path directory = shown ? shown->path() : home_directory();
+    note_location();
+    const Mode mode = pane().mode;
+    const Mode chosen = pane().chosen;
+    path_entry_.close();
+    stop_typing();
+    leave_pane();
+    Tab& tab = tabs_.at(active_);
+    tab.secondary = make_pane(tab.primary.get());
+    tab.secondary_active = true;
+    tab.split_fraction = kDefaultSplitFraction;
+    sync_pane_info(tab);
+    pane().mode = mode;
+    pane().chosen = chosen;
+    pane().mode = mode_for(pane(), directory);
+    open(directory);
+    enter_pane();
+}
+
+void Browser::close_split() {
+    if (!is_split()) {
+        return;
+    }
+    note_location();
+    quick_look_.close();
+    path_entry_.close();
+    stop_typing();
+    Tab& tab = tabs_.at(active_);
+    if (tab.secondary_active) {
+        tab.primary = std::move(tab.secondary);
+    } else {
+        tab.secondary.reset();
+    }
+    tab.secondary_active = false;
+    reset_split_drag();
+    sync_pane_info(tab);
+    redraw_();
+}
+
+void Browser::switch_pane() {
+    if (!is_split()) {
+        return;
+    }
+    activate_pane(!tabs_.at(active_).secondary_active);
+    enter_pane();
+}
+
+void Browser::swap_panes() {
+    if (!is_split()) {
+        return;
+    }
+    Tab& tab = tabs_.at(active_);
+    std::swap(tab.primary, tab.secondary);
+    tab.secondary_active = !tab.secondary_active;
+    redraw_();
+}
+
+void Browser::open_same_in_other_pane() {
+    if (!is_split()) {
+        return;
+    }
+    const std::shared_ptr<Folder> shown = current_folder();
+    if (!shown) {
+        return;
+    }
+    open_in_other_pane(shown->path());
+}
+
+void Browser::open_in_other_pane(const std::filesystem::path& directory) {
+    if (pick_ || directory.empty()) {
+        return;
+    }
+    Tab& tab = tabs_.at(active_);
+    note_location();
+    const bool was_secondary = tab.secondary_active;
+    if (!tab.secondary) {
+        const Mode mode = tab.primary->mode;
+        const Mode chosen = tab.primary->chosen;
+        tab.secondary = make_pane(tab.primary.get());
+        tab.split_fraction = kDefaultSplitFraction;
+        sync_pane_info(tab);
+        tab.secondary_active = true;
+        pane().mode = mode;
+        pane().chosen = chosen;
+        pane().mode = mode_for(pane(), directory);
+        open(directory);
+        tab.secondary_active = was_secondary;
+    } else {
+        tab.secondary_active = !was_secondary;
+        open(directory);
+        tab.secondary_active = was_secondary;
+    }
+    redraw_();
+}
+
+void Browser::set_split_fraction(float fraction) {
+    Tab& tab = tabs_.at(active_);
+    const float clamped = std::clamp(fraction, kMinSplitFraction, kMaxSplitFraction);
+    if (clamped != tab.split_fraction) {
+        tab.split_fraction = clamped;
+        redraw_();
+    }
 }
 
 void Browser::leave_pane() {
@@ -358,7 +566,10 @@ void Browser::leave_pane() {
     end_band();
     if (pointer_target_ == Target::view) {
         view_pointer({.kind = ui::PointerEvent::Kind::leave}, Clock::now());
+    } else if (pointer_target_ == Target::split_divider || pointer_target_ == Target::split_info) {
+        send_pointer(pointer_target_, {.kind = ui::PointerEvent::Kind::leave}, Clock::now());
     }
+    reset_split_drag();
 }
 
 void Browser::enter_pane() {
@@ -425,7 +636,7 @@ void Browser::open_tabs(const std::vector<std::filesystem::path>& folders) {
 }
 
 void Browser::close_tab(std::size_t index) {
-    if (panes_.size() <= 1 || index >= panes_.size()) {
+    if (tabs_.size() <= 1 || index >= tabs_.size()) {
         return;  // the last tab stays: Ctrl+W does nothing then
     }
     remove_tab(index, true);
@@ -442,8 +653,8 @@ void Browser::remove_tab(std::size_t index, bool remember) {
     if (remember) {
         remember_closed(index);
     }
-    panes_.erase(panes_.begin() + static_cast<std::ptrdiff_t>(index));
-    if (active_ > index || active_ >= panes_.size()) {
+    tabs_.erase(tabs_.begin() + static_cast<std::ptrdiff_t>(index));
+    if (active_ > index || active_ >= tabs_.size()) {
         --active_;  // the one after it takes its place, or the one before when it was the last
     }
     if (shown) {
@@ -454,17 +665,28 @@ void Browser::remove_tab(std::size_t index, bool remember) {
 }
 
 void Browser::remember_closed(std::size_t index) {
-    Pane& closing = *panes_[index];
-    const std::shared_ptr<Folder> folder = folder_of(closing);
+    Tab& closing = tabs_.at(index);
+    const std::shared_ptr<Folder> folder = folder_of(*closing.primary);
     if (!folder) {
         return;  // nothing shown yet: nothing to bring back
     }
-    note_location(closing);  // its cursor now, also for a tab closed by its × while not shown
-    closed_tabs_.push_back({.tab = tab_of(closing),
-                            .history = closing.history,
-                            .here = closing.here,
-                            .index = index,
-                            .off_disk = folder->is_trash() || folder->is_archive()});
+    note_location(*closing.primary);  // its cursor now, also for a tab closed by its × while hidden
+    if (closing.secondary) {
+        note_location(*closing.secondary);
+    }
+    const std::shared_ptr<Folder> right =
+        closing.secondary ? folder_of(*closing.secondary) : nullptr;
+    closed_tabs_.push_back({
+        .tab = tab_of(closing),
+        .history = closing.primary->history,
+        .here = closing.primary->here,
+        .split_history =
+            closing.secondary ? closing.secondary->history : std::vector<HistoryStep>{},
+        .split_here = closing.secondary ? closing.secondary->here : 0,
+        .index = index,
+        .off_disk = folder->is_trash() || folder->is_archive(),
+        .split_off_disk = right && (right->is_trash() || right->is_archive()),
+    });
     if (closed_tabs_.size() > kMaxClosedTabs) {
         closed_tabs_.erase(closed_tabs_.begin());
     }
@@ -506,20 +728,29 @@ void Browser::bring_back(ClosedTab closed) {
     const std::size_t window_list = pane().details.list_size();
     const std::size_t window_grid = pane().grid.size_index();
     leave_pane();
-    const std::size_t at = std::min(closed.index, panes_.size());
+    const std::size_t at = std::min(closed.index, tabs_.size());
     add_pane(at);  // the window's order, widths and hidden files
     active_ = at;
     restore_tab(closed.tab, window_list, window_grid);
+    Tab& restored = tabs_.at(active_);
     if (closed.here < closed.history.size() &&
         closed.history[closed.here].folder == closed.tab.folder) {
-        pane().history = std::move(closed.history);
-        pane().here = closed.here;
+        restored.primary->history = std::move(closed.history);
+        restored.primary->here = closed.here;
+    }
+    if (restored.secondary && closed.tab.split && closed.split_here < closed.split_history.size() &&
+        closed.split_history.at(closed.split_here).folder == closed.tab.split->folder) {
+        restored.secondary->history = std::move(closed.split_history);
+        restored.secondary->here = closed.split_here;
+    }
+    if (restored.secondary && closed.tab.split && !closed.split_off_disk) {
+        drop_if_gone(restored.secondary->serial, closed.tab.split->folder, {});
     }
     enter_pane();
 }
 
 void Browser::select_tab(std::size_t index) {
-    if (index >= panes_.size() || index == active_) {
+    if (index >= tabs_.size() || index == active_) {
         return;
     }
     path_entry_.close();  // the field belongs to the tab that opened it
@@ -542,23 +773,36 @@ std::shared_ptr<Folder> Browser::folder_of(const Pane& pane) {
     return pane.columns.focused_folder();
 }
 
+std::string Browser::pane_title(const Pane& pane, const std::filesystem::path& home) {
+    const std::shared_ptr<Folder> folder = folder_of(pane);
+    if (!folder) {
+        return {};
+    }
+    if (folder->is_trash()) {
+        return core::tr("Trash");
+    }
+    if (folder->path() == home) {
+        return core::tr("Home");
+    }
+    if (!folder->path().has_relative_path()) {
+        return folder->path().string();  // the root
+    }
+    return folder->path().filename().string();
+}
+
 std::vector<std::string> Browser::tab_titles() const {
     const std::filesystem::path home = home_directory();
     std::vector<std::string> titles;
-    titles.reserve(panes_.size());
-    for (const std::unique_ptr<Pane>& each : panes_) {
-        const std::shared_ptr<Folder> folder = folder_of(*each);
-        if (!folder) {
-            titles.emplace_back();
-        } else if (folder->is_trash()) {
-            titles.emplace_back(core::tr("Trash"));
-        } else if (folder->path() == home) {
-            titles.emplace_back(core::tr("Home"));
-        } else if (!folder->path().has_relative_path()) {
-            titles.push_back(folder->path().string());  // the root
-        } else {
-            titles.push_back(folder->path().filename().string());
+    titles.reserve(tabs_.size());
+    for (const Tab& each : tabs_) {
+        std::string title = pane_title(*each.primary, home);
+        if (each.secondary) {
+            const std::string right = pane_title(*each.secondary, home);
+            if (!right.empty()) {
+                title = title.empty() ? right : std::format("{} | {}", title, right);
+            }
         }
+        titles.push_back(std::move(title));
     }
     return titles;
 }
@@ -2065,10 +2309,19 @@ void Browser::report_done(const fs::TransferRequest& request, const fs::Transfer
     } else {
         show_message(transferred(extract, !copy, files), false);
     }
-    // What arrived is selected, when its folder is the one shown.
-    if (const std::shared_ptr<Folder> folder = current_folder();
-        folder && folder->path() == request.destination && !result.placed.empty()) {
-        folder->expect_names(result.placed);
+    // What arrived is selected, when its folder is shown in either pane of the active tab.
+    if (!result.placed.empty()) {
+        const Tab& tab = tabs_.at(active_);
+        if (const std::shared_ptr<Folder> folder = folder_of(*tab.primary);
+            folder && folder->path() == request.destination) {
+            folder->expect_names(result.placed);
+        }
+        if (tab.secondary) {
+            if (const std::shared_ptr<Folder> folder = folder_of(*tab.secondary);
+                folder && folder->path() == request.destination) {
+                folder->expect_names(result.placed);
+            }
+        }
     }
 }
 
@@ -2955,6 +3208,11 @@ std::vector<MenuItem> Browser::entry_menu(const std::shared_ptr<Folder>& folder)
         add("open_tab", core::trn("Open in New Tab", "Open in New Tabs", count), "",
             [this, folders] { open_tabs(folders); });
     }
+    if (folders.size() == 1 && count == 1 && !pick_) {
+        add("open_other_pane",
+            is_split() ? core::tr("Open in Other Pane") : core::tr("Open in Split View"), "",
+            [this, path = folders.front()] { open_in_other_pane(path); });
+    }
     if (cursor != nullptr && cursor->is_directory() && terminal_) {
         add("open_terminal", core::tr("Open in Terminal"), keys_for(Command::open_terminal),
             [this] { open_terminal(); });
@@ -3259,9 +3517,13 @@ void Browser::open_menu_from_keyboard() {
             anchor = pane().details.cursor_anchor();
             break;
     }
-    // No entry shown under the cursor: near the view's top left.
+    // No entry shown under the cursor: near the active pane's top left.
+    ui::Rect fallback = view_area_;
+    if (is_split()) {
+        fallback = secondary_active() ? right_pane_area_ : left_pane_area_;
+    }
     const auto [x, y] =
-        anchor.value_or(std::pair{view_area_.x + (view_area_.width / 4.0F), view_area_.y + 40.0F});
+        anchor.value_or(std::pair{fallback.x + (fallback.width / 4.0F), fallback.y + 40.0F});
     open_menu(x, y, true);
 }
 
@@ -3707,9 +3969,7 @@ std::size_t Browser::grid_index(std::int32_t pixels) {
 }
 
 void Browser::set_sort(fs::SortKey key, bool descending) {
-    for (const std::unique_ptr<Pane>& each : panes_) {
-        order_pane(*each, key, descending);
-    }
+    for_each_pane([key, descending](Pane& each) { order_pane(each, key, descending); });
 }
 
 void Browser::order_pane(Pane& pane, fs::SortKey key, bool descending) {
@@ -3725,16 +3985,17 @@ void Browser::choose_sort(fs::SortKey key, bool descending) {
         set_sort(key, descending);
         return;
     }
-    // The tab shown, the others on its folder, and those where the folder has no order of its
+    // The pane shown, the others on its folder, and those where the folder has no order of its
     // own.
     const std::shared_ptr<Folder> shown = current_folder();
-    for (const std::unique_ptr<Pane>& each : panes_) {
-        const std::shared_ptr<Folder> folder = folder_of(*each);
-        if (each.get() == &pane() || !folder || folder_views_.find(folder->path()) == nullptr ||
+    Pane* const active_pane = &pane();
+    for_each_pane([&](Pane& each) {
+        const std::shared_ptr<Folder> folder = folder_of(each);
+        if (&each == active_pane || !folder || folder_views_.find(folder->path()) == nullptr ||
             (shown && folder->path() == shown->path())) {
-            order_pane(*each, key, descending);
+            order_pane(each, key, descending);
         }
-    }
+    });
     remember_folder_view();
 }
 
@@ -3749,9 +4010,7 @@ void Browser::set_per_folder(bool on) {
         return;
     }
     if (on) {
-        for (const std::unique_ptr<Pane>& each : panes_) {
-            each->chosen = each->mode;
-        }
+        for_each_pane([](Pane& each) { each.chosen = each.mode; });
         chosen_sort_ = sort_order().key;
         chosen_descending_ = sort_order().descending;
         per_folder_ = true;
@@ -3762,9 +4021,7 @@ void Browser::set_per_folder(bool on) {
         per_folder_ = false;
         set_sort(chosen_sort_, chosen_descending_);
         set_mode(pane().chosen);
-        for (const std::unique_ptr<Pane>& each : panes_) {
-            each->chosen = each->mode;  // what state.toml keeps of a tab now
-        }
+        for_each_pane([](Pane& each) { each.chosen = each.mode; });
     }
     redraw_();
 }
@@ -3880,21 +4137,22 @@ MenuItem Browser::sort_menu() {
 void Browser::set_show_hidden(bool show) {
     show_hidden_ = show;
     sidebar_.set_show_hidden(show);
-    for (const std::unique_ptr<Pane>& each : panes_) {
-        each->columns.set_show_hidden(show);
-        each->grid.set_show_hidden(show);
-        each->details.set_show_hidden(show);
-    }
+    for_each_pane([show](Pane& each) {
+        each.columns.set_show_hidden(show);
+        each.grid.set_show_hidden(show);
+        each.details.set_show_hidden(show);
+    });
     show_message(show ? core::tr("Hidden files shown") : core::tr("Hidden files hidden"), false);
     redraw_();
 }
 
 void Browser::set_info_visible(bool visible) {
     info_visible_ = visible;
-    for (const std::unique_ptr<Pane>& each : panes_) {
-        each->grid.set_info_visible(visible);
-        each->details.set_info_visible(visible);
-    }
+    for_each_pane([visible](Pane& each) {
+        each.grid.set_info_visible(visible);
+        each.details.set_info_visible(visible);
+    });
+    redraw_();
 }
 
 void Browser::set_sidebar_visible(bool visible) {
@@ -3935,61 +4193,129 @@ State Browser::state() const {
     state.palette_recent = palette_recent_;
     state.folder_views = folder_views_;
     state.sidebar_menu = sidebar_menu_;
-    if (panes_.size() > 1) {  // one tab: nothing to restore, the start folder is the start's
-        for (std::size_t i = 0; i < panes_.size() && i < State::kMaxTabs; ++i) {
-            const Pane& each = *panes_[i];
-            const std::shared_ptr<Folder> folder = folder_of(each);
-            if (!folder || folder->is_trash()) {
+    const bool save_tabs =
+        tabs_.size() > 1 || (tabs_.size() == 1 && tabs_.at(0).secondary != nullptr);
+    if (save_tabs) {
+        for (std::size_t i = 0; i < tabs_.size() && i < State::kMaxTabs; ++i) {
+            const Tab& each = tabs_.at(i);
+            const std::shared_ptr<Folder> left = folder_of(*each.primary);
+            const std::shared_ptr<Folder> right =
+                each.secondary ? folder_of(*each.secondary) : nullptr;
+            const bool left_ok = left && !left->is_trash();
+            const bool right_ok = right && !right->is_trash();
+            if (!left_ok && !right_ok) {
                 continue;
             }
             if (i == active_) {
                 state.shown_tab = state.tabs.size();
             }
-            state.tabs.push_back(tab_of(each));
+            if (left_ok) {
+                state.tabs.push_back(tab_of(each));
+            } else {
+                const State::Tab::Split kept = split_of(*each.secondary);
+                state.tabs.push_back({
+                    .folder = kept.folder,
+                    .mode = kept.mode,
+                    .root = kept.root,
+                    .cursor = kept.cursor,
+                    .list_size = kept.list_size,
+                    .grid_icon = kept.grid_icon,
+                    .split = std::nullopt,
+                    .split_fraction = kDefaultSplitFraction,
+                    .split_active = false,
+                });
+            }
         }
     }
     return state;
 }
 
-State::Tab Browser::tab_of(const Pane& pane) const {
+State::Tab::Split Browser::split_of(const Pane& pane) const {
     const std::shared_ptr<Folder> folder = folder_of(pane);
-    // With per_folder, the view chosen last: the folder's own comes back with it.
-    State::Tab tab{.folder = folder ? folder->path() : std::filesystem::path{},
-                   .mode = static_cast<State::Mode>(per_folder_ ? pane.chosen : pane.mode),
-                   .root = {},
-                   .cursor = {},
-                   .list_size = {},
-                   .grid_icon = {}};
+    State::Tab::Split saved{
+        .folder = folder ? folder->path() : std::filesystem::path{},
+        .mode = static_cast<State::Mode>(per_folder_ ? pane.chosen : pane.mode),
+        .root = {},
+        .cursor = {},
+        .list_size = {},
+        .grid_icon = {},
+    };
     if (pane.mode == Mode::columns && pane.columns.column_count() > 0) {
-        tab.root = pane.columns.column(0).folder().path();
+        saved.root = pane.columns.column(0).folder().path();
     }
     if (const fs::Entry* entry = folder ? folder->cursor_entry() : nullptr) {
-        tab.cursor = entry->name;
+        saved.cursor = entry->name;
     }
-    tab.list_size = pane.details.list_size();
-    tab.grid_icon = static_cast<std::int32_t>(pane.grid.icon_size());
-    return tab;
+    saved.list_size = pane.details.list_size();
+    saved.grid_icon = static_cast<std::int32_t>(pane.grid.icon_size());
+    return saved;
+}
+
+State::Tab Browser::tab_of(const Tab& tab) const {
+    const State::Tab::Split primary = split_of(*tab.primary);
+    State::Tab out{
+        .folder = primary.folder,
+        .mode = primary.mode,
+        .root = primary.root,
+        .cursor = primary.cursor,
+        .list_size = primary.list_size,
+        .grid_icon = primary.grid_icon,
+        .split = std::nullopt,
+        .split_fraction = tab.split_fraction,
+        .split_active = tab.secondary_active,
+    };
+    if (tab.secondary) {
+        const std::shared_ptr<Folder> right = folder_of(*tab.secondary);
+        if (right && !right->is_trash()) {
+            out.split = split_of(*tab.secondary);
+        }
+    }
+    return out;
+}
+
+void Browser::restore_pane(const std::filesystem::path& folder, Mode mode,
+                           const std::filesystem::path& root, const std::string& cursor,
+                           std::optional<std::size_t> list_size,
+                           std::optional<std::int32_t> grid_icon, std::size_t window_list,
+                           std::size_t window_grid) {
+    pane().mode = mode;
+    pane().chosen = pane().mode;
+    pane().mode = mode_for(pane(), folder);
+    const std::filesystem::path relative = folder.lexically_relative(root);
+    if (pane().mode == Mode::columns && !relative.empty() && *relative.begin() != "..") {
+        take_folder_view(folder, false);
+        // The columns unfold as they were, down to the cursor in the folder shown.
+        pane().columns.reveal(root, cursor.empty() ? folder : folder / cursor);
+    } else {
+        open(folder);
+        if (const std::shared_ptr<Folder> opened = current_folder(); opened && !cursor.empty()) {
+            opened->select_name(cursor);
+        }
+    }
+    set_list_size(list_size.value_or(window_list));
+    set_grid_size(grid_icon ? grid_index(*grid_icon) : window_grid);
+    note_location();
 }
 
 void Browser::restore_tab(const State::Tab& tab, std::size_t window_list, std::size_t window_grid) {
-    pane().mode = static_cast<Mode>(tab.mode);
-    pane().chosen = pane().mode;
-    pane().mode = mode_for(pane(), tab.folder);
-    const std::filesystem::path relative = tab.folder.lexically_relative(tab.root);
-    if (pane().mode == Mode::columns && !relative.empty() && *relative.begin() != "..") {
-        take_folder_view(tab.folder, false);
-        // The columns unfold as they were, down to the cursor in the folder shown.
-        pane().columns.reveal(tab.root, tab.cursor.empty() ? tab.folder : tab.folder / tab.cursor);
-    } else {
-        open(tab.folder);
-        if (const std::shared_ptr<Folder> opened = current_folder();
-            opened && !tab.cursor.empty()) {
-            opened->select_name(tab.cursor);
-        }
+    Tab& target = tabs_.at(active_);
+    target.secondary.reset();
+    target.secondary_active = false;
+    target.split_fraction = kDefaultSplitFraction;
+    sync_pane_info(target);
+    restore_pane(tab.folder, static_cast<Mode>(tab.mode), tab.root, tab.cursor, tab.list_size,
+                 tab.grid_icon, window_list, window_grid);
+    if (!pick_ && tab.split && !tab.split->folder.empty() && !fs::is_trash(tab.split->folder)) {
+        target.secondary = make_pane(target.primary.get());
+        target.split_fraction =
+            std::clamp(tab.split_fraction, kMinSplitFraction, kMaxSplitFraction);
+        target.secondary_active = true;
+        sync_pane_info(target);
+        restore_pane(tab.split->folder, static_cast<Mode>(tab.split->mode), tab.split->root,
+                     tab.split->cursor, tab.split->list_size, tab.split->grid_icon, window_list,
+                     window_grid);
+        target.secondary_active = tab.split_active;
     }
-    set_list_size(tab.list_size.value_or(window_list));
-    set_grid_size(tab.grid_icon ? grid_index(*tab.grid_icon) : window_grid);
-    note_location();
 }
 
 bool Browser::restore_tabs(const std::vector<State::Tab>& tabs, std::size_t shown,
@@ -4009,21 +4335,40 @@ bool Browser::restore_tabs(const std::vector<State::Tab>& tabs, std::size_t show
         }
         active_ = restored;
         restore_tab(tab, window_list, window_grid);
-        drop_if_gone(pane().serial, tab.folder, start);
+        const Tab& kept = tabs_.at(active_);
+        drop_if_gone(kept.primary->serial, tab.folder, start);
+        if (kept.secondary && tab.split) {
+            drop_if_gone(kept.secondary->serial, tab.split->folder, start);
+        }
         if (i == shown) {
             to_show = restored;
         }
         ++restored;
     }
-    active_ = std::min(to_show, panes_.size() - 1);
+    active_ = std::min(to_show, tabs_.size() - 1);
     redraw_();
     return restored > 0;
 }
 
+std::optional<std::pair<std::size_t, bool>> Browser::find_pane(std::uint64_t serial) const {
+    for (std::size_t i = 0; i < tabs_.size(); ++i) {
+        if (tabs_.at(i).primary->serial == serial) {
+            return std::pair{i, false};
+        }
+        if (tabs_.at(i).secondary && tabs_.at(i).secondary->serial == serial) {
+            return std::pair{i, true};
+        }
+    }
+    return std::nullopt;
+}
+
 Pane* Browser::pane_numbered(std::uint64_t serial) const {
-    const auto it =
-        std::ranges::find(panes_, serial, [](const auto& each) { return each->serial; });
-    return it == panes_.end() ? nullptr : it->get();
+    const std::optional<std::pair<std::size_t, bool>> found = find_pane(serial);
+    if (!found) {
+        return nullptr;
+    }
+    return found->second ? tabs_.at(found->first).secondary.get()
+                         : tabs_.at(found->first).primary.get();
 }
 
 void Browser::drop_if_gone(std::uint64_t serial, const std::filesystem::path& folder,
@@ -4034,10 +4379,12 @@ void Browser::drop_if_gone(std::uint64_t serial, const std::filesystem::path& fo
             return;
         }
         --looking_;
-        Pane* const restored = pane_numbered(serial);
-        if (found || restored == nullptr) {
+        const std::optional<std::pair<std::size_t, bool>> where = find_pane(serial);
+        if (found || !where) {
             return;  // there, or closed meanwhile
         }
+        Tab& tab = tabs_.at(where->first);
+        Pane* const restored = where->second ? tab.secondary.get() : tab.primary.get();
         // The folder itself, or where the columns stopped on the way to it.
         const std::shared_ptr<Folder> shown = folder_of(*restored);
         const std::filesystem::path inside =
@@ -4045,9 +4392,46 @@ void Browser::drop_if_gone(std::uint64_t serial, const std::filesystem::path& fo
         if (inside.empty() || *inside.begin() == "..") {
             return;  // gone elsewhere meanwhile
         }
-        if (panes_.size() > 1) {
-            const auto at = std::ranges::find(panes_, restored, &std::unique_ptr<Pane>::get);
-            remove_tab(static_cast<std::size_t>(at - panes_.begin()), false);
+        if (where->second) {
+            const bool active_tab = where->first == active_;
+            if (active_tab) {
+                if (tab.secondary_active) {
+                    leave_pane();
+                } else {
+                    reset_split_drag();
+                }
+            }
+            tab.secondary.reset();
+            tab.secondary_active = false;
+            sync_pane_info(tab);
+            if (active_tab) {
+                enter_pane();
+            } else {
+                redraw_();
+            }
+            return;
+        }
+        if (tab.secondary) {
+            const bool active_tab = where->first == active_;
+            if (active_tab) {
+                if (!tab.secondary_active) {
+                    leave_pane();
+                } else {
+                    reset_split_drag();
+                }
+            }
+            tab.primary = std::move(tab.secondary);
+            tab.secondary_active = false;
+            sync_pane_info(tab);
+            if (active_tab) {
+                enter_pane();
+            } else {
+                redraw_();
+            }
+            return;
+        }
+        if (tabs_.size() > 1) {
+            remove_tab(where->first, false);
         } else {
             open(start.folder);
             if (start.opened) {
@@ -4068,12 +4452,12 @@ void Browser::apply(const State& state) {
     chosen_descending_ = state.sort_descending;
     sidebar_menu_ = state.sidebar_menu;
     show_places();
-    for (const std::unique_ptr<Pane>& each : panes_) {
-        each->columns.set_show_hidden(state.show_hidden);
-        each->grid.set_show_hidden(state.show_hidden);
-        each->details.set_show_hidden(state.show_hidden);
-        each->details.set_widths(state.details_widths);
-    }
+    for_each_pane([&state](Pane& each) {
+        each.columns.set_show_hidden(state.show_hidden);
+        each.grid.set_show_hidden(state.show_hidden);
+        each.details.set_show_hidden(state.show_hidden);
+        each.details.set_widths(state.details_widths);
+    });
     set_sidebar_visible(state.sidebar_visible);
     sidebar_.set_width(state.sidebar_width);
     set_info_visible(state.info_visible);
@@ -4179,7 +4563,7 @@ void Browser::draw(ui::Renderer& renderer, const ui::Rect& bounds, const theme::
     }
     // Without the header, the path row comes under the tabs.
     const float path_row = own_header ? 0.0F : kTitleHeight;
-    if (panes_.size() > 1 && view.height > TabBar::kHeight + path_row) {
+    if (tabs_.size() > 1 && view.height > TabBar::kHeight + path_row) {
         tab_bar_.draw(renderer, {view.x, view.y, view.width, TabBar::kHeight}, palette, icons,
                       tab_titles(), active_);
         view.y += TabBar::kHeight;
@@ -4264,37 +4648,136 @@ void Browser::draw(ui::Renderer& renderer, const ui::Rect& bounds, const theme::
     }
 }
 
-void Browser::draw_view(ui::Renderer& renderer, const ui::Rect& bounds,
+void Browser::draw_pane(Pane& target, ui::Renderer& renderer, const ui::Rect& bounds,
                         const theme::Palette& palette, ui::IconSet& icons, Clock::time_point now) {
-    switch (pane().mode) {
+    renderer.push_clip(bounds);
+    switch (target.mode) {
         case Mode::columns:
-            pane().columns.draw(renderer, bounds, palette, icons, now);
+            target.columns.draw(renderer, bounds, palette, icons, now);
             break;
         case Mode::grid:
-            pane().grid.draw(renderer, bounds, palette, icons, now);
+            target.grid.draw(renderer, bounds, palette, icons, now);
             break;
         case Mode::details:
-            pane().details.draw(renderer, bounds, palette, icons, now);
+            target.details.draw(renderer, bounds, palette, icons, now);
             break;
+    }
+    renderer.pop_clip();
+}
+
+void Browser::draw_view(ui::Renderer& renderer, const ui::Rect& bounds,
+                        const theme::Palette& palette, ui::IconSet& icons, Clock::time_point now) {
+    Tab& tab = tabs_.at(active_);
+    if (!tab.secondary) {
+        left_pane_area_ = {};
+        right_pane_area_ = {};
+        split_info_area_ = {};
+        split_divider_x_ = -1.0F;
+        split_info_edge_ = -1.0F;
+        draw_pane(*tab.primary, renderer, bounds, palette, icons, now);
+        return;
+    }
+    float info_width = 0.0F;
+    if (info_visible_ && bounds.width >= (2.0F * kMinSplitPaneWidth) + InfoPane::kMinWidth) {
+        info_width = std::min(info_pane_.width(), bounds.width - (2.0F * kMinSplitPaneWidth));
+        if (info_width < InfoPane::kMinWidth) {
+            info_width = 0.0F;
+        }
+    }
+    const ui::Rect panes_area{
+        bounds.x,
+        bounds.y,
+        std::max(2.0F, bounds.width - info_width),
+        bounds.height,
+    };
+    const float min_left = panes_area.width * kMinSplitFraction;
+    const float max_left = panes_area.width * kMaxSplitFraction;
+    const float left_width = std::clamp(std::round(panes_area.width * tab.split_fraction), min_left,
+                                        std::max(min_left, max_left));
+    left_pane_area_ = {panes_area.x, panes_area.y, std::max(1.0F, left_width), panes_area.height};
+    split_divider_x_ = left_pane_area_.right();
+    right_pane_area_ = {
+        split_divider_x_,
+        panes_area.y,
+        std::max(1.0F, panes_area.right() - split_divider_x_),
+        panes_area.height,
+    };
+
+    // Draw the inactive pane first so overlays or edit slots belong to the active pane.
+    if (tab.secondary_active) {
+        draw_pane(*tab.primary, renderer, left_pane_area_, palette, icons, now);
+        draw_pane(*tab.secondary, renderer, right_pane_area_, palette, icons, now);
+    } else {
+        draw_pane(*tab.secondary, renderer, right_pane_area_, palette, icons, now);
+        draw_pane(*tab.primary, renderer, left_pane_area_, palette, icons, now);
+    }
+
+    const ui::Rect& active_rect = tab.secondary_active ? right_pane_area_ : left_pane_area_;
+    renderer.fill_rect({active_rect.x, active_rect.y, active_rect.width, kActivePaneBarHeight},
+                       palette.primary);
+
+    const float hairline = 1.0F / renderer.scale();
+    const bool divider_grabbed = split_divider_drag_ || split_divider_hover_;
+    const float divider_width = divider_grabbed ? 2.0F : hairline;
+    renderer.fill_rect(
+        {
+            split_divider_x_ - (divider_grabbed ? 1.0F : 0.0F),
+            panes_area.y,
+            divider_width,
+            panes_area.height,
+        },
+        divider_grabbed ? palette.primary : palette.outline_variant);
+
+    if (info_width > 0.0F) {
+        split_info_area_ = {panes_area.right(), bounds.y, info_width, bounds.height};
+        split_info_edge_ = split_info_area_.x;
+        if (const std::shared_ptr<Folder> active_folder = current_folder()) {
+            info_pane_.draw(renderer, split_info_area_, palette, icons, *active_folder, now);
+        }
+        const bool info_grabbed = split_info_drag_.has_value() || split_info_edge_hover_;
+        const float info_line = info_grabbed ? 2.0F : hairline;
+        renderer.fill_rect(
+            {split_info_edge_ - (info_grabbed ? 1.0F : 0.0F), bounds.y, info_line, bounds.height},
+            info_grabbed ? palette.primary : palette.outline_variant);
+    } else {
+        split_info_area_ = {};
+        split_info_edge_ = -1.0F;
+        split_info_drag_.reset();
+        split_info_edge_hover_ = false;
     }
 }
 
-bool Browser::animating() const {
-    bool view = false;
-    switch (pane().mode) {
+bool Browser::pane_animating(const Pane& target) {
+    switch (target.mode) {
         case Mode::columns:
-            view = pane().columns.animating();
-            break;
+            return target.columns.animating();
         case Mode::grid:
-            view = pane().grid.animating();
-            break;
+            return target.grid.animating();
         case Mode::details:
-            view = pane().details.animating();
-            break;
+            return target.details.animating();
     }
+    return false;
+}
+
+bool Browser::animating() const {
+    const Tab& tab = tabs_.at(active_);
+    const bool view =
+        pane_animating(*tab.primary) || (tab.secondary && pane_animating(*tab.secondary));
     return view || info_pane_.animating() || sidebar_.animating() || shortcuts_.animating() ||
            quick_look_.animating(Clock::now()) || disk_usage_panel_.animating() ||
            operations_panel_.animating();
+}
+
+bool Browser::pane_loading(const Pane& target) const {
+    switch (target.mode) {
+        case Mode::grid:
+            return target.grid.loading() || (thumbnails_ && thumbnails_->loading());
+        case Mode::details:
+            return target.details.loading();
+        case Mode::columns:
+            break;
+    }
+    return target.columns.loading();
 }
 
 bool Browser::loading() const {
@@ -4308,15 +4791,8 @@ bool Browser::loading() const {
         quick_look_.loading() || info_pane_.loading() || status_bar_.loading()) {
         return true;
     }
-    switch (pane().mode) {
-        case Mode::grid:
-            return pane().grid.loading() || (thumbnails_ && thumbnails_->loading());
-        case Mode::details:
-            return pane().details.loading();
-        case Mode::columns:
-            break;
-    }
-    return pane().columns.loading();
+    const Tab& tab = tabs_.at(active_);
+    return pane_loading(*tab.primary) || (tab.secondary && pane_loading(*tab.secondary));
 }
 
 void Browser::pointer(const ui::PointerEvent& event, Clock::time_point now) {
@@ -4415,6 +4891,12 @@ ui::CursorShape Browser::cursor_at(float x, float y) const {
         }
         return hand(pick_bar_.clickable_at(x, y));
     }
+    if (is_split()) {
+        if (split_divider_drag_ || on_split_divider(x, y) || split_info_drag_ ||
+            on_split_info_edge(x, y)) {
+            return Shape::ew_resize;
+        }
+    }
     return hand(info_pane_.clickable_at(x, y));
 }
 
@@ -4429,6 +4911,8 @@ void Browser::take_pointer(const ui::PointerEvent& event, Clock::time_point now)
         // Taken by what the press opened (a menu from a right click): the button is up all the
         // same, and the next press finds its target again; a text field's drag ends.
         button_held_ = false;
+        split_divider_drag_ = false;
+        split_info_drag_.reset();
         band_press_.reset();
         end_band();
         pick_bar_.end_field_drag();
@@ -4516,11 +5000,89 @@ void Browser::take_pointer(const ui::PointerEvent& event, Clock::time_point now)
     }
     if (event.kind == ui::PointerEvent::Kind::press &&
         (event.button == ui::PointerButton::back || event.button == ui::PointerButton::forward)) {
+        activate_pane_at(event.x, event.y);
         path_entry_.close();  // going back or forward gives the breadcrumb back
         travel(event.button == ui::PointerButton::back ? -1 : 1);
         return;
     }
     dispatch_pointer(event, now);
+}
+
+bool Browser::on_split_divider(float x, float y) const {
+    return is_split() && split_divider_x_ >= 0.0F && y >= view_area_.y && y < view_area_.bottom() &&
+           std::abs(x - split_divider_x_) <= kSplitGrab;
+}
+
+bool Browser::on_split_info_edge(float x, float y) const {
+    return is_split() && split_info_edge_ >= 0.0F && y >= view_area_.y && y < view_area_.bottom() &&
+           std::abs(x - split_info_edge_) <= InfoPane::kEdgeGrab;
+}
+
+void Browser::split_divider_pointer(const ui::PointerEvent& event) {
+    using Kind = ui::PointerEvent::Kind;
+    const bool before_hover = split_divider_hover_;
+    if (event.kind == Kind::leave) {
+        split_divider_hover_ = false;
+        split_divider_drag_ = false;
+    } else if (event.kind == Kind::motion) {
+        split_divider_hover_ = split_divider_drag_ || on_split_divider(event.x, event.y);
+        if (split_divider_drag_) {
+            const float total = left_pane_area_.width + right_pane_area_.width;
+            if (total > 0.0F) {
+                set_split_fraction((event.x - left_pane_area_.x) / total);
+            }
+        }
+    } else if (event.kind == Kind::press && event.button == ui::PointerButton::left) {
+        if (event.click_count == 2) {
+            set_split_fraction(kDefaultSplitFraction);
+            split_divider_drag_ = false;
+        } else {
+            split_divider_drag_ = true;
+            split_divider_hover_ = true;
+        }
+    } else if (event.kind == Kind::release && event.button == ui::PointerButton::left) {
+        split_divider_drag_ = false;
+        split_divider_hover_ = on_split_divider(event.x, event.y);
+    }
+    if (split_divider_hover_ != before_hover) {
+        redraw_();
+    }
+}
+
+void Browser::split_info_pointer(const ui::PointerEvent& event, Clock::time_point now) {
+    using Kind = ui::PointerEvent::Kind;
+    const bool before_hover = split_info_edge_hover_;
+    if (event.kind == Kind::leave) {
+        split_info_edge_hover_ = false;
+        split_info_drag_.reset();
+    } else if (event.kind == Kind::motion) {
+        split_info_edge_hover_ =
+            split_info_drag_.has_value() || on_split_info_edge(event.x, event.y);
+        if (split_info_drag_) {
+            info_pane_.set_width(split_info_drag_->start_width +
+                                 (split_info_drag_->start_x - event.x));
+        }
+    } else if (event.kind == Kind::scroll) {
+        static_cast<void>(info_pane_.scroll(event, now));
+    } else if (event.kind == Kind::press && event.button == ui::PointerButton::left) {
+        if (on_split_info_edge(event.x, event.y)) {
+            if (event.click_count == 2) {
+                info_pane_.set_width(InfoPane::kWidth);
+            } else {
+                split_info_drag_ =
+                    SplitInfoDrag{.start_x = event.x, .start_width = info_pane_.width()};
+            }
+            split_info_edge_hover_ = true;
+        } else {
+            static_cast<void>(info_pane_.click(event.x, event.y));
+        }
+    } else if (event.kind == Kind::release && event.button == ui::PointerButton::left) {
+        split_info_drag_.reset();
+        split_info_edge_hover_ = on_split_info_edge(event.x, event.y);
+    }
+    if (split_info_edge_hover_ != before_hover) {
+        redraw_();
+    }
 }
 
 void Browser::dispatch_pointer(const ui::PointerEvent& event, Clock::time_point now) {
@@ -4529,6 +5091,10 @@ void Browser::dispatch_pointer(const ui::PointerEvent& event, Clock::time_point 
         send_pointer(pointer_target_, event, now);
         pointer_target_ = Target::view;
         button_held_ = false;
+        split_divider_drag_ = false;
+        split_divider_hover_ = false;
+        split_info_drag_.reset();
+        split_info_edge_hover_ = false;
         band_press_.reset();
         end_band();
         return;
@@ -4550,6 +5116,11 @@ void Browser::dispatch_pointer(const ui::PointerEvent& event, Clock::time_point 
             target = Target::status_bar;
         } else if (pick_ && pick_bar_.claims(event.x, event.y)) {
             target = Target::pick_bar;
+        } else if (on_split_divider(event.x, event.y)) {
+            target = Target::split_divider;
+        } else if (is_split() && (on_split_info_edge(event.x, event.y) ||
+                                  split_info_area_.contains(event.x, event.y))) {
+            target = Target::split_info;
         }
         if (target != pointer_target_) {
             send_pointer(pointer_target_, {.kind = Kind::leave}, now);
@@ -4563,12 +5134,16 @@ void Browser::dispatch_pointer(const ui::PointerEvent& event, Clock::time_point 
         }
         if (pointer_target_ == Target::view) {
             pick_bar_.set_name_focused(false);  // saving: the view has the keyboard now
+            activate_pane_at(event.x, event.y);
         }
         if (path_entry_.active() && pointer_target_ != Target::path_entry) {
             path_entry_.close();  // a press elsewhere gives the breadcrumb back
         }
     } else if (event.kind == Kind::release) {
         button_held_ = false;
+    } else if (event.kind == Kind::scroll && pointer_target_ == Target::view && !button_held_ &&
+               !band_) {
+        activate_pane_at(event.x, event.y);
     }
     if (event.kind == Kind::press && event.button == ui::PointerButton::middle &&
         pointer_target_ == Target::view) {
@@ -4850,6 +5425,12 @@ void Browser::send_pointer(Target target, const ui::PointerEvent& event, Clock::
         case Target::view:
             view_pointer(event, now);
             break;
+        case Target::split_divider:
+            split_divider_pointer(event);
+            break;
+        case Target::split_info:
+            split_info_pointer(event, now);
+            break;
         case Target::sidebar:
             sidebar_.pointer(event, now);
             break;
@@ -5043,16 +5624,30 @@ core::CancelToken Browser::list_for_entry(const std::filesystem::path& folder,
         });
 }
 
-std::optional<ViewHit> Browser::view_hit(float x, float y) const {
-    switch (pane().mode) {
+std::optional<ViewHit> Browser::pane_hit(const Pane& target, float x, float y) {
+    switch (target.mode) {
         case Mode::grid:
-            return pane().grid.hit(x, y);
+            return target.grid.hit(x, y);
         case Mode::details:
-            return pane().details.hit(x, y);
+            return target.details.hit(x, y);
         case Mode::columns:
             break;
     }
-    return pane().columns.hit(x, y);
+    return target.columns.hit(x, y);
+}
+
+std::optional<ViewHit> Browser::view_hit(float x, float y) const {
+    const Tab& tab = tabs_.at(active_);
+    if (tab.secondary) {
+        if (left_pane_area_.contains(x, y)) {
+            return pane_hit(*tab.primary, x, y);
+        }
+        if (right_pane_area_.contains(x, y)) {
+            return pane_hit(*tab.secondary, x, y);
+        }
+        return std::nullopt;
+    }
+    return pane_hit(*tab.primary, x, y);
 }
 
 void Browser::start_drag(Press press) {
@@ -5301,9 +5896,12 @@ void Browser::drop_event(const ui::DropEvent& event) {
                         ui::kDndCopy);
         }
     }
-    // Near the top or the bottom of the view, it scrolls.
+    // Near the top or the bottom of the view, it scrolls (excluding the shared info pane).
     float notches = 0.0F;
-    if (event.x >= view_area_.x && event.x < view_area_.right()) {
+    const bool in_panes = is_split() ? (left_pane_area_.contains(event.x, event.y) ||
+                                        right_pane_area_.contains(event.x, event.y))
+                                     : (event.x >= view_area_.x && event.x < view_area_.right());
+    if (in_panes) {
         if (event.y >= view_area_.y && event.y < view_area_.y + kAutoScrollEdge) {
             notches = -0.3F;
         } else if (event.y < view_area_.bottom() &&
@@ -5425,10 +6023,17 @@ void Browser::end_drop(const ForeignDrop& drop, bool saved) const {
 
 void Browser::drop_saved(const std::filesystem::path& folder, const fs::Saved& saved) {
     switch (saved.problem) {
-        case fs::SaveProblem::none:
-            if (const std::shared_ptr<Folder> shown = current_folder();
+        case fs::SaveProblem::none: {
+            const Tab& tab = tabs_.at(active_);
+            if (const std::shared_ptr<Folder> shown = folder_of(*tab.primary);
                 shown && shown->path() == folder) {
                 shown->expect_name(saved.name);
+            }
+            if (tab.secondary) {
+                if (const std::shared_ptr<Folder> shown = folder_of(*tab.secondary);
+                    shown && shown->path() == folder) {
+                    shown->expect_name(saved.name);
+                }
             }
             // As a copy, of what the program had: Ctrl+Z trashes it, changed since or not.
             record({.kind = FileOperation::Kind::copy,
@@ -5436,6 +6041,7 @@ void Browser::drop_saved(const std::filesystem::path& folder, const fs::Saved& s
                     .modes = {}},
                    Purpose::user, false);
             return;
+        }
         case fs::SaveProblem::empty:
             show_message(core::tr("Nothing could be read from the drop"), false);
             return;
@@ -5468,11 +6074,25 @@ void Browser::scroll_near_edge() {
         stop_auto_scroll();
         return;
     }
-    view_pointer({.kind = ui::PointerEvent::Kind::scroll,
-                  .x = drop_x_,
-                  .y = drop_y_,
-                  .wheel_y = auto_scroll_},
-                 Clock::now());
+    const ui::PointerEvent scroll{
+        .kind = ui::PointerEvent::Kind::scroll,
+        .x = drop_x_,
+        .y = drop_y_,
+        .wheel_y = auto_scroll_,
+    };
+    Tab& tab = tabs_.at(active_);
+    if (tab.secondary) {
+        if (right_pane_area_.contains(drop_x_, drop_y_)) {
+            pane_pointer(*tab.secondary, scroll, Clock::now());
+        } else if (left_pane_area_.contains(drop_x_, drop_y_)) {
+            pane_pointer(*tab.primary, scroll, Clock::now());
+        } else {
+            stop_auto_scroll();
+            return;
+        }
+    } else {
+        view_pointer(scroll, Clock::now());
+    }
     redraw_();
 }
 
@@ -5931,15 +6551,34 @@ void Browser::mount_image(const std::filesystem::path& image) {
 void Browser::leave_disk(const std::filesystem::path& mount_point) {
     // A level still being read would hold the disk open.
     sidebar_.release_under(mount_point);
-    const std::shared_ptr<Folder> shown = current_folder();
-    if (!shown || mount_point.empty()) {
+    if (mount_point.empty()) {
         return;
     }
-    const std::filesystem::path inside = shown->path().lexically_relative(mount_point);
-    if (!inside.empty() && *inside.begin() != "..") {
-        const std::filesystem::path home = place_sources_.home;
-        open(home.empty() ? std::filesystem::path{"/"} : home);
+    const std::filesystem::path home =
+        place_sources_.home.empty() ? std::filesystem::path{"/"} : place_sources_.home;
+    const std::size_t saved_tab = active_;
+    for (std::size_t i = 0; i < tabs_.size(); ++i) {
+        active_ = i;
+        Tab& tab = tabs_.at(i);
+        const bool saved_secondary = tab.secondary_active;
+        const auto check = [&](bool secondary) {
+            tab.secondary_active = secondary;
+            const std::shared_ptr<Folder> shown = current_folder();
+            if (!shown) {
+                return;
+            }
+            const std::filesystem::path inside = shown->path().lexically_relative(mount_point);
+            if (!inside.empty() && *inside.begin() != "..") {
+                open(home);
+            }
+        };
+        check(false);
+        if (tab.secondary) {
+            check(true);
+        }
+        tab.secondary_active = saved_secondary;
     }
+    active_ = saved_tab;
 }
 
 void Browser::unmount_place(const fs::Place& place) {
@@ -5991,18 +6630,22 @@ void Browser::eject_place(const fs::Place& place) {
     });
 }
 
-void Browser::view_pointer(const ui::PointerEvent& event, Clock::time_point now) {
-    switch (pane().mode) {
+void Browser::pane_pointer(Pane& target, const ui::PointerEvent& event, Clock::time_point now) {
+    switch (target.mode) {
         case Mode::columns:
-            pane().columns.pointer(event, now);
+            target.columns.pointer(event, now);
             break;
         case Mode::grid:
-            pane().grid.pointer(event, now);
+            target.grid.pointer(event, now);
             break;
         case Mode::details:
-            pane().details.pointer(event, now);
+            target.details.pointer(event, now);
             break;
     }
+}
+
+void Browser::view_pointer(const ui::PointerEvent& event, Clock::time_point now) {
+    pane_pointer(pane(), event, now);
 }
 
 std::shared_ptr<Folder> Browser::current_folder() const { return folder_of(pane()); }
@@ -6141,6 +6784,9 @@ bool Browser::take_key(const ui::KeyEvent& event, Clock::time_point now) {
             }
         }
         if (command != Command::none) {
+            if (command == Command::switch_pane && !is_split()) {
+                return false;
+            }
             run(command, now);
             return true;
         }
@@ -6185,7 +6831,8 @@ bool Browser::take_key(const ui::KeyEvent& event, Clock::time_point now) {
     }
     // What is not listed for the sidebar is nothing there (Space: Quick Look shows the view's
     // entries).
-    const bool ignored = sidebar_.focused() && !listed(event, scope::kSidebar);
+    const bool ignored = (sidebar_.focused() && !listed(event, scope::kSidebar)) ||
+                         (command == Command::switch_pane && !is_split());
     if (command != Command::none && !ignored) {
         run(command, now);
         return true;
@@ -6264,6 +6911,12 @@ void Browser::run(Command command, Clock::time_point now) {
                 set_sidebar_visible(true);
             }
             sidebar_.set_focused(!sidebar_.focused());
+            break;
+        case Command::toggle_split:
+            toggle_split();
+            break;
+        case Command::switch_pane:
+            switch_pane();
             break;
         case Command::quick_look:
             if (quick_look_.is_open()) {
@@ -6344,10 +6997,10 @@ void Browser::run(Command command, Clock::time_point now) {
             reopen_tab();
             break;
         case Command::next_tab:
-            select_tab((active_ + 1) % panes_.size());
+            select_tab((active_ + 1) % tabs_.size());
             break;
         case Command::previous_tab:
-            select_tab((active_ + panes_.size() - 1) % panes_.size());
+            select_tab((active_ + tabs_.size() - 1) % tabs_.size());
             break;
         case Command::select_tab:
             break;  // take_key: it needs the digit
@@ -6584,11 +7237,11 @@ void Browser::apply_pick_filter() {
             return entry.is_directory() || match->passes(entry);
         };
     }
-    for (const std::unique_ptr<Pane>& each : panes_) {
-        each->columns.set_only(only_);
-        each->grid.set_only(only_);
-        each->details.set_only(only_);
-    }
+    for_each_pane([this](Pane& each) {
+        each.columns.set_only(only_);
+        each.grid.set_only(only_);
+        each.details.set_only(only_);
+    });
     update_pick_items();
 }
 

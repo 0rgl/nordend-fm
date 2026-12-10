@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cerrno>
+#include <cmath>
 #include <cstdint>
 #include <cstdlib>
 #include <fcntl.h>
@@ -45,6 +46,8 @@ constexpr float kInfoMin = 240.0F;
 constexpr float kInfoMax = 720.0F;
 constexpr float kColumnMin = 48.0F;
 constexpr float kColumnMax = 800.0F;
+constexpr float kSplitMin = 0.2F;
+constexpr float kSplitMax = 0.8F;
 constexpr std::int64_t kWindowMin = 320;
 constexpr std::int64_t kWindowMax = 16384;
 
@@ -391,6 +394,127 @@ StateResult parse_state(std::string_view text, std::string_view source) {
                     }
                     tab.grid_icon = static_cast<std::int32_t>(*pixels);
                 }
+                if (const toml::node* split_node = table->get("split_folder")) {
+                    const auto split_problem = [&](const toml::node& bad_node,
+                                                   std::string_view what) {
+                        const toml::source_position where = bad_node.source().begin;
+                        result.problems.push_back(
+                            std::format("{}:{}:{}: {}; that tab's split is left out", source,
+                                        where.line, where.column, what));
+                    };
+                    const std::optional<std::string_view> split_folder =
+                        split_node->value<std::string_view>();
+                    if (!split_folder || split_folder->empty() || split_folder->front() != '/') {
+                        split_problem(*split_node, "'split_folder' must be an absolute path");
+                    } else {
+                        State::Tab::Split split;
+                        split.folder = std::filesystem::path{*split_folder};
+                        bool ok = true;
+                        if (const toml::node* mode = table->get("split_mode")) {
+                            const std::optional<std::string_view> word =
+                                mode->value<std::string_view>();
+                            const auto* found = std::ranges::find_if(
+                                kModes, [&](const auto& pair) { return word == pair.first; });
+                            if (found == kModes.end()) {
+                                split_problem(
+                                    *mode,
+                                    R"('split_mode' must be one of "columns", "grid", "details")");
+                                ok = false;
+                            } else {
+                                split.mode = found->second;
+                            }
+                        }
+                        if (ok) {
+                            if (const toml::node* from = table->get("split_root")) {
+                                const std::optional<std::string_view> given =
+                                    from->value<std::string_view>();
+                                if (!given || given->empty() || given->front() != '/') {
+                                    split_problem(*from, "'split_root' must be an absolute path");
+                                    ok = false;
+                                } else {
+                                    split.root = std::filesystem::path{*given};
+                                }
+                            }
+                        }
+                        if (ok) {
+                            if (const toml::node* name = table->get("split_cursor")) {
+                                const std::optional<std::string_view> given =
+                                    name->value<std::string_view>();
+                                if (!given || given->find('/') != std::string_view::npos) {
+                                    split_problem(*name,
+                                                  "'split_cursor' must be a name in the folder");
+                                    ok = false;
+                                } else {
+                                    split.cursor = std::string{*given};
+                                }
+                            }
+                        }
+                        if (ok) {
+                            if (const toml::node* size = table->get("split_list_size")) {
+                                const std::optional<std::string_view> word =
+                                    size->value<std::string_view>();
+                                const auto* found = std::ranges::find_if(
+                                    kListSizeWords,
+                                    [&](const auto& pair) { return word == pair.first; });
+                                if (found == kListSizeWords.end()) {
+                                    split_problem(
+                                        *size,
+                                        R"('split_list_size' must be one of "small", "usual", "large", "larger", "largest")");
+                                    ok = false;
+                                } else {
+                                    split.list_size = found->second;
+                                }
+                            }
+                        }
+                        if (ok) {
+                            if (const toml::node* grid = table->get("split_grid_icon")) {
+                                const std::optional<std::int64_t> pixels =
+                                    grid->value<std::int64_t>();
+                                if (!pixels || std::ranges::find(kGridIconSizes, *pixels) ==
+                                                   kGridIconSizes.end()) {
+                                    split_problem(*grid,
+                                                  std::format("'split_grid_icon' must be one of {}",
+                                                              grid_size_choices()));
+                                    ok = false;
+                                } else {
+                                    split.grid_icon = static_cast<std::int32_t>(*pixels);
+                                }
+                            }
+                        }
+                        if (ok) {
+                            if (const toml::node* frac = table->get("split_fraction")) {
+                                const std::optional<double> value = frac->value<double>();
+                                if (value && *value >= static_cast<double>(kSplitMin) &&
+                                    *value <= static_cast<double>(kSplitMax)) {
+                                    tab.split_fraction = static_cast<float>(*value);
+                                } else {
+                                    split_problem(*frac,
+                                                  std::format("'split_fraction' must be a number "
+                                                              "from {} to {}",
+                                                              kSplitMin, kSplitMax));
+                                    ok = false;
+                                }
+                            }
+                        }
+                        if (ok) {
+                            if (const toml::node* active_node = table->get("split_active")) {
+                                if (const std::optional<bool> value = active_node->value<bool>()) {
+                                    tab.split_active = *value;
+                                } else {
+                                    split_problem(*active_node,
+                                                  "'split_active' must be true or false");
+                                    ok = false;
+                                }
+                            }
+                        }
+                        if (ok) {
+                            tab.split = std::move(split);
+                        } else {
+                            tab.split_fraction = 0.5F;
+                            tab.split_active = false;
+                        }
+                    }
+                }
                 if ((*table)["shown"].value_or(false)) {
                     s.shown_tab = s.tabs.size();
                 }
@@ -499,6 +623,35 @@ std::string format_state(const State& s) {
         }
         if (tab.grid_icon) {
             tabs += std::format("grid_icon = {}\n", *tab.grid_icon);
+        }
+        if (tab.split) {
+            const std::string split_folder = tab.split->folder.string();
+            const std::string split_root = tab.split->root.string();
+            if (valid_utf8(split_folder) && valid_utf8(split_root) &&
+                valid_utf8(tab.split->cursor)) {
+                tabs += std::format("split_folder = {}\nsplit_mode = \"{}\"\n",
+                                    toml_string(split_folder), word_of(kModes, tab.split->mode));
+                if (!split_root.empty()) {
+                    tabs += std::format("split_root = {}\n", toml_string(split_root));
+                }
+                if (!tab.split->cursor.empty()) {
+                    tabs += std::format("split_cursor = {}\n", toml_string(tab.split->cursor));
+                }
+                if (tab.split->list_size && *tab.split->list_size < kListSizeWords.size()) {
+                    tabs += std::format("split_list_size = \"{}\"\n",
+                                        word_of(kListSizeWords, *tab.split->list_size));
+                }
+                if (tab.split->grid_icon) {
+                    tabs += std::format("split_grid_icon = {}\n", *tab.split->grid_icon);
+                }
+                const float fraction = std::isfinite(tab.split_fraction)
+                                           ? std::clamp(tab.split_fraction, kSplitMin, kSplitMax)
+                                           : 0.5F;
+                tabs += std::format("split_fraction = {}\n", fraction);
+                if (tab.split_active) {
+                    tabs += "split_active = true\n";
+                }
+            }
         }
         if (i == s.shown_tab) {
             tabs += "shown = true\n";

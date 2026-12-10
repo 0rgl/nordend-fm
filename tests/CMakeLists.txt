@@ -62,6 +62,7 @@ add_executable(nordend-tests
     portal_config_test.cpp
     preview_test.cpp
     quick_look_test.cpp
+    quit_confirm_test.cpp
     rename_test.cpp
     rename_panel_test.cpp
     renderer_runs_test.cpp

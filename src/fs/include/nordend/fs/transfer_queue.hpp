@@ -47,6 +47,10 @@ public:
     // Stops the transfer running (what is done stays done); the queued ones go on.
     void cancel();
 
+    // Stops the transfer running, drops every queued one (delivering cancelled results) and clears
+    // pause so nothing starts after it.
+    void cancel_all();
+
     // Stops the transfer with id: if running, cancels it (as cancel()); if waiting in the queue,
     // removes it and delivers a cancelled result to done(). Returns false if id is already done or
     // unknown.
@@ -62,6 +66,9 @@ public:
 
     // Transfers submitted and not done yet, the one running included (loop thread).
     [[nodiscard]] std::size_t pending() const noexcept { return pending_; }
+
+    // A conflict question has been posted to the loop and not yet answered or cancelled (tests).
+    [[nodiscard]] bool awaiting_answer() const;
 
 private:
     struct Shared;

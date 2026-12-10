@@ -5,9 +5,11 @@
 #include <condition_variable>
 #include <cstdint>
 #include <deque>
+#include <iterator>
 #include <mutex>
 #include <optional>
 #include <utility>
+#include <vector>
 
 #include "nordend/fs/archive_folder.hpp"
 #include "nordend/fs/compress.hpp"
@@ -37,6 +39,7 @@ struct TransferQueue::Shared {
     // The question the transfer waits on: its number, and the answer once given.
     std::uint64_t question{0};
     bool asking{false};
+    bool ask_posted{false};
     std::optional<Resolution> answer;
 };
 
@@ -85,6 +88,38 @@ void TransferQueue::cancel() {
         }
     }
     shared_->wake.notify_all();
+}
+
+void TransferQueue::cancel_all() {
+    std::vector<QueuedJob> dropped;
+    paused_ = false;
+    {
+        const std::scoped_lock lock{shared_->mutex};
+        shared_->paused.store(false, std::memory_order_release);
+        shared_->current.cancel();
+        if (shared_->asking) {
+            shared_->answer = Resolution::cancel;
+            shared_->asking = false;
+        }
+        dropped.assign(std::make_move_iterator(shared_->jobs.begin()),
+                       std::make_move_iterator(shared_->jobs.end()));
+        shared_->jobs.clear();
+    }
+    shared_->wake.notify_all();
+    for (QueuedJob& job : dropped) {
+        auto request = std::make_shared<const TransferRequest>(std::move(job.request));
+        loop_.post([this, alive = alive_, id = job.id, request = std::move(request)] {
+            if (!*alive) {
+                return;
+            }
+            --pending_;
+            if (done_) {
+                TransferResult result;
+                result.cancelled = true;
+                done_(id, *request, result);
+            }
+        });
+    }
 }
 
 bool TransferQueue::cancel(TransferId id) {
@@ -152,6 +187,11 @@ void TransferQueue::toggle_pause() {
     }
 }
 
+bool TransferQueue::awaiting_answer() const {
+    const std::scoped_lock lock{shared_->mutex};
+    return shared_->asking && shared_->ask_posted;
+}
+
 void TransferQueue::work() {
     const std::shared_ptr<Shared> shared = shared_;
     for (;;) {
@@ -205,11 +245,18 @@ void TransferQueue::work() {
                 const std::scoped_lock lock{shared->mutex};
                 question = ++shared->question;
                 shared->asking = true;
+                shared->ask_posted = false;
                 shared->answer.reset();
             }
             loop_.post([this, alive = alive_, shared, conflict, question] {
                 if (!*alive) {
                     return;
+                }
+                {
+                    const std::scoped_lock lock{shared->mutex};
+                    if (!shared->asking || shared->question != question) {
+                        return;  // cancelled before the loop thread saw the question
+                    }
                 }
                 ask_(conflict, [shared, question](Resolution resolution) {
                     {
@@ -224,6 +271,7 @@ void TransferQueue::work() {
                 });
             });
             std::unique_lock lock{shared->mutex};
+            shared->ask_posted = true;
             shared->wake.wait(lock, [&] { return shared->answer.has_value() || shared->stopping; });
             if (shared->stopping) {
                 shared->asking = false;

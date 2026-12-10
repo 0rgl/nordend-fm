@@ -815,10 +815,6 @@ int main(int argc, char** argv) {
                              static_cast<float>(config.pointer.double_click_distance));
         display.attach(loop);
         seat.attach(loop);
-        window.set_close_handler([&] {
-            log::info("window closed");
-            loop.quit(0);
-        });
 
         core::WorkerPool pool{loop};
         // Pictures are made by the engines in their cages (ROADMAP 2b, 3a), never here.
@@ -846,6 +842,14 @@ int main(int argc, char** argv) {
         // The column view and the grid (ROADMAP 4.2, 4.4), unless the renderer test scene was
         // asked for.
         std::unique_ptr<views::Browser> columns;
+        window.set_close_handler([&] {
+            if (columns) {
+                columns->request_quit();
+                return;
+            }
+            log::info("window closed");
+            loop.quit(0);
+        });
         const ScrollBarWake scroll_bar_wake{loop, [&] { window.request_redraw(); }};
         views::ScrollBar::set_always_visible(config.view.scrollbar_always_visible);
         std::shared_ptr<thumbs::Cache> thumbnail_cache;
@@ -1060,7 +1064,7 @@ int main(int argc, char** argv) {
                 });
             }
             columns->set_quit_handler([&] {
-                log::info("quit from the command palette");
+                log::info("quit");
                 loop.quit(0);
             });
             if (clipboard.available()) {
@@ -1211,6 +1215,10 @@ int main(int argc, char** argv) {
         std::string last_key = "Press a key (Ctrl+Q quits)";
         seat.set_key_handler([&](const ui::KeyEvent& event) {
             if (event.modifiers.ctrl && (event.keysym == XKB_KEY_q || event.keysym == XKB_KEY_Q)) {
+                if (columns) {
+                    columns->request_quit();
+                    return;
+                }
                 log::info("quit requested");
                 loop.quit(0);
                 return;

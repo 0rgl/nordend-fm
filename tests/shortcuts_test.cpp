@@ -140,6 +140,7 @@ struct Fixture {
         browser.context_menu().close();
         browser.command_palette().close();
         browser.confirm_dialog().close();
+        browser.quit_dialog().close();
         browser.close_split();
         browser.sidebar().set_focused(false);
         make_files();

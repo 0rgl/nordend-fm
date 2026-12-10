@@ -4,6 +4,35 @@ Work log, newest first. Each entry: what was done, decisions, measurements, open
 
 ---
 
+## 2026-12-10 — Confirm before quitting with active or queued transfers
+
+**Done**
+- Added `TransferQueue::cancel_all()` to cancel the running transfer, unblock any waiting conflict
+  prompt or pause, and drop queued jobs cleanly; guarded queued `ask_` callbacks in
+  `TransferQueue::work()` under `shared->mutex` so a conflict posted right before `cancel()` or
+  `cancel_all()` is ignored instead of opening a stale dialog.
+- Added `ConfirmDialog::Default` (`action` by default, keeping existing dialogs unchanged; `cancel`
+  makes both `Enter` and `Escape` cancel and drops the `↵` hint from the action button so only a
+  click confirms), plus live `set_title()`, button/card width sizing for longer labels, narrow-window
+  button clamping inside card padding, and clearing `buttons_` in `open()`/`close()`/`choose()` so
+  clicks before the first draw do nothing.
+- Added `Browser::request_quit()` and unified `confirm_exit()` backed by a dedicated `quit_confirm_`
+  `ConfirmDialog` drawn and dispatched above every other overlay (`conflict_`, `confirm_`, panels,
+  menus, Quick Look) and ahead of `drag_` Escape handling. When `transfers_.pending() > 0`
+  (including paused transfers), `Ctrl+Q`, palette *Quit*, the title bar `×` button, compositor
+  `xdg_toplevel` close, and `--pick` exits (`PickBar` Cancel, `Escape`, accepting a selection) open
+  the confirmation card with a live summary matching the status bar from the first moment via
+  `transfer_summary()` / `set_initial_transfer_detail()` (`Stop the transfer and quit?` / `Stop {}
+  transfers and quit?`, action *Stop and Quit*). Cancelling returns to whatever card, conflict
+  dialog or file chooser was open underneath; confirming resets any pending `erase_`, cancels all
+  transfers and runs the original exit/pick action; repeating quit while the card is open does not
+  duplicate it; if all transfers finish on their own while the card is open, Nordend closes the
+  dialog and completes the pending exit.
+- Added regression tests in `tests/quit_confirm_test.cpp`, updated `po/nordend.pot` and all 8
+  translation catalogs, and documented quit confirmation in `docs/features.md`.
+
+---
+
 ## 2026-12-10 — Split view (two panes in a tab)
 
 **Done**

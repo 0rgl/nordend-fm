@@ -484,9 +484,12 @@ StateResult parse_state(std::string_view text, std::string_view source) {
                         if (ok) {
                             if (const toml::node* frac = table->get("split_fraction")) {
                                 const std::optional<double> value = frac->value<double>();
-                                if (value && *value >= static_cast<double>(kSplitMin) &&
-                                    *value <= static_cast<double>(kSplitMax)) {
-                                    tab.split_fraction = static_cast<float>(*value);
+                                const std::optional<float> parsed =
+                                    value && *value >= 0.0 && *value <= 1.0
+                                        ? std::optional<float>{static_cast<float>(*value)}
+                                        : std::nullopt;
+                                if (parsed && *parsed >= kSplitMin && *parsed <= kSplitMax) {
+                                    tab.split_fraction = *parsed;
                                 } else {
                                     split_problem(*frac,
                                                   std::format("'split_fraction' must be a number "

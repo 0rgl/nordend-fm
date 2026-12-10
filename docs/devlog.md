@@ -4,6 +4,21 @@ Work log, newest first. Each entry: what was done, decisions, measurements, open
 
 ---
 
+## 2026-12-10 — Pre-0.16.0 review fixes
+
+**Done**
+- `parse_state()` now validates `split_fraction` in `float` (after checking `[0.0, 1.0]` in `double`
+  to keep `NaN` and out-of-range values rejected without UB), so boundary values `0.2F` and `0.8F`
+  written as `"0.2"` / `"0.8"` round-trip cleanly instead of dropping the split.
+- `Browser::transfer_progress()` skips `sync_operations()` while `operations_panel_` is closed;
+  `open_operations()` syncs on open and state transitions (`submit`, `transfer_done`, pause,
+  cancel) keep updating the panel.
+- Fixed `docs/features.md` and the split view devlog entry to match the code (`Swap Panes` and
+  `Open Same Folder in Other Pane` are in `Ctrl+K` only; the shortcuts card lists `F3` and `Tab`;
+  archive extraction pauses between entries in the helper).
+
+---
+
 ## 2026-12-10 — Confirm before quitting with active or queued transfers
 
 **Done**
@@ -47,9 +62,9 @@ Work log, newest first. Each entry: what was done, decisions, measurements, open
 - Drag and drop works across panes through `Browser::view_hit` and the existing transfer engine.
   While split, the shared `InfoPane` draws once on the right of both panes when there is room
   instead of inside each pane, and split tabs show `left | right` in the tab bar.
-- Command palette (`Ctrl+K`) and shortcuts overlay (`?`) expose *Split View* / *Close Split View*,
-  *Switch Pane*, *Swap Panes* and *Open Same Folder in Other Pane*; folder context menus add
-  *Open in Split View* / *Open in Other Pane*.
+- Command palette (`Ctrl+K`) exposes *Split View* / *Close Split View*, *Switch Pane*, *Swap Panes*
+  and *Open Same Folder in Other Pane*, the shortcuts overlay (`?`) lists `F3` and `Tab`, and
+  folder context menus add *Open in Split View* / *Open in Other Pane*.
 - `State::Tab` persists the split pane's folder, mode, root, cursor, zoom, fraction and active
   side in `state.toml` (including for a single split tab, backwards compatible with older state
   files; a split tab with Trash on one side keeps the non-Trash pane; `NaN` or out-of-range

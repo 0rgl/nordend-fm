@@ -1,3 +1,4 @@
+#include <cerrno>
 #include <chrono>
 #include <csignal>
 #include <filesystem>
@@ -11,6 +12,8 @@
 #include <string>
 #include <string_view>
 #include <sys/stat.h>
+#include <sys/wait.h>
+#include <thread>
 #include <vector>
 
 #include <doctest/doctest.h>
@@ -962,4 +965,499 @@ TEST_CASE("opener: run_action with a path on a stalled mount does not stall othe
     }));
     CHECK(read_file(dead_log) == "dead\n");
     CHECK(read_file(local_log) == "local\n");
+}
+
+TEST_CASE("launcher: symlinked program and symlinked directory route to the remote mount lane") {
+    TempDir dir;
+    const fs::path local = dir.path / "local";
+    const fs::path home = dir.path / "home";
+    const fs::path dead = dir.path / "dead";
+    fs::create_directories(local);
+    fs::create_directories(home / "bin");
+    fs::create_directories(dead);
+    const fs::path link_from_root = local / "nas";
+    const fs::path link_from_home = home / "nas";
+    fs::create_directory_symlink(dead, link_from_root);
+    fs::create_directory_symlink(dead, link_from_home);
+    const fs::path mountinfo = dir.write("mountinfo",
+                                         "22 1 0:21 / / rw,relatime - ext4 /dev/a rw\n"
+                                         "30 22 0:30 / " +
+                                             home.string() +
+                                             " rw,relatime - btrfs /dev/b rw\n"
+                                             "40 22 0:40 / " +
+                                             dead.string() + " rw,relatime - nfs4 host:/x rw\n");
+    const fs::path dead_tool = dir.write(
+        "dead/tool", "#!/bin/sh\necho link-prog > " + (local / "from_link_prog").string() + "\n");
+    const fs::path home_tool = dir.write(
+        "home/bin/tool", "#!/bin/sh\npwd > " + (local / "from_home_link_dir").string() + "\n");
+    fs::permissions(dead_tool, fs::perms::owner_all);
+    fs::permissions(home_tool, fs::perms::owner_all);
+
+    EventLoop loop;
+    ProbeLanes lanes{loop, mountinfo};
+    Launcher launcher{loop};
+
+    std::promise<void> gate;
+    const std::shared_future<void> ready = gate.get_future().share();
+    lanes.submit(
+        dead,
+        [ready](const CancelToken& /*token*/) {
+            ready.wait();
+            return 0;
+        },
+        [](int /*value*/) {});
+
+    bool link_prog_done = false;
+    bool link_dir_done = false;
+    bool home_link_dir_done = false;
+    bool local_done = false;
+    bool home_done = false;
+    // Program reached through a symlink on "/" to nfs4: must route to dead's lane, not stall "/".
+    launcher.spawn(
+        lanes, {(link_from_root / "tool").string()}, local, {}, [](std::error_code /*e*/) {},
+        [&](Launcher::Exit /*e*/) { link_prog_done = true; });
+    // Directory reached through a symlink on "/" to nfs4: must route to dead's lane.
+    launcher.spawn(
+        lanes, {"/bin/sh", "-c", "pwd > " + (local / "from_link_dir").string()}, link_from_root, {},
+        [](std::error_code /*e*/) {}, [&](Launcher::Exit /*e*/) { link_dir_done = true; });
+    // Directory reached through a symlink on btrfs /home to nfs4 with a /home program: must route
+    // to dead's lane, not stall /home.
+    launcher.spawn(
+        lanes, {home_tool.string()}, link_from_home, {}, [](std::error_code /*e*/) {},
+        [&](Launcher::Exit /*e*/) { home_link_dir_done = true; });
+    launcher.spawn(
+        lanes, {"sh", "-c", "echo ok > local_ok"}, local, {}, [](std::error_code /*e*/) {},
+        [&](Launcher::Exit /*e*/) { local_done = true; });
+    launcher.spawn(
+        lanes, {"sh", "-c", "echo ok > home_ok"}, home, {}, [](std::error_code /*e*/) {},
+        [&](Launcher::Exit /*e*/) { home_done = true; });
+
+    REQUIRE(run_until(loop, [&] { return local_done && home_done; }));
+    CHECK_FALSE(link_prog_done);
+    CHECK_FALSE(link_dir_done);
+    CHECK_FALSE(home_link_dir_done);
+    CHECK(read_file(local / "local_ok") == "ok\n");
+    CHECK(read_file(home / "home_ok") == "ok\n");
+
+    gate.set_value();
+    REQUIRE(run_until(loop, [&] { return link_prog_done && link_dir_done && home_link_dir_done; }));
+    CHECK(read_file(local / "from_link_prog") == "link-prog\n");
+    CHECK(fs::exists(local / "from_link_dir"));
+    CHECK(fs::exists(local / "from_home_link_dir"));
+}
+
+TEST_CASE(
+    "launcher: local program in remote directory stays on directory lane; remote program in local "
+    "directory moves to program lane") {
+    TempDir dir;
+    const fs::path home = dir.path / "home";
+    const fs::path healthy = dir.path / "data2";
+    const fs::path usb = dir.path / "usb";
+    const fs::path dead = dir.path / "nas";
+    fs::create_directories(home / "bin");
+    fs::create_directories(healthy);
+    fs::create_directories(usb / "bin");
+    fs::create_directories(dead);
+    const fs::path link_to_dead = healthy / "nas_link";
+    fs::create_directory_symlink(dead, link_to_dead);
+    const fs::path mountinfo = dir.write("mountinfo",
+                                         "22 1 0:21 / / rw,relatime - ext4 /dev/a rw\n"
+                                         "25 22 0:25 / " +
+                                             home.string() +
+                                             " rw,relatime - btrfs /dev/h rw\n"
+                                             "30 22 0:30 / " +
+                                             healthy.string() +
+                                             " rw,relatime - ext4 /dev/b rw\n"
+                                             "35 22 0:35 / " +
+                                             usb.string() +
+                                             " rw,relatime - fuseblk /dev/u rw\n"
+                                             "40 22 0:40 / " +
+                                             dead.string() + " rw,relatime - nfs4 host:/x rw\n");
+    const fs::path home_tool = dir.write(
+        "home/bin/tool", "#!/bin/sh\npwd > " + (home / "from_home_tool_in_nas").string() + "\n");
+    const fs::path usb_tool = dir.write(
+        "usb/bin/tool", "#!/bin/sh\npwd > " + (usb / "from_usb_tool_in_nas").string() + "\n");
+    const fs::path dead_tool = dir.write(
+        "nas/tool", "#!/bin/sh\necho ran > " + (healthy / "from_dead_on_data2").string() + "\n");
+    fs::permissions(home_tool, fs::perms::owner_all);
+    fs::permissions(usb_tool, fs::perms::owner_all);
+    fs::permissions(dead_tool, fs::perms::owner_all);
+
+    EventLoop loop;
+    ProbeLanes lanes{loop, mountinfo};
+    Launcher launcher{loop};
+
+    std::promise<void> gate;
+    const std::shared_future<void> ready = gate.get_future().share();
+    lanes.submit(
+        dead,
+        [ready](const CancelToken& /*token*/) {
+            ready.wait();
+            return 0;
+        },
+        [](int /*value*/) {});
+
+    bool home_prog_in_nas_done = false;
+    bool usb_prog_in_nas_done = false;
+    bool remote_prog_in_data2_done = false;
+    bool remote_link_in_data2_done = false;
+    bool home_done = false;
+    bool usb_done = false;
+    bool healthy_done = false;
+    // Local btrfs /home program + dead nfs4 directory: must stay on nfs4, never stall /home.
+    launcher.spawn(
+        lanes, {home_tool.string()}, dead, {}, [](std::error_code /*e*/) {},
+        [&](Launcher::Exit /*e*/) { home_prog_in_nas_done = true; });
+    // Local fuseblk program + dead nfs4 directory: fuseblk is local, so stay on nfs4.
+    launcher.spawn(
+        lanes, {usb_tool.string()}, dead, {}, [](std::error_code /*e*/) {},
+        [&](Launcher::Exit /*e*/) { usb_prog_in_nas_done = true; });
+    // Remote nfs4 program + local data2 directory: move to nfs4 so data2 stays unblocked.
+    launcher.spawn(
+        lanes, {dead_tool.string()}, healthy, {}, [](std::error_code /*e*/) {},
+        [&](Launcher::Exit /*e*/) { remote_prog_in_data2_done = true; });
+    // Remote nfs4 program via local symlink + local data2 directory: move to nfs4.
+    launcher.spawn(
+        lanes, {(link_to_dead / "tool").string()}, healthy, {}, [](std::error_code /*e*/) {},
+        [&](Launcher::Exit /*e*/) { remote_link_in_data2_done = true; });
+
+    launcher.spawn(
+        lanes, {"sh", "-c", "pwd > home_out"}, home, {}, [](std::error_code /*e*/) {},
+        [&](Launcher::Exit /*e*/) { home_done = true; });
+    launcher.spawn(
+        lanes, {"sh", "-c", "pwd > usb_out"}, usb, {}, [](std::error_code /*e*/) {},
+        [&](Launcher::Exit /*e*/) { usb_done = true; });
+    launcher.spawn(
+        lanes, {"sh", "-c", "pwd > healthy_out"}, healthy, {}, [](std::error_code /*e*/) {},
+        [&](Launcher::Exit /*e*/) { healthy_done = true; });
+
+    // Every local mount's lane must stay unblocked while dead's nfs4 lane is stalled.
+    REQUIRE(run_until(loop, [&] { return home_done && usb_done && healthy_done; }));
+    CHECK_FALSE(home_prog_in_nas_done);
+    CHECK_FALSE(usb_prog_in_nas_done);
+    CHECK_FALSE(remote_prog_in_data2_done);
+    CHECK_FALSE(remote_link_in_data2_done);
+    CHECK(read_file(home / "home_out") == home.string() + "\n");
+    CHECK(read_file(usb / "usb_out") == usb.string() + "\n");
+    CHECK(read_file(healthy / "healthy_out") == healthy.string() + "\n");
+
+    gate.set_value();
+    REQUIRE(run_until(loop, [&] {
+        return home_prog_in_nas_done && usb_prog_in_nas_done && remote_prog_in_data2_done &&
+               remote_link_in_data2_done;
+    }));
+    CHECK(read_file(home / "from_home_tool_in_nas") == dead.string() + "\n");
+    CHECK(read_file(usb / "from_usb_tool_in_nas") == dead.string() + "\n");
+    CHECK(read_file(healthy / "from_dead_on_data2") == "ran\n");
+}
+
+TEST_CASE(
+    "launcher: removable media and autofs programs route to their own lane without stalling "
+    "fixed local lanes") {
+    TempDir dir;
+    const fs::path local = dir.path / "local";
+    const fs::path home = dir.path / "home";
+    const fs::path autofs_nas = dir.path / "autofs_nas";
+    const fs::path autofs_target = dir.path / "autofs_target";
+    fs::create_directories(local);
+    fs::create_directories(home);
+    fs::create_directories(autofs_nas);
+    fs::create_directories(autofs_target);
+    const fs::path target_tool =
+        dir.write("autofs_target/tool",
+                  "#!/bin/sh\necho autofs > " + (local / "from_autofs").string() + "\n");
+    fs::permissions(target_tool, fs::perms::owner_all);
+    // If the directory lane wrongly walked past the autofs mount boundary and called readlink()
+    // inside autofs_nas, it would follow this symlink back to "/" and skip the stalled autofs lane.
+    fs::create_directory_symlink(autofs_target, autofs_nas / "bin");
+    const fs::path mountinfo =
+        dir.write("mountinfo",
+                  "22 1 0:21 / / rw,relatime - ext4 /dev/a rw\n"
+                  "25 22 0:25 / " +
+                      home.string() +
+                      " rw,relatime - btrfs /dev/h rw\n"
+                      "50 22 0:50 / /run/media/u/USB rw,relatime - ext4 "
+                      "/dev/sdu rw\n"
+                      "60 22 0:60 / " +
+                      autofs_nas.string() + " rw,relatime - autofs systemd-1 rw\n");
+
+    EventLoop loop;
+    ProbeLanes lanes{loop, mountinfo};
+    Launcher launcher{loop};
+
+    std::promise<void> usb_gate;
+    std::promise<void> autofs_gate;
+    const std::shared_future<void> usb_ready = usb_gate.get_future().share();
+    const std::shared_future<void> autofs_ready = autofs_gate.get_future().share();
+    lanes.submit(
+        "/run/media/u/USB",
+        [usb_ready](const CancelToken& /*token*/) {
+            usb_ready.wait();
+            return 0;
+        },
+        [](int /*value*/) {});
+    lanes.submit(
+        autofs_nas / "hold",
+        [autofs_ready](const CancelToken& /*token*/) {
+            autofs_ready.wait();
+            return 0;
+        },
+        [](int /*value*/) {});
+
+    bool usb_started_cb = false;
+    std::error_code usb_error;
+    bool autofs_root_done = false;
+    bool autofs_home_done = false;
+    bool root_done = false;
+    bool home_done = false;
+    launcher.spawn(
+        lanes, {"/run/media/u/USB/bin/tool"}, local, {},
+        [&](std::error_code err) {
+            usb_started_cb = true;
+            usb_error = err;
+        },
+        [](Launcher::Exit /*e*/) {});
+    launcher.spawn(
+        lanes, {(autofs_nas / "bin" / "tool").string()}, local, {}, [](std::error_code /*e*/) {},
+        [&](Launcher::Exit /*e*/) { autofs_root_done = true; });
+    launcher.spawn(
+        lanes, {(autofs_nas / "bin" / "tool").string()}, home, {}, [](std::error_code /*e*/) {},
+        [&](Launcher::Exit /*e*/) { autofs_home_done = true; });
+    launcher.spawn(
+        lanes, {"sh", "-c", "echo ok > root_ok"}, local, {}, [](std::error_code /*e*/) {},
+        [&](Launcher::Exit /*e*/) { root_done = true; });
+    launcher.spawn(
+        lanes, {"sh", "-c", "echo ok > home_ok"}, home, {}, [](std::error_code /*e*/) {},
+        [&](Launcher::Exit /*e*/) { home_done = true; });
+
+    REQUIRE(run_until(loop, [&] { return root_done && home_done; }));
+    CHECK_FALSE(usb_started_cb);
+    CHECK_FALSE(autofs_root_done);
+    CHECK_FALSE(autofs_home_done);
+    CHECK(read_file(local / "root_ok") == "ok\n");
+    CHECK(read_file(home / "home_ok") == "ok\n");
+
+    usb_gate.set_value();
+    autofs_gate.set_value();
+    REQUIRE(
+        run_until(loop, [&] { return usb_started_cb && autofs_root_done && autofs_home_done; }));
+    CHECK(usb_error);
+    CHECK(read_file(local / "from_autofs") == "autofs\n");
+}
+
+TEST_CASE("opener: wait_for_open waits for slow starts past quick_exit and reports start timeout") {
+    System sys;
+    const fs::path slow = sys.dir.path / "slow";
+    fs::create_directories(slow);
+    const fs::path file = sys.dir.write("slow/note.txt", "hello\n");
+    const fs::path log_file = sys.dir.path / "opened.log";
+    sys.program("reader", "echo \"$1\" >> " + log_file.string() + "\n");
+    sys.app("home", "reader.desktop", "reader", "MimeType=text/plain;\n");
+    static_cast<void>(sys.dir.write("config/mimeapps.list",
+                                    "[Default Applications]\ntext/plain=reader.desktop\n"));
+    const fs::path mountinfo =
+        sys.dir.write("mountinfo",
+                      "22 1 0:21 / / rw,relatime - ext4 /dev/a rw\n"
+                      "40 22 0:40 / " +
+                          slow.string() + " rw,relatime - nfs4 host:/x rw\n");
+
+    EventLoop loop;
+    WorkerPool pool{loop, 2};
+    ProbeLanes lanes{loop, mountinfo};
+    std::vector<std::pair<std::string, bool>> reports;
+    Opener opener{
+        loop,
+        pool,
+        sys.mime,
+        sys.environment,
+        [&](const std::string& message, bool error) { reports.emplace_back(message, error); },
+        nullptr,
+        &lanes};
+
+    // Stall longer than quick_exit (40 ms) but shorter than start_timeout (2000 ms): must still
+    // start and finish instead of cancelling on quick_exit.
+    std::promise<void> gate;
+    const std::shared_future<void> ready = gate.get_future().share();
+    lanes.submit(
+        slow,
+        [ready](const CancelToken& /*token*/) {
+            ready.wait();
+            return 0;
+        },
+        [](int /*value*/) {});
+
+    nordend::fs::Entry entry;
+    entry.name = "note.txt";
+    entry.kind = nordend::fs::EntryKind::file;
+    entry.size = 6;
+    opener.open(slow, {entry});
+    const auto release = loop.add_timer(120ms, 0ms, [&gate] { gate.set_value(); });
+    const bool finished = nordend::platform::wait_for_open(loop, opener, 40ms, 2000ms);
+    loop.remove(release);
+    CHECK(finished);
+    REQUIRE(run_until(loop, [&] { return fs::exists(log_file); }));
+    CHECK(read_file(log_file) == file.string() + "\n");
+
+    // Stall past start_timeout: wait_for_open cancels queued starts and returns false.
+    std::promise<void> stuck;
+    const std::shared_future<void> stuck_ready = stuck.get_future().share();
+    bool stuck_done = false;
+    lanes.submit(
+        slow,
+        [stuck_ready](const CancelToken& /*token*/) {
+            stuck_ready.wait();
+            return 0;
+        },
+        [&](int /*value*/) { stuck_done = true; });
+    opener.open(slow, {entry});
+    const bool timed_out = !nordend::platform::wait_for_open(loop, opener, 40ms, 120ms);
+    CHECK(timed_out);
+    CHECK(opener.launcher().starting() == 0);
+    bool drained = false;
+    lanes.submit(
+        slow, [](const CancelToken& /*token*/) { return 0; },
+        [&](int /*value*/) { drained = true; });
+    stuck.set_value();
+    REQUIRE(run_until(loop, [&] {
+        return stuck_done && drained && !opener.planning() && opener.launcher().running() == 0;
+    }));
+    // The cancelled start must never have spawned the application.
+    CHECK(read_file(log_file) == file.string() + "\n");
+}
+
+TEST_CASE(
+    "launcher: destroying a launcher reaps exited children and late pidfds without blocking") {
+    TempDir dir;
+    const auto read_pid = [](const fs::path& file) -> std::optional<pid_t> {
+        if (!fs::exists(file)) {
+            return std::nullopt;
+        }
+        const std::string text = read_file(file);
+        if (text.empty() || text.back() != '\n') {
+            return std::nullopt;
+        }
+        return static_cast<pid_t>(std::stoi(text));
+    };
+    const auto is_zombie = [](pid_t pid) {
+        const std::string stat = read_file(fs::path{"/proc"} / std::to_string(pid) / "stat");
+        const std::size_t rparen = stat.rfind(')');
+        return rparen != std::string::npos && rparen + 2 < stat.size() &&
+               stat.at(rparen + 2) == 'Z';
+    };
+    const auto wait_for = [](const std::function<bool()>& condition) {
+        const auto deadline = std::chrono::steady_clock::now() + 5s;
+        while (std::chrono::steady_clock::now() < deadline) {
+            if (condition()) {
+                return true;
+            }
+            std::this_thread::sleep_for(5ms);
+        }
+        return false;
+    };
+
+    // Child tracked in children_ that already exited before ~Launcher(): reaped by ~Launcher().
+    EventLoop loop;
+    const fs::path pid_file = dir.path / "child.pid";
+    std::optional<pid_t> watched_pid;
+    {
+        Launcher launcher{loop};
+        REQUIRE_FALSE(launcher.spawn({"sh", "-c", "echo $$ > " + pid_file.string() + "; exit 0"},
+                                     dir.path, {}, {}));
+        REQUIRE(wait_for([&] {
+            watched_pid = read_pid(pid_file);
+            return watched_pid.has_value() && is_zombie(watched_pid.value_or(-1));
+        }));
+    }
+    const pid_t reaped_watched = watched_pid.value_or(-1);
+    REQUIRE(reaped_watched > 0);
+    CHECK(kill(reaped_watched, 0) != 0);
+    CHECK(errno == ESRCH);
+
+    // Late pidfd dropped by ~OwnedFd() after ~Launcher(): also reaped without leaving a zombie.
+    ProbeLanes lanes{loop};
+    const fs::path late_pid_file = dir.path / "late.pid";
+    std::optional<pid_t> late_pid;
+    bool drained = false;
+    {
+        Launcher transient{loop};
+        transient.spawn(
+            lanes, {"sh", "-c", "echo $$ > " + late_pid_file.string() + "; exit 0"}, dir.path, {},
+            [](std::error_code /*e*/) {}, [](Launcher::Exit /*e*/) {});
+        std::promise<void> spawned;
+        lanes.submit(
+            dir.path,
+            [&spawned](const CancelToken& /*token*/) {
+                spawned.set_value();
+                return 0;
+            },
+            [&](int /*value*/) { drained = true; });
+        spawned.get_future().wait();
+        REQUIRE(wait_for([&] {
+            late_pid = read_pid(late_pid_file);
+            return late_pid.has_value() && is_zombie(late_pid.value_or(-1));
+        }));
+    }
+    REQUIRE(run_until(loop, [&] { return drained; }));
+    const pid_t reaped_late = late_pid.value_or(-1);
+    REQUIRE(reaped_late > 0);
+    CHECK(kill(reaped_late, 0) != 0);
+    CHECK(errno == ESRCH);
+
+    // A still-running child must not block ~Launcher().
+    const fs::path alive_pid_file = dir.path / "alive.pid";
+    std::optional<pid_t> alive_pid;
+    const auto before = std::chrono::steady_clock::now();
+    {
+        Launcher running_launcher{loop};
+        REQUIRE_FALSE(running_launcher.spawn(
+            {"sh", "-c", "echo $$ > " + alive_pid_file.string() + "; exec sleep 60"}, dir.path, {},
+            {}));
+        REQUIRE(wait_for([&] {
+            alive_pid = read_pid(alive_pid_file);
+            return alive_pid.has_value();
+        }));
+    }
+    CHECK(std::chrono::steady_clock::now() - before < 1s);
+    const pid_t running_pid = alive_pid.value_or(-1);
+    REQUIRE(running_pid > 0);
+    kill(running_pid, SIGKILL);
+    int status = 0;
+    waitpid(running_pid, &status, 0);
+}
+
+TEST_CASE("launcher: cancel_starting still watches and reaps a child that already spawned") {
+    TempDir dir;
+    EventLoop loop;
+    ProbeLanes lanes{loop};
+    Launcher launcher{loop};
+    const fs::path pid_file = dir.path / "raced.pid";
+
+    bool started_cb = false;
+    bool exit_cb = false;
+    launcher.spawn(
+        lanes, {"sh", "-c", "echo $$ > " + pid_file.string() + "; exit 0"}, dir.path, {},
+        [&](std::error_code /*e*/) { started_cb = true; },
+        [&](Launcher::Exit /*e*/) { exit_cb = true; });
+
+    // Wait on the same FIFO lane until run_spawn has finished core::spawn and posted done to loop.
+    std::promise<void> spawned;
+    bool drained = false;
+    lanes.submit(
+        dir.path,
+        [&spawned](const CancelToken& /*token*/) {
+            spawned.set_value();
+            return 0;
+        },
+        [&](int /*value*/) { drained = true; });
+    spawned.get_future().wait();
+
+    // Cancel before the loop processes done: on_started is skipped, yet pidfd is watched & reaped.
+    launcher.cancel_starting();
+    CHECK(launcher.starting() == 0);
+    REQUIRE(run_until(loop, [&] { return drained && exit_cb && launcher.running() == 0; }));
+    CHECK_FALSE(started_cb);
+    const pid_t pid = static_cast<pid_t>(std::stoi(read_file(pid_file)));
+    REQUIRE(pid > 0);
+    CHECK(kill(pid, 0) != 0);
+    CHECK(errno == ESRCH);
 }

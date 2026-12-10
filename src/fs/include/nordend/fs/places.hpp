@@ -150,6 +150,16 @@ inline constexpr const char* kFstab = "/etc/fstab";
 // x-gvfs-name overrides the label. Optional fstab text supplies x-gvfs-* options stripped by mount.
 [[nodiscard]] std::vector<Place> parse_mounts(std::string_view text, std::string_view fstab = {});
 
+// One entry from /proc/self/mountinfo: its mount point (octal escapes decoded) and filesystem type
+// (the field after " - ", e.g. "ext4", "nfs4", "fuse.sshfs", "fuseblk").
+struct MountEntry {
+    std::filesystem::path point;
+    std::string type;
+};
+
+// Every mount in /proc/self/mountinfo's text, in file order, network and automount ones too.
+[[nodiscard]] std::vector<MountEntry> every_mount(std::string_view text);
+
 // Every mount point in /proc/self/mountinfo's text (its fifth field), octal escapes decoded,
 // network and automount ones too.
 [[nodiscard]] std::vector<std::filesystem::path> every_mount_point(std::string_view text);

@@ -61,12 +61,34 @@ TEST_CASE("probes: a path goes to the longest mount point that holds it") {
     const TempDir dir;
     EventLoop loop;
     ProbeLanes lanes{loop, dir.write("mountinfo", kMounts)};
-    CHECK(lanes.mount_of("/mnt/dead") == "/mnt/dead");
-    CHECK(lanes.mount_of("/mnt/dead/a/../b") == "/mnt/dead");
-    CHECK(lanes.mount_of("/mnt/my disk/x") == "/mnt/my disk");
-    CHECK(lanes.mount_of("/mnt/deadline") == "/");
-    CHECK(lanes.mount_of("/mnt/dead/..") == "/");
-    CHECK(lanes.mount_of("trash:///") == "/");
+    std::promise<void> gate;
+    const std::shared_future<void> ready = gate.get_future().share();
+    lanes.submit(
+        "/mnt/dead",
+        [ready](const CancelToken& /*token*/) {
+            ready.wait();
+            return 0;
+        },
+        [](int /*value*/) {});
+
+    int other_done = 0;
+    int dead_done = 0;
+    for (const char* path : {"/mnt/my disk/x", "/mnt/deadline", "trash:///"}) {
+        lanes.submit(
+            path, [](const CancelToken& /*token*/) { return 1; },
+            [&](int /*value*/) { ++other_done; });
+    }
+    // "/mnt/dead/.." traverses /mnt/dead just as the kernel does, so it waits on /mnt/dead's lane.
+    for (const char* path : {"/mnt/dead", "/mnt/dead/a/../b", "/mnt/dead/.."}) {
+        lanes.submit(
+            path, [](const CancelToken& /*token*/) { return 1; },
+            [&](int /*value*/) { ++dead_done; });
+    }
+    REQUIRE(run_until(loop, [&] { return other_done == 3; }));
+    CHECK(dead_done == 0);
+
+    gate.set_value();
+    REQUIRE(run_until(loop, [&] { return dead_done == 3; }));
 }
 
 TEST_CASE("probes: a stuck mount holds only its own looks, and going away waits for none") {
@@ -159,4 +181,134 @@ TEST_CASE("probes: a link to another mount is followed by name only, its look go
     CHECK_FALSE(stuck_done);
     answer.set_value();
     REQUIRE(run_until(loop, [&] { return stuck_done; }));
+}
+
+TEST_CASE("probes: remote_program resolves multi-component paths with relative symlinks and ..") {
+    const TempDir dir;
+    const std::filesystem::path local = dir.path / "local";
+    const std::filesystem::path dead = dir.path / "dead";
+    std::filesystem::create_directories(local / "a" / "b");
+    std::filesystem::create_directories(local / "a" / "sub");
+    std::filesystem::create_directories(local / "a" / "bin");
+    std::filesystem::create_directories(dead / "sub");
+    // Relative symlink staying on the local mount, followed by "..".
+    std::filesystem::create_directory_symlink("../sub", local / "a" / "b" / "rel_local");
+    // Relative symlink climbing out with ".." onto the remote nfs4 mount.
+    std::filesystem::create_directory_symlink("../../../dead", local / "a" / "b" / "rel_remote");
+
+    const std::filesystem::path mountinfo =
+        dir.write("mountinfo",
+                  "22 1 0:21 / / rw,relatime - ext4 /dev/a rw\n"
+                  "40 22 0:40 / " +
+                      dead.string() + " rw,relatime - nfs4 host:/x rw\n");
+    EventLoop loop;
+    ProbeLanes lanes{loop, mountinfo};
+
+    std::promise<void> gate;
+    const std::shared_future<void> ready = gate.get_future().share();
+    lanes.submit(
+        dead,
+        [ready](const CancelToken& /*token*/) {
+            ready.wait();
+            return 0;
+        },
+        [](int /*value*/) {});
+
+    bool local_prog_done = false;
+    bool remote_prog_done = false;
+    bool control_done = false;
+    // Multi-component local program with relative symlink and "..": stays on local lane.
+    lanes.submit(
+        local, local / "a" / "b" / "rel_local" / ".." / "bin" / "tool",
+        [](const CancelToken& /*token*/) { return 1; },
+        [&](int /*value*/) { local_prog_done = true; });
+    // Multi-component program reaching nfs4 through relative symlink and "..": moves to dead lane.
+    lanes.submit(
+        local, local / "a" / "b" / "rel_remote" / "sub" / ".." / "tool",
+        [](const CancelToken& /*token*/) { return 2; },
+        [&](int /*value*/) { remote_prog_done = true; });
+    lanes.submit(
+        local, [](const CancelToken& /*token*/) { return 3; },
+        [&](int /*value*/) { control_done = true; });
+
+    REQUIRE(run_until(loop, [&] { return local_prog_done && control_done; }));
+    CHECK_FALSE(remote_prog_done);
+
+    gate.set_value();
+    REQUIRE(run_until(loop, [&] { return remote_prog_done; }));
+}
+
+TEST_CASE("probes: removable media and autofs programs move off fixed local directory lanes") {
+    const TempDir dir;
+    const std::filesystem::path home = dir.path / "home";
+    const std::filesystem::path elsewhere = dir.path / "elsewhere";
+    const std::filesystem::path autofs_point = dir.path / "autofs_nas";
+    std::filesystem::create_directories(home);
+    std::filesystem::create_directories(elsewhere);
+    std::filesystem::create_directories(autofs_point);
+    // A symlink inside the autofs mount back to "/": if the directory lane ever walked inside the
+    // autofs mount instead of stopping at its boundary, it would follow this link back to "/".
+    std::filesystem::create_directory_symlink(elsewhere, autofs_point / "bin");
+
+    const std::filesystem::path mountinfo =
+        dir.write("mountinfo",
+                  "22 1 0:21 / / rw,relatime - ext4 /dev/a rw\n"
+                  "25 22 0:25 / " +
+                      home.string() +
+                      " rw,relatime - btrfs /dev/h rw\n"
+                      "50 22 0:50 / /run/media/u/USB rw,relatime - ext4 /dev/sdu rw\n"
+                      "60 22 0:60 / " +
+                      autofs_point.string() + " rw,relatime - autofs systemd-1 rw\n");
+    EventLoop loop;
+    ProbeLanes lanes{loop, mountinfo};
+
+    std::promise<void> usb_gate;
+    std::promise<void> autofs_gate;
+    const std::shared_future<void> usb_ready = usb_gate.get_future().share();
+    const std::shared_future<void> autofs_ready = autofs_gate.get_future().share();
+    lanes.submit(
+        "/run/media/u/USB",
+        [usb_ready](const CancelToken& /*token*/) {
+            usb_ready.wait();
+            return 0;
+        },
+        [](int /*value*/) {});
+    lanes.submit(
+        autofs_point / "hold",
+        [autofs_ready](const CancelToken& /*token*/) {
+            autofs_ready.wait();
+            return 0;
+        },
+        [](int /*value*/) {});
+
+    bool usb_prog_done = false;
+    bool autofs_from_root_done = false;
+    bool autofs_from_home_done = false;
+    bool root_control_done = false;
+    bool home_control_done = false;
+    lanes.submit(
+        dir.path, "/run/media/u/USB/bin/tool", [](const CancelToken& /*token*/) { return 1; },
+        [&](int /*value*/) { usb_prog_done = true; });
+    lanes.submit(
+        dir.path, autofs_point / "bin" / "tool", [](const CancelToken& /*token*/) { return 2; },
+        [&](int /*value*/) { autofs_from_root_done = true; });
+    lanes.submit(
+        home, autofs_point / "bin" / "tool", [](const CancelToken& /*token*/) { return 3; },
+        [&](int /*value*/) { autofs_from_home_done = true; });
+    lanes.submit(
+        dir.path, [](const CancelToken& /*token*/) { return 4; },
+        [&](int /*value*/) { root_control_done = true; });
+    lanes.submit(
+        home, [](const CancelToken& /*token*/) { return 5; },
+        [&](int /*value*/) { home_control_done = true; });
+
+    REQUIRE(run_until(loop, [&] { return root_control_done && home_control_done; }));
+    CHECK_FALSE(usb_prog_done);
+    CHECK_FALSE(autofs_from_root_done);
+    CHECK_FALSE(autofs_from_home_done);
+
+    usb_gate.set_value();
+    autofs_gate.set_value();
+    REQUIRE(run_until(
+        loop, [&] { return usb_prog_done && autofs_from_root_done && autofs_from_home_done; }));
 }

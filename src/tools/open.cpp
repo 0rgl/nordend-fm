@@ -11,8 +11,10 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdio>
+#include <cstdlib>
 #include <exception>
 #include <filesystem>
+#include <format>
 #include <span>
 #include <string>
 #include <string_view>
@@ -175,9 +177,15 @@ int main(int argc, char** argv) {
             const std::filesystem::path path = std::filesystem::absolute(file);
             opener.open(path.parent_path(), {entry_of(path)});
         }
-        loop.add_timer(platform::Opener::kQuickExit, std::chrono::milliseconds{0},
-                       [&loop] { loop.quit(0); });
-        loop.run();
+        if (!platform::wait_for_open(loop, opener)) {
+            const std::string message = std::format(
+                "nordend-open: application did not start within {} s; it may still start\n",
+                platform::Opener::kStartTimeout.count());
+            std::fputs(message.c_str(), stderr);
+            std::fflush(stdout);
+            std::fflush(stderr);
+            std::_Exit(1);
+        }
         return status;
     } catch (const std::exception& e) {
         std::fprintf(stderr, "nordend-open: %s\n", e.what());

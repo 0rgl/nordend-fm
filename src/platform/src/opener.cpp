@@ -513,4 +513,36 @@ void Opener::start_one(const OpenPlan::Launch& launch, const std::string& token)
         });
 }
 
+bool wait_for_open(core::EventLoop& loop, Opener& opener, std::chrono::milliseconds quick_exit,
+                   std::chrono::milliseconds start_timeout) {
+    if (!opener.planning() && opener.launcher().running() == 0) {
+        return true;
+    }
+    const auto started = Launcher::Clock::now();
+    std::optional<Launcher::Clock::time_point> idle_since;
+    bool timed_out = false;
+    constexpr std::chrono::milliseconds poll{20};
+    const core::EventLoop::SourceId timer = loop.add_timer(poll, poll, [&] {
+        const auto now = Launcher::Clock::now();
+        if (opener.planning()) {
+            idle_since.reset();
+            if (now - started >= start_timeout) {
+                timed_out = true;
+                opener.launcher().cancel_starting();
+                loop.quit(0);
+            }
+            return;
+        }
+        if (!idle_since) {
+            idle_since = now;
+        }
+        if (opener.launcher().running() == 0 || now - *idle_since >= quick_exit) {
+            loop.quit(0);
+        }
+    });
+    loop.run();
+    loop.remove(timer);
+    return !timed_out;
+}
+
 }  // namespace nordend::platform

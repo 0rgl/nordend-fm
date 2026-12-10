@@ -13,6 +13,7 @@
 #include <unistd.h>
 
 #include "nordend/core/log.hpp"
+#include "nordend/fs/measure.hpp"
 #include "nordend/fs/places.hpp"
 
 namespace nordend::fs {
@@ -50,53 +51,43 @@ namespace {
 constexpr int kMostForwards = 8;  // links leading from mount to mount and back
 constexpr int kMostLinks = 40;    // as the kernel's ELOOP
 
-std::filesystem::path longest_holding(const std::vector<std::filesystem::path>& mounts,
-                                      const std::filesystem::path& path) {
+std::optional<std::size_t> longest_holding_index(const std::vector<std::filesystem::path>& mounts,
+                                                 const std::filesystem::path& path) {
     const std::filesystem::path normal = path.lexically_normal();
-    for (const std::filesystem::path& point : mounts) {
-        const std::filesystem::path inside = normal.lexically_relative(point);
+    for (std::size_t i = 0; i < mounts.size(); ++i) {
+        const std::filesystem::path inside = normal.lexically_relative(mounts.at(i));
         if (!inside.empty() && *inside.begin() != "..") {
-            return point;
+            return i;
         }
     }
-    return "/";
+    return std::nullopt;
 }
 
-}  // namespace
-
-ProbeLanes::Mounts ProbeLanes::mounts() {
-    if ((!mounts_read_ && mountinfo_fd_ >= 0) || !mounts_) {
-        std::vector<std::filesystem::path> points =
-            mountinfo_fd_ >= 0 ? every_mount_point(read_proc_file(mountinfo_))
-                               : std::vector<std::filesystem::path>{};
-        std::ranges::sort(points, std::ranges::greater{},
-                          [](const std::filesystem::path& point) { return point.native().size(); });
-        mounts_ = std::make_shared<const std::vector<std::filesystem::path>>(std::move(points));
-        mounts_read_ = true;
-    }
-    return mounts_;
+std::filesystem::path longest_holding(const std::vector<std::filesystem::path>& mounts,
+                                      const std::filesystem::path& path) {
+    const std::optional<std::size_t> index = longest_holding_index(mounts, path);
+    return index ? mounts.at(*index) : std::filesystem::path{"/"};
 }
 
-std::filesystem::path ProbeLanes::mount_of(const std::filesystem::path& path) {
-    return longest_holding(*mounts(), path);
+bool is_removable_mount_point(const std::filesystem::path& point) {
+    const std::string& native = point.native();
+    return native.starts_with("/run/media/") || native.starts_with("/media/");
 }
 
-ProbeLanes::Resume ProbeLanes::start(const std::filesystem::path& path,
-                                     const std::filesystem::path& point) {
-    // The folders down to a mount point are those mountinfo names, no links: only below it is
-    // anything followed. A ".." is left to the walk, which goes up from what a link leads to.
-    const bool plain =
-        std::ranges::none_of(path, [](const std::filesystem::path& part) { return part == ".."; });
-    const std::filesystem::path below = path.lexically_relative(point);
-    if (plain && point.is_absolute() && !below.empty() && *below.begin() != "..") {
-        return {.done = point, .rest = below == "." ? std::filesystem::path{} : below};
-    }
-    return {.done = path.root_path(), .rest = path.relative_path()};
+bool is_risky_mount(const std::filesystem::path& point, std::string_view type) {
+    return is_remote_mount_type(type) || type == "autofs" || is_removable_mount_point(point);
 }
 
-std::optional<ProbeLanes::Resume> ProbeLanes::leaves_mount(
-    const Resume& at, const std::filesystem::path& point,
-    const std::vector<std::filesystem::path>& mounts) {
+bool is_risky_path(const std::vector<std::filesystem::path>& points, const std::vector<bool>& risky,
+                   const std::filesystem::path& path) {
+    const std::optional<std::size_t> index = longest_holding_index(points, path);
+    return index.has_value() && risky.at(*index);
+}
+
+// Walks links from at by readlink alone, stopping before calling readlink on the first component
+// where stop(next) holds.
+template <class Stop>
+std::optional<ProbeLanes::Resume> walk_links(const ProbeLanes::Resume& at, const Stop& stop) {
     if (!at.done.is_absolute()) {
         return std::nullopt;
     }
@@ -119,20 +110,20 @@ std::optional<ProbeLanes::Resume> ProbeLanes::leaves_mount(
             continue;
         }
         std::filesystem::path next = done / part;
-        if (longest_holding(mounts, next) != point) {
+        if (stop(next)) {
             std::filesystem::path left;
             for (const std::filesystem::path& piece : rest) {
                 left /= piece;
             }
-            return Resume{
-                .done = std::move(next),  // read on the lane of the mount it is on
+            return ProbeLanes::Resume{
+                .done = std::move(next),
                 .rest = std::move(left),
             };
         }
         const ssize_t length = readlink(next.c_str(), target.data(), target.size());
         if (length < 0 || static_cast<std::size_t>(length) >= target.size() ||
             ++links > kMostLinks) {
-            done = std::move(next);  // not a link, or not there: the look itself says so
+            done = std::move(next);
             continue;
         }
         const std::filesystem::path to{
@@ -146,9 +137,73 @@ std::optional<ProbeLanes::Resume> ProbeLanes::leaves_mount(
     return std::nullopt;
 }
 
+// Follows symlinks in path only while on fixed local mounts; stops before calling readlink on the
+// first component that lands on a risky mount, or returns nullopt if path stays on fixed mounts.
+std::optional<ProbeLanes::Resume> risky_mount_for(const std::filesystem::path& path,
+                                                  const std::vector<std::filesystem::path>& points,
+                                                  const std::vector<bool>& risky) {
+    return walk_links(
+        {.done = path.root_path(), .rest = path.relative_path()},
+        [&](const std::filesystem::path& next) { return is_risky_path(points, risky, next); });
+}
+
+}  // namespace
+
+ProbeLanes::Mounts ProbeLanes::mounts() {
+    if ((!mounts_read_ && mountinfo_fd_ >= 0) || !mounts_) {
+        std::vector<MountEntry> parsed = mountinfo_fd_ >= 0
+                                             ? every_mount(read_proc_file(mountinfo_))
+                                             : std::vector<MountEntry>{};
+        // Keep the latest entry for any mount point (an upper mount hides a lower one, e.g. nfs4
+        // mounted over an autofs trigger).
+        std::unordered_map<std::string, bool> by_point;
+        for (const MountEntry& entry : parsed) {
+            by_point[entry.point.native()] = is_risky_mount(entry.point, entry.type);
+        }
+        std::vector<std::pair<std::filesystem::path, bool>> ordered;
+        ordered.reserve(by_point.size());
+        for (const auto& [point, is_risky] : by_point) {
+            ordered.emplace_back(std::filesystem::path{point}, is_risky);
+        }
+        std::ranges::sort(ordered, std::ranges::greater{},
+                          [](const auto& item) { return item.first.native().size(); });
+        auto table = std::make_shared<MountTable>();
+        table->points.reserve(ordered.size());
+        table->risky.reserve(ordered.size());
+        for (auto& [point, is_risky] : ordered) {
+            table->points.push_back(std::move(point));
+            table->risky.push_back(is_risky);
+        }
+        mounts_ = std::move(table);
+        mounts_read_ = true;
+    }
+    return mounts_;
+}
+
+ProbeLanes::Resume ProbeLanes::start(const std::filesystem::path& path,
+                                     const std::filesystem::path& point) {
+    // The folders down to a mount point are those mountinfo names, no links: only below it is
+    // anything followed. A ".." is left to the walk, which goes up from what a link leads to.
+    const bool plain =
+        std::ranges::none_of(path, [](const std::filesystem::path& part) { return part == ".."; });
+    const std::filesystem::path below = path.lexically_relative(point);
+    if (plain && point.is_absolute() && !below.empty() && *below.begin() != "..") {
+        return {.done = point, .rest = below == "." ? std::filesystem::path{} : below};
+    }
+    return {.done = path.root_path(), .rest = path.relative_path()};
+}
+
+std::optional<ProbeLanes::Resume> ProbeLanes::leaves_mount(
+    const Resume& at, const std::filesystem::path& point,
+    const std::vector<std::filesystem::path>& mounts) {
+    return walk_links(at, [&](const std::filesystem::path& next) {
+        return longest_holding(mounts, next) != point;
+    });
+}
+
 void ProbeLanes::enqueue(Job job) {
     const std::filesystem::path point =
-        longest_holding(*job.mounts, job.done.empty() ? job.path : job.done);
+        longest_holding(job.mounts->points, job.done.empty() ? job.path : job.done);
     std::shared_ptr<Lane>& lane = lanes_[point.native()];
     if (!lane) {
         lane = std::make_shared<Lane>();
@@ -192,9 +247,9 @@ void ProbeLanes::serve(const std::shared_ptr<Lane>& lane) {
         }
         const Resume at = job.done.empty() ? start(job.path, lane->point)
                                            : Resume{.done = job.done, .rest = job.rest};
-        if (std::optional<Resume> elsewhere = job.forwards < kMostForwards
-                                                  ? leaves_mount(at, lane->point, *job.mounts)
-                                                  : std::nullopt) {
+        if (std::optional<Resume> elsewhere =
+                job.forwards < kMostForwards ? leaves_mount(at, lane->point, job.mounts->points)
+                                             : std::nullopt) {
             job.done = std::move(elsewhere->done);
             job.rest = std::move(elsewhere->rest);
             ++job.forwards;
@@ -203,6 +258,22 @@ void ProbeLanes::serve(const std::shared_ptr<Lane>& lane) {
                 lane->forward(std::move(job));  // posted: the lanes live while this holds
             }
             continue;
+        }
+        if (!job.program_fallback.empty() && job.forwards < kMostForwards &&
+            !is_risky_path(job.mounts->points, job.mounts->risky, lane->point)) {
+            if (std::optional<Resume> risky =
+                    risky_mount_for(job.program_fallback, job.mounts->points, job.mounts->risky)) {
+                job.done = std::move(risky->done);
+                job.rest = std::move(risky->rest);
+                job.program_fallback.clear();
+                ++job.forwards;
+                lock.lock();
+                if (!lane->stopping) {
+                    lane->forward(std::move(job));
+                }
+                continue;
+            }
+            job.program_fallback.clear();
         }
         job.run(*lane);
         job.run = nullptr;  // what it holds goes on this thread, before the next wait

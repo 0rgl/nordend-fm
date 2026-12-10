@@ -329,8 +329,13 @@ private:
     // added (or given up), never for one being written, so the next file is read while the last
     // is written.
     void reserve(std::uint64_t size) {
+        if (cancelled_()) {
+            const std::scoped_lock lock{mutex_};
+            unwritten_ += size;
+            return;
+        }
         std::unique_lock lock{mutex_};
-        while (!cancelled_()) {
+        for (;;) {
             if (!waiting_.empty() &&
                 (unwritten_ + size > kUnwritten || waiting_.size() >= kWaitingFiles)) {
                 const Waiting oldest = std::move(waiting_.front());
@@ -348,6 +353,12 @@ private:
             } else if (waiting_.empty() && unwritten_ > 0 && unwritten_ + size > kInFlight) {
                 changed_.wait(lock);
             } else {
+                break;
+            }
+            lock.unlock();
+            const bool stop = cancelled_();
+            lock.lock();
+            if (stop) {
                 break;
             }
         }

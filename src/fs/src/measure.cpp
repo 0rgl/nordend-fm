@@ -129,6 +129,16 @@ bool is_remote_type(std::int64_t magic, std::string_view mount_type) {
     return std::ranges::find(kRemote, type) != kRemote.end();
 }
 
+bool is_remote_mount_type(std::string_view mount_type) {
+    if (mount_type.empty() || mount_type == "fuseblk") {
+        return false;
+    }
+    if (mount_type == "fuse" || mount_type.starts_with("fuse.")) {
+        return true;
+    }
+    return is_network_fs_type(mount_type);
+}
+
 bool is_remote(const std::filesystem::path& path) {
     struct statfs info{};
     if (::statfs(path.c_str(), &info) != 0) {

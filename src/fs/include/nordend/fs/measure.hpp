@@ -85,6 +85,10 @@ private:
 // For tests: the decision is_remote makes from statfs's f_type and the mount's type in mountinfo.
 [[nodiscard]] bool is_remote_type(std::int64_t magic, std::string_view mount_type);
 
+// True when a mountinfo filesystem type name is a network or non-block FUSE mount (fuseblk is
+// local). Uses the same rules as is_remote_type().
+[[nodiscard]] bool is_remote_mount_type(std::string_view mount_type);
+
 // Known network / remote FUSE file system type names from /proc/self/mountinfo
 // (e.g. "nfs4", "cifs", "fuse.sshfs", "fuse.rclone"). Adapted from noctalia-dev/luciole (MIT).
 [[nodiscard]] bool is_network_fs_type(std::string_view type);

@@ -46,12 +46,16 @@ std::vector<char*> c_array(std::vector<std::string>& strings) {
     return out;
 }
 
-// Closes a pidfd that never reached Launcher::watch (the launcher or the lanes went away first).
+// Closes a pidfd that never reached Launcher::watch (the launcher or the lanes went away first),
+// reaping the child without blocking if it has already exited (a still-running child is left for
+// the parent's eventual exit / subreaper).
 struct OwnedFd {
     explicit OwnedFd(int descriptor = -1) : fd{descriptor} {}
 
     ~OwnedFd() {
         if (fd >= 0) {
+            siginfo_t info{};
+            static_cast<void>(waitid(P_PIDFD, static_cast<id_t>(fd), &info, WEXITED | WNOHANG));
             close(fd);
         }
     }
@@ -72,22 +76,12 @@ struct Spawned {
     Launcher::Clock::time_point started;
 };
 
-// The mount lane that runs spawn: directory when given, unless it is on "/" while program is a
-// path on another mount (a share or removable disk).
-std::filesystem::path lane_path(fs::ProbeLanes& lanes, const std::string& program,
-                                const std::filesystem::path& directory) {
-    const bool has_slash = program.find('/') != std::string::npos;
-    if (directory.empty()) {
-        return has_slash ? std::filesystem::path{program} : std::filesystem::path{"/"};
-    }
-    if (has_slash && lanes.mount_of(directory) == "/" && lanes.mount_of(program) != "/") {
-        return program;
-    }
-    return directory;
-}
-
 Spawned run_spawn(std::vector<std::string>& args, std::vector<std::string>& environment,
-                  const std::filesystem::path& directory) {
+                  const std::filesystem::path& directory,
+                  const core::CancelToken* cancel = nullptr) {
+    if (cancel != nullptr && cancel->cancelled()) {
+        return {};
+    }
     const std::vector<char*> c_args = c_array(args);
     const std::vector<char*> c_env = c_array(environment);
     const std::array<core::ChildFd, 3> fds{
@@ -99,6 +93,9 @@ Spawned run_spawn(std::vector<std::string>& args, std::vector<std::string>& envi
     };
     auto holder = std::make_shared<OwnedFd>();
     core::Child child;
+    if (cancel != nullptr && cancel->cancelled()) {
+        return {};
+    }
     const std::error_code error = core::spawn(
         {
             .program = c_args.front(),
@@ -124,14 +121,27 @@ Launcher::Launcher(core::EventLoop& loop) : loop_{loop} {}
 
 Launcher::~Launcher() {
     *alive_ = false;
-    for (auto& [id, token] : starting_) {
-        token.cancel();
+    for (auto& [id, pending] : starting_) {
+        pending.cancel.cancel();
+        pending.lane.cancel();
     }
-    // The children go on; Nordend only stops listening.
+    starting_.clear();
+    // The children go on; Nordend only stops listening. Non-blocking WNOHANG reaps children that
+    // have already exited; still-running children are not waited for (in a longer-lived process
+    // they would remain zombies until the process exits).
     for (auto& [pidfd, child] : children_) {
         loop_.remove(child.source);
+        siginfo_t info{};
+        static_cast<void>(waitid(P_PIDFD, static_cast<id_t>(pidfd), &info, WEXITED | WNOHANG));
         close(pidfd);
     }
+}
+
+void Launcher::cancel_starting() {
+    for (auto& [id, pending] : starting_) {
+        pending.cancel.cancel();
+    }
+    starting_.clear();
 }
 
 std::error_code Launcher::spawn(const std::vector<std::string>& argv,
@@ -165,23 +175,35 @@ void Launcher::spawn(fs::ProbeLanes& lanes, std::vector<std::string> argv,
         return;
     }
     std::string program = argv.front();
-    const std::filesystem::path route = lane_path(lanes, program, directory);
     std::vector<std::string> environment = child_environment(env);
     const std::uint64_t id = next_start_++;
-    const core::CancelToken token = lanes.submit(
-        route,
-        [args = std::move(argv), environment = std::move(environment),
+    const bool has_slash = program.find('/') != std::string::npos;
+
+    std::filesystem::path route = directory;
+    std::filesystem::path program_path;
+    if (route.empty()) {
+        route = has_slash ? std::filesystem::path{program} : std::filesystem::path{"/"};
+    } else if (has_slash) {
+        const std::filesystem::path raw{program};
+        program_path = raw.is_absolute() ? raw : (directory / raw);
+    }
+
+    core::CancelToken cancel;
+    const core::CancelToken lane = lanes.submit(
+        route, program_path,
+        [cancel, args = std::move(argv), environment = std::move(environment),
          directory = std::move(directory)](const core::CancelToken& /*token*/) mutable {
-            return run_spawn(args, environment, directory);
+            return run_spawn(args, environment, directory, &cancel);
         },
-        [this, alive = alive_, id, program = std::move(program), on_started = std::move(on_started),
+        [this, alive = alive_, id, cancel, program = std::move(program),
+         on_started = std::move(on_started),
          on_exit = std::move(on_exit)](const Spawned& result) mutable {
             if (!*alive) {
                 return;
             }
-            starting_.erase(id);
-            if (result.error) {
-                if (on_started) {
+            const bool cancelled = starting_.erase(id) == 0 || cancel.cancelled();
+            if (!result.pidfd) {
+                if (!cancelled && result.error && on_started) {
                     on_started(result.error);
                 }
                 return;
@@ -190,11 +212,11 @@ void Launcher::spawn(fs::ProbeLanes& lanes, std::vector<std::string> argv,
             log::debug("launcher: started {} (pidfd {})", program, pidfd);
             watch(pidfd, result.started, std::move(on_exit));
             result.pidfd->release();
-            if (on_started) {
+            if (!cancelled && on_started) {
                 on_started({});
             }
         });
-    starting_.emplace(id, token);
+    starting_.emplace(id, Pending{.cancel = std::move(cancel), .lane = lane});
 }
 
 void Launcher::watch(int pidfd, Clock::time_point started, std::function<void(Exit)> on_exit) {

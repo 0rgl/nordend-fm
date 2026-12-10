@@ -677,19 +677,37 @@ bool is_bind_mount(std::string_view root, std::string_view options) {
     return normalize_mount_path(*subvol) != normalized;
 }
 
-std::vector<std::filesystem::path> every_mount_point(std::string_view text) {
-    std::vector<std::filesystem::path> points;
+std::vector<MountEntry> every_mount(std::string_view text) {
+    std::vector<MountEntry> entries;
     while (!text.empty()) {
         const std::size_t end = text.find('\n');
-        std::string_view line = text.substr(0, end);
+        const std::string_view full = text.substr(0, end);
         text = end == std::string_view::npos ? std::string_view{} : text.substr(end + 1);
+        std::string_view line = full;
         for (int field = 0; field < 4 && !line.empty(); ++field) {
             const std::size_t space = line.find(' ');
             line = space == std::string_view::npos ? std::string_view{} : line.substr(space + 1);
         }
-        if (const std::string_view point = line.substr(0, line.find(' ')); point.starts_with('/')) {
-            points.emplace_back(octal_decode(point));
+        const std::string_view point = line.substr(0, line.find(' '));
+        if (!point.starts_with('/')) {
+            continue;
         }
+        std::string type;
+        if (const std::size_t dash = full.find(" - "); dash != std::string_view::npos) {
+            const std::string_view after = full.substr(dash + 3);
+            type = std::string{after.substr(0, after.find(' '))};
+        }
+        entries.push_back({.point = octal_decode(point), .type = std::move(type)});
+    }
+    return entries;
+}
+
+std::vector<std::filesystem::path> every_mount_point(std::string_view text) {
+    std::vector<MountEntry> mounts = every_mount(text);
+    std::vector<std::filesystem::path> points;
+    points.reserve(mounts.size());
+    for (MountEntry& mount : mounts) {
+        points.push_back(std::move(mount.point));
     }
     return points;
 }

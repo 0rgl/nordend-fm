@@ -4,6 +4,39 @@ Work log, newest first. Each entry: what was done, decisions, measurements, open
 
 ---
 
+## 2026-12-10 — Spawn lane routing through symlinks, risky-mount programs and nordend-open wait
+
+**Done**
+- `Launcher::spawn` no longer picks the mount lane lexically via `ProbeLanes::mount_of()` (now
+  removed). Instead, it always routes through `directory`'s resolved mount lane (following symlinks
+  across mounts via `ProbeLanes::leaves_mount`, or `argv[0]` when `directory` is empty), and only
+  forwards to `argv[0]`'s mount lane when `directory` sits on a fixed local mount while `argv[0]`
+  is a path that resolves through fixed local mounts onto a risky mount: network or non-block FUSE
+  (`fs::is_remote_mount_type`, reusing `fs::is_network_fs_type`, with `fuseblk` treated as local),
+  `autofs`, or removable media mounted under `/run/media/` or `/media/`.
+- `ProbeLanes::leaves_mount` and risky-mount program lookup share one `walk_links` helper that
+  stops before calling `readlink` on any risky mount, so the common fixed-local case (such as
+  `/usr/bin/app` or `~/.local/bin/tool` opening a file in `~/`) incurs no extra lane hop, a local
+  `/home` program opening a folder on a dead NFS share stays on the NFS lane without blocking
+  `/home`, and a program on removable media or an unmounted `autofs` mount never touches that mount
+  from a fixed local directory's thread.
+- Added `Opener::kStartTimeout` (30 s), `platform::wait_for_open()` and `Launcher::cancel_starting()`,
+  wired into `src/tools/open.cpp`: `nordend-open` waits for `opener.planning()` (including queued
+  `Launcher::spawn` starts) before starting the `kQuickExit` window; if starting does not finish
+  within `Opener::kStartTimeout`, `wait_for_open()` cancels queued starts (`run_spawn` checks the
+  cancel token right before `core::spawn`, while a child that already spawned is still watched and
+  reaped without running `on_started`), and `nordend-open` prints the timeout message, flushes
+  stdio and exits via `std::_Exit(1)` so a stuck worker in `~WorkerPool()` cannot hang exit.
+- Documented the #210 operations queue, pause/resume and per-job cancel in `docs/features.md`.
+- `~Launcher()` and `OwnedFd::~OwnedFd()` now run non-blocking `waitid(P_PIDFD, ..., WEXITED | WNOHANG)`
+  before `close(pidfd)` so children that have already exited are reaped without blocking destruction
+  (children still running at destruction are not waited for and remain unreaped until the process
+  exits).
+- `PacedWriter::reserve()` now checks `cancelled_()` (and therefore `wait_if_paused`) outside
+  `mutex_`, so a paused copier thread never holds the mutex against other copier threads.
+
+---
+
 ## 2026-12-10 — Operations queue with pause and per-job cancel
 
 **Done**

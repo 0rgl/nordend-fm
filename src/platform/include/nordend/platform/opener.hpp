@@ -152,7 +152,12 @@ public:
     // application could not open the file. Later exits are its own business.
     static constexpr std::chrono::seconds kQuickExit{2};
 
+    // How long wait_for_open waits for planning and starting before giving up.
+    static constexpr std::chrono::seconds kStartTimeout{30};
+
     [[nodiscard]] Launcher& launcher() noexcept { return launcher_; }
+
+    [[nodiscard]] const Launcher& launcher() const noexcept { return launcher_; }
 
     // A plan is being worked out or a process is still being started (tests).
     [[nodiscard]] bool planning() const noexcept {
@@ -178,5 +183,12 @@ private:
     // False once destroyed: plans and tokens still on their way find out here.
     std::shared_ptr<bool> alive_{std::make_shared<bool>(true)};
 };
+
+// Runs loop until opener finishes planning and starting every process, then waits up to quick_exit
+// for a quick failing exit while any child is still running. If starting does not finish within
+// start_timeout, cancels any queued starts and returns false.
+[[nodiscard]] bool wait_for_open(core::EventLoop& loop, Opener& opener,
+                                 std::chrono::milliseconds quick_exit = Opener::kQuickExit,
+                                 std::chrono::milliseconds start_timeout = Opener::kStartTimeout);
 
 }  // namespace nordend::platform

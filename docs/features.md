@@ -300,8 +300,14 @@ README's [What's next](../README.md#whats-next).
   - a copy runs as fast as `cp` (3.1 GB of photos in 1.39 s, warm cache, against 1.39 s), by
     the kernel's `copy_file_range`, on a thread of its own, so the window never waits;
   - the status bar shows "Copying 163 files · 2.1 GB of 3.4 GB · 180 MB/s · 8 s left", a
-    progress line and an × to stop (or Shift+Escape, in Quick Look too); what arrived is
-    selected afterwards;
+    progress line, a pause/resume button and an × to stop (or Shift+Escape, in Quick Look too);
+    pausing dims the progress bar and puts transfer threads to sleep without using CPU, and is
+    also in Ctrl+K ("Pause/Resume the Transfer"); clicking the transfer text in the status bar
+    or choosing "Operations Queue" in Ctrl+K opens the operations card with the running transfer
+    (progress bar, Pause/Resume, Cancel), queued transfers (each with its own Cancel button,
+    leaving the running one and later jobs alone) and up to 10 recent operations from the
+    session (with Clear); Space or P pauses/resumes while the card is open and Escape closes it;
+    what arrived is selected afterwards;
   - nothing half-copied ever carries a real name: each file is written under a hidden temporary
     name and renamed when complete, and a folder is built whole the same way. Stopping leaves
     nothing behind;

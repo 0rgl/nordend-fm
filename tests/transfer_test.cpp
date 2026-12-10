@@ -2,19 +2,25 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <fcntl.h>
 #include <filesystem>
 #include <format>
 #include <fstream>
 #include <functional>
+#include <future>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <sstream>
 #include <string>
 #include <sys/stat.h>
 #include <sys/xattr.h>
+#include <thread>
 #include <unistd.h>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -1041,4 +1047,79 @@ TEST_CASE("transfer: nothing goes into a folder where fstab mounts something and
             CHECK(fs::exists(t.from / "notes.txt"));
         }
     }
+}
+
+TEST_CASE("transfer: pausing in PacedWriter::reserve does not hold the mutex for other copiers") {
+    Tree t;
+    const fs::path batch = t.from / "batch";
+    fs::create_directories(batch);
+    constexpr int file_count = 8;
+    const std::string payload(4096, 'x');
+    for (int i = 0; i < file_count; ++i) {
+        std::ofstream{batch / std::format("f{}.bin", i)} << payload;
+    }
+
+    std::atomic<std::thread::id> walk_tid{};
+    std::mutex state_mutex;
+    std::condition_variable state_cv;
+    std::unordered_map<std::thread::id, int> copier_checks;
+    std::optional<std::thread::id> paused_copier;
+    bool release_paused = false;
+    std::size_t files_done = 0;
+
+    TransferRequest request{
+        .kind = TransferKind::copy,
+        .source = t.from,
+        .names = {"batch"},
+        .destination = t.to,
+        .threads = 2,
+    };
+    TransferCallbacks callbacks{
+        .progress =
+            [&](const nordend::fs::TransferProgress& progress) {
+                {
+                    const std::scoped_lock lock{state_mutex};
+                    files_done = progress.files_done;
+                }
+                state_cv.notify_all();
+            },
+        .resolve = {},
+        .wait_if_paused =
+            [&] {
+                const std::thread::id me = std::this_thread::get_id();
+                if (me == walk_tid.load()) {
+                    return;
+                }
+                std::unique_lock lock{state_mutex};
+                const int seen = ++copier_checks[me];
+                // On a copier thread: check 1 is Engine::copier() before job.work(), check 2 is
+                // PacedWriter::reserve(). Hold the first copier thread there and verify the other
+                // copier keeps finishing files through PacedWriter without blocking on mutex_.
+                if (seen == 2 && !paused_copier) {
+                    paused_copier = me;
+                    state_cv.notify_all();
+                    state_cv.wait(lock, [&] { return release_paused; });
+                }
+            },
+    };
+
+    TransferResult result;
+    std::thread worker([&] {
+        walk_tid.store(std::this_thread::get_id());
+        result = nordend::fs::run_transfer(request, {}, callbacks);
+    });
+
+    {
+        std::unique_lock lock{state_mutex};
+        const bool other_progressed = state_cv.wait_for(
+            lock, 5s, [&] { return paused_copier.has_value() && files_done >= 1; });
+        CHECK(other_progressed);
+        release_paused = true;
+    }
+    state_cv.notify_all();
+    worker.join();
+
+    CHECK(result.errors.empty());
+    CHECK_FALSE(result.cancelled);
+    CHECK(listing(t.to / "batch").size() == static_cast<std::size_t>(file_count));
 }

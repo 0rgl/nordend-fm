@@ -51,13 +51,24 @@ public:
                           const std::filesystem::path& directory, std::span<const std::string> env,
                           std::function<void(Exit)> on_exit);
 
-    // The same, run on the mount thread of directory (or argv[0] when directory is empty or on
-    // "/" while argv[0] is on another mount), so a dead network share never stalls the loop thread.
+    // The same, run on a per-mount thread so a dead network share never stalls the loop thread.
+    // Mounts are chosen after following symbolic links (as ProbeLanes does), never lexically:
+    // - when directory is empty, spawn runs on argv[0]'s resolved mount thread (or "/" when
+    //   argv[0] has no '/');
+    // - otherwise spawn runs on directory's resolved mount thread, except when directory is on a
+    //   fixed local mount and argv[0] is a path (contains '/') that resolves through fixed local
+    //   mounts onto a risky mount (network, non-block FUSE, autofs, or removable media under
+    //   /run/media/ or /media/), in which case spawn is forwarded to that risky mount's thread
+    //   without touching it from the directory's thread.
     // on_started(error) runs on the loop thread once the child started (empty error) or failed;
     // on_exit follows when it ends, never after an error. Neither runs after ~Launcher().
     void spawn(fs::ProbeLanes& lanes, std::vector<std::string> argv,
                std::filesystem::path directory, std::span<const std::string> env,
                std::function<void(std::error_code)> on_started, std::function<void(Exit)> on_exit);
+
+    // Cancels queued spawns that have not started yet (on_started is skipped; any child that
+    // already started is still watched and reaped).
+    void cancel_starting();
 
     // Children started and not yet reaped (tests).
     [[nodiscard]] std::size_t running() const noexcept { return children_.size(); }
@@ -73,12 +84,17 @@ private:
         std::function<void(Exit)> on_exit;
     };
 
+    struct Pending {
+        core::CancelToken cancel;  // checked right before core::spawn; keeps done delivery alive
+        core::CancelToken lane;    // cancelled only in ~Launcher() so late pidfds still reach watch
+    };
+
     void watch(int pidfd, Clock::time_point started, std::function<void(Exit)> on_exit);
     void reap(int pidfd);
 
     core::EventLoop& loop_;
     std::unordered_map<int, Child> children_;  // by pidfd
-    std::unordered_map<std::uint64_t, core::CancelToken> starting_;
+    std::unordered_map<std::uint64_t, Pending> starting_;
     std::uint64_t next_start_{1};
     // False once destroyed: spawns still on their way find out here and close their pidfd.
     std::shared_ptr<bool> alive_{std::make_shared<bool>(true)};

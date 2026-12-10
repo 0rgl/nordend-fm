@@ -47,11 +47,22 @@ public:
     // work(token) on the thread of the mount path leads to.
     template <class Work, class Done>
     core::CancelToken submit(const std::filesystem::path& path, Work work, Done done) {
+        return submit(path, {}, std::move(work), std::move(done));
+    }
+
+    // work(token) on the resolved mount thread of path, unless program_path (an absolute path)
+    // resolves through fixed local mounts onto a risky mount (network, non-block FUSE, autofs, or
+    // removable media under /run/media/ or /media/) while path is on a fixed local mount: then
+    // work(token) is forwarded to that risky mount's thread without calling readlink on it.
+    template <class Work, class Done>
+    core::CancelToken submit(const std::filesystem::path& path,
+                             const std::filesystem::path& program_path, Work work, Done done) {
         core::CancelToken token;
         enqueue(Job{
             .path = path,
             .done = {},
             .rest = {},
+            .program_fallback = program_path,
             .token = token,
             .mounts = mounts(),
             .forwards = 0,
@@ -77,9 +88,6 @@ public:
         return token;
     }
 
-    // The mount point path is on: the longest that holds it, "/" for anything else.
-    [[nodiscard]] std::filesystem::path mount_of(const std::filesystem::path& path);
-
     // A path being followed: done has its links followed but for its last name, rest is still as
     // given.
     struct Resume {
@@ -98,12 +106,20 @@ public:
 
 private:
     struct Lane;
-    using Mounts = std::shared_ptr<const std::vector<std::filesystem::path>>;
+
+    struct MountTable {
+        std::vector<std::filesystem::path> points;  // longest first
+        std::vector<bool> risky;                    // parallel to points
+    };
+
+    using Mounts = std::shared_ptr<const MountTable>;
 
     struct Job {
         std::filesystem::path path;
         std::filesystem::path done;  // set once handed to another mount: where it goes on from
         std::filesystem::path rest;
+        std::filesystem::path
+            program_fallback;  // checked on fixed local lane: forwards if on risky mount
         core::CancelToken token;
         Mounts mounts;  // as when submitted
         int forwards;   // to another mount's thread, through links

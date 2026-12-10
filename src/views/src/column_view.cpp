@@ -35,8 +35,9 @@ ColumnView::ColumnView(core::EventLoop& loop, core::WorkerPool& pool, fs::Direct
 }
 
 ColumnView::~ColumnView() {
-    // A folder may outlive its columns (held by a rename on its way, when a tab closes): it must
-    // not report to them any more.
+    *alive_ = false;
+    // A folder may outlive its columns (held by a rename on its way, or another view, when a tab
+    // or split pane closes): it must not report to them any more.
     for (const Slot& slot : columns_) {
         slot.column->folder().set_changed_handler(nullptr);
     }
@@ -91,7 +92,11 @@ void ColumnView::zoom(std::size_t index) {
 std::unique_ptr<Column> ColumnView::make_column(std::shared_ptr<Folder> folder) {
     folder->set_order(order_);
     // The folder reports its cursor changes with its own address.
-    folder->set_changed_handler([this, self = folder.get()] { on_cursor_changed(self); });
+    folder->set_changed_handler([this, alive = alive_, self = folder.get()] {
+        if (*alive) {
+            on_cursor_changed(self);
+        }
+    });
     auto column = std::make_unique<Column>(std::move(folder));
     column->set_size(kListSizes.at(list_size_));
     return column;
@@ -332,7 +337,7 @@ void ColumnView::layout() {
 }
 
 bool ColumnView::shows_info() const {
-    if (columns_.empty()) {
+    if (info_pane_ == nullptr || columns_.empty()) {
         return false;
     }
     const Folder& last = columns_.back().column->folder();

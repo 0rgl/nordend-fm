@@ -413,19 +413,43 @@ public:
     // A click on a tab, Ctrl+Tab, Ctrl+Shift+Tab, Alt+1…9.
     void select_tab(std::size_t index);
 
-    [[nodiscard]] std::size_t tab_count() const noexcept { return panes_.size(); }
+    [[nodiscard]] std::size_t tab_count() const noexcept;
 
     [[nodiscard]] std::size_t active_tab() const noexcept { return active_; }
 
-    // Each tab's name: its folder's (Home, Trash, / for the root).
+    // Each tab's name: its folder's (Home, Trash, / for the root), or "A | B" when split.
     [[nodiscard]] std::vector<std::string> tab_titles() const;
 
     [[nodiscard]] TabBar& tab_bar() noexcept { return tab_bar_; }
 
-    // The pane shown (a tab, ROADMAP 9.1): its views, mode and history.
-    [[nodiscard]] Pane& pane() noexcept { return *panes_[active_]; }
+    static constexpr float kMinSplitFraction = 0.2F;
+    static constexpr float kMaxSplitFraction = 0.8F;
+    static constexpr float kDefaultSplitFraction = 0.5F;
 
-    [[nodiscard]] const Pane& pane() const noexcept { return *panes_[active_]; }
+    // F3: opens a second pane on the current folder, or closes the inactive pane (disabled in
+    // --pick).
+    void toggle_split();
+    void close_split();
+    // Tab: moves focus between the primary and secondary panes when split.
+    void switch_pane();
+    // Swaps the left and right panes, keeping focus on the same pane.
+    void swap_panes();
+    // Opens the active pane's folder in the other pane (does nothing if not split).
+    void open_same_in_other_pane();
+    // Opens directory in the other pane, splitting the tab first when needed (disabled in --pick).
+    void open_in_other_pane(const std::filesystem::path& directory);
+    void set_split_fraction(float fraction);
+
+    [[nodiscard]] bool is_split() const noexcept;
+    [[nodiscard]] bool secondary_active() const noexcept;
+    [[nodiscard]] float split_fraction() const noexcept;
+    [[nodiscard]] Pane* inactive_pane() noexcept;
+    [[nodiscard]] const Pane* inactive_pane() const noexcept;
+
+    // The active pane of the active tab: its views, mode and history.
+    [[nodiscard]] Pane& pane() noexcept;
+
+    [[nodiscard]] const Pane& pane() const noexcept;
 
     [[nodiscard]] ColumnView& columns() noexcept { return pane().columns; }
 
@@ -904,27 +928,43 @@ private:
         State::Tab tab;
         std::vector<HistoryStep> history;
         std::size_t here{0};
+        std::vector<HistoryStep> split_history;
+        std::size_t split_here{0};
         std::size_t index{0};
         bool off_disk{false};  // the trash, or inside an archive: no folder on disk to look for
+        bool split_off_disk{false};  // the same for the secondary pane
+    };
+
+    // One tab in the window: a primary pane and an optional secondary pane for split view.
+    struct Tab {
+        std::unique_ptr<Pane> primary{nullptr};
+        std::unique_ptr<Pane> secondary{nullptr};
+        bool secondary_active{false};
+        float split_fraction{kDefaultSplitFraction};
     };
 
     // reopen_tab() once the tab's folder is known to be there.
     void bring_back(ClosedTab closed);
     // close_tab() without the last-tab rule; remember: kept for reopen_tab().
     void remove_tab(std::size_t index, bool remember);
-    // restore_tabs(): the tab numbered serial closes if folder turns out gone (the last one
+    // restore_tabs(): the pane numbered serial closes if folder turns out gone (the last one
     // opens start).
     void drop_if_gone(std::uint64_t serial, const std::filesystem::path& folder,
                       const StartFolder& start);
     [[nodiscard]] Pane* pane_numbered(std::uint64_t serial) const;
+    [[nodiscard]] std::optional<std::pair<std::size_t, bool>> find_pane(std::uint64_t serial) const;
     void show_groups(
         const std::vector<std::pair<std::filesystem::path, std::vector<std::string>>>& groups,
         bool details);
 
-    // What state.toml keeps of pane (state(), close_tab()).
-    [[nodiscard]] State::Tab tab_of(const Pane& pane) const;
-    // The pane shown takes tab's folder, view, cursor and zoom (restore_tabs(), reopen_tab());
-    // window_list and window_grid for a tab written before tabs had a zoom of their own.
+    // What state.toml keeps of a tab or a single pane (state(), close_tab()).
+    [[nodiscard]] State::Tab::Split split_of(const Pane& pane) const;
+    [[nodiscard]] State::Tab tab_of(const Tab& tab) const;
+    // The pane shown takes folder, view, cursor and zoom (restore_tabs(), reopen_tab()).
+    void restore_pane(const std::filesystem::path& folder, Mode mode,
+                      const std::filesystem::path& root, const std::string& cursor,
+                      std::optional<std::size_t> list_size, std::optional<std::int32_t> grid_icon,
+                      std::size_t window_list, std::size_t window_grid);
     void restore_tab(const State::Tab& tab, std::size_t window_list, std::size_t window_grid);
     // The folder pane shows into its history: a new step when it changed (true), else its
     // cursor.
@@ -1108,9 +1148,11 @@ private:
     void update_cursor();
     void view_pointer(const ui::PointerEvent& event, Clock::time_point now);
 
-    // Who gets the pointer: the view, the sidebar or the breadcrumb above the view.
+    // Who gets the pointer: the view, the split divider/info, the sidebar or the breadcrumb.
     enum class Target : std::uint8_t {
         view,
+        split_divider,
+        split_info,
         sidebar,
         breadcrumb,
         path_entry,  // the breadcrumb's row while the path field is open
@@ -1131,6 +1173,26 @@ private:
     void send_pointer(Target target, const ui::PointerEvent& event, Clock::time_point now);
     void draw_view(ui::Renderer& renderer, const ui::Rect& bounds, const theme::Palette& palette,
                    ui::IconSet& icons, Clock::time_point now);
+    static void draw_pane(Pane& target, ui::Renderer& renderer, const ui::Rect& bounds,
+                          const theme::Palette& palette, ui::IconSet& icons, Clock::time_point now);
+    [[nodiscard]] static std::optional<ViewHit> pane_hit(const Pane& target, float x, float y);
+    static void pane_pointer(Pane& target, const ui::PointerEvent& event, Clock::time_point now);
+    [[nodiscard]] static bool pane_animating(const Pane& target);
+    [[nodiscard]] bool pane_loading(const Pane& target) const;
+
+    void activate_pane(bool secondary);
+    void activate_pane_at(float x, float y);
+    void sync_pane_info(Tab& tab) noexcept;
+    void reset_split_drag() noexcept;
+    [[nodiscard]] bool on_split_divider(float x, float y) const;
+    [[nodiscard]] bool on_split_info_edge(float x, float y) const;
+    void split_divider_pointer(const ui::PointerEvent& event);
+    void split_info_pointer(const ui::PointerEvent& event, Clock::time_point now);
+    template <typename Fn>
+    void for_each_pane(const Fn& fn);
+    [[nodiscard]] std::unique_ptr<Pane> make_pane(const Pane* from);
+    [[nodiscard]] static std::string pane_title(const Pane& pane,
+                                                const std::filesystem::path& home);
 
     // The names a command acts on: the selection, else the cursor's entry.
     [[nodiscard]] static std::vector<std::string> targets(const Folder& folder);
@@ -1191,7 +1253,7 @@ private:
     fs::DirectoryWatcher& watcher_;
     std::shared_ptr<const fs::MimeDatabase> mime_;
     // Here, before the window's parts and the transfers: destroyed after them, as the views were.
-    std::vector<std::unique_ptr<Pane>> panes_;
+    std::vector<Tab> tabs_;
     std::size_t active_{0};
     std::vector<ClosedTab> closed_tabs_;  // the last closed at the back
     QuickLook quick_look_;
@@ -1235,6 +1297,21 @@ private:
     std::size_t menu_loads_{0};         // applications and templates being looked for
     std::vector<std::function<void()>> menu_loaders_;  // started once the menu is open
     ui::Rect view_area_{};                             // where the view was last drawn
+    ui::Rect left_pane_area_{};
+    ui::Rect right_pane_area_{};
+    ui::Rect split_info_area_{};
+    float split_divider_x_{-1.0F};
+    float split_info_edge_{-1.0F};
+    bool split_divider_drag_{false};
+    bool split_divider_hover_{false};
+
+    struct SplitInfoDrag {
+        float start_x{0.0F};
+        float start_width{0.0F};
+    };
+
+    std::optional<SplitInfoDrag> split_info_drag_;
+    bool split_info_edge_hover_{false};
     bool info_visible_{true};
     bool sidebar_visible_{true};
     bool show_hidden_{false};

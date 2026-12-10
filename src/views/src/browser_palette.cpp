@@ -211,9 +211,21 @@ std::vector<PaletteItem> Browser::palette_items() {
         command(Command::quick_look, "quick_look",
                 quick_look_.is_open() ? core::tr("Close Quick Look") : core::tr("Quick Look"));
     }
-    if (pane().mode != Mode::columns) {  // the columns always show it
+    if (pane().mode != Mode::columns || is_split()) {  // single-pane columns always show it
         command(Command::toggle_info, "toggle_info",
                 info_visible_ ? core::tr("Hide Info Pane") : core::tr("Show Info Pane"));
+    }
+    if (!pick_) {
+        command(Command::toggle_split, "toggle_split",
+                is_split() ? core::tr("Close Split View") : core::tr("Split View"));
+        if (is_split()) {
+            command(Command::switch_pane, "switch_pane", core::tr("Switch Pane"));
+            add("command:swap_panes", core::tr("Swap Panes"), "", [this] { swap_panes(); });
+            if (folder) {
+                add("command:same_other_pane", core::tr("Open Same Folder in Other Pane"), "",
+                    [this] { open_same_in_other_pane(); });
+            }
+        }
     }
     command(Command::toggle_sidebar, "toggle_sidebar",
             sidebar_visible_ ? core::tr("Hide Sidebar") : core::tr("Show Sidebar"));
@@ -265,12 +277,12 @@ std::vector<PaletteItem> Browser::palette_items() {
     if (!closed_tabs_.empty()) {
         command(Command::reopen_tab, "reopen_tab", core::tr("Reopen Closed Tab"));
     }
-    if (panes_.size() > 1) {
+    if (tabs_.size() > 1) {
         command(Command::close_tab, "close_tab", core::tr("Close Tab"));
         command(Command::next_tab, "next_tab", core::tr("Next Tab"));
         command(Command::previous_tab, "previous_tab", core::tr("Previous Tab"));
         const std::vector<std::string> titles = tab_titles();
-        for (std::size_t i = 0; i < panes_.size(); ++i) {
+        for (std::size_t i = 0; i < tabs_.size(); ++i) {
             if (i == active_) {
                 continue;
             }

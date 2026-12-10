@@ -153,6 +153,8 @@ public:
     // Shows or hides the info pane (Ctrl+I in the browser).
     void set_info_visible(bool visible);
 
+    void set_info_pane(InfoPane* info_pane) noexcept { info_pane_ = info_pane; }
+
     [[nodiscard]] bool info_visible() const noexcept { return info_visible_; }
 
 private:

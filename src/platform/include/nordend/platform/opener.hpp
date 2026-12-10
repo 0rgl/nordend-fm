@@ -14,6 +14,7 @@
 #include "nordend/core/worker_pool.hpp"
 #include "nordend/fs/entry.hpp"
 #include "nordend/fs/mime.hpp"
+#include "nordend/fs/probe_lanes.hpp"
 #include "nordend/fs/scripts.hpp"
 #include "nordend/platform/applications.hpp"
 #include "nordend/platform/desktop_entry.hpp"
@@ -73,10 +74,10 @@ struct AppChoice {
                                                  const fs::MimeDatabase& database);
 
 // Opens files with their default applications (DESIGN, "Apertura dei file"): types and
-// applications are worked out on a worker, the processes start on the loop thread, each with an
+// applications are worked out on a worker, each process starts on its mount's thread with an
 // activation token when one can be had, and what happened is reported in one line.
 //
-// Loop thread only. Must not outlive the loop or the pool.
+// Loop thread only. Must not outlive the loop, the pool or lanes (when given).
 class Opener {
 public:
     // A fresh xdg-activation token for the next process, handed to done (at once with "" when
@@ -89,9 +90,11 @@ public:
     using AskToRun =
         std::function<void(std::filesystem::path program, std::function<void()> allow_and_run)>;
 
+    // lanes: per-mount threads for starting processes off the loop thread; when null, Opener
+    // keeps its own.
     Opener(core::EventLoop& loop, core::WorkerPool& pool,
            std::shared_ptr<const fs::MimeDatabase> database, Environment environment, Report report,
-           TokenRequest token = nullptr);
+           TokenRequest token = nullptr, fs::ProbeLanes* lanes = nullptr);
     ~Opener();
 
     Opener(const Opener&) = delete;
@@ -151,8 +154,10 @@ public:
 
     [[nodiscard]] Launcher& launcher() noexcept { return launcher_; }
 
-    // A plan is being worked out (tests).
-    [[nodiscard]] bool planning() const noexcept { return planning_ > 0; }
+    // A plan is being worked out or a process is still being started (tests).
+    [[nodiscard]] bool planning() const noexcept {
+        return planning_ > 0 || launcher_.starting() > 0;
+    }
 
 private:
     void start(OpenPlan plan);
@@ -166,6 +171,8 @@ private:
     TokenRequest token_;
     AskToRun ask_;
     bool programs_{true};
+    std::unique_ptr<fs::ProbeLanes> owned_lanes_;
+    fs::ProbeLanes* lanes_{nullptr};
     Launcher launcher_;
     std::size_t planning_{0};
     // False once destroyed: plans and tokens still on their way find out here.

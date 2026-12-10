@@ -4,6 +4,25 @@ Work log, newest first. Each entry: what was done, decisions, measurements, open
 
 ---
 
+## 2026-12-10 — Starting programs off the loop thread
+
+**Done**
+- `Launcher::spawn` with a `fs::ProbeLanes` now runs `core::spawn` on the thread of the working
+  directory's mount (or the program's mount when the directory is empty or on `/` while the
+  program is a path on another mount). Previously `Opener::start_one` called `Launcher::spawn`
+  on the loop thread, so `posix_spawn` or `clone(CLONE_VFORK)` waited in the kernel for the
+  child's `chdir` and `execve` and froze the window when the folder or binary sat on a dead
+  network share.
+- `Opener` shares `DirectoryWatcher`'s `ProbeLanes` in `main.cpp` (and keeps its own when none is
+  passed). `Launcher` builds the child environment on the loop thread, hands the spawned `pidfd`
+  back in a reference-counted RAII wrapper so a late completion after `~Launcher()` or
+  `~ProbeLanes()` closes it instead of leaking, and cancels queued starts on destruction.
+- `Opener::run_action` now runs `find_program` and `in_terminal` off the loop thread too (on
+  `ProbeLanes` when the command is a path, on the worker pool when looked up in `PATH`), so a
+  custom action pointing at a stalled mount cannot block the window before spawning either.
+
+---
+
 ## 2026-12-09 — Nordend 0.15.1
 
 **Done**

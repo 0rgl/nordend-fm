@@ -73,6 +73,9 @@ public:
     // Whether it has an inotify instance, so that its watches follow changes.
     [[nodiscard]] bool following() const noexcept { return fd_ >= 0; }
 
+    // The per-mount threads shared with other callers that look at paths off the loop thread.
+    [[nodiscard]] ProbeLanes& probes() noexcept { return *probes_; }
+
 private:
     struct Subscriber {
         WatchId id;

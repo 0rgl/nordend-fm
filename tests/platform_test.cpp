@@ -3,6 +3,8 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <future>
+#include <memory>
 #include <optional>
 #include <span>
 #include <sstream>
@@ -19,6 +21,7 @@
 #include "nordend/core/worker_pool.hpp"
 #include "nordend/fs/entry.hpp"
 #include "nordend/fs/mime.hpp"
+#include "nordend/fs/probe_lanes.hpp"
 #include "nordend/fs/scripts.hpp"
 #include "nordend/platform/applications.hpp"
 #include "nordend/platform/desktop_entry.hpp"
@@ -27,9 +30,11 @@
 #include "nordend/platform/opener.hpp"
 #include "temp_dir.hpp"
 
+using nordend::core::CancelToken;
 using nordend::core::EventLoop;
 using nordend::core::WorkerPool;
 using nordend::fs::MimeDatabase;
+using nordend::fs::ProbeLanes;
 using nordend::platform::Applications;
 using nordend::platform::DesktopEntry;
 using nordend::platform::Environment;
@@ -650,7 +655,9 @@ TEST_CASE("opener: a script runs as Nautilus runs one (issue #26)") {
         [&](const std::string& message, bool error) { reports.emplace_back(message, error); }};
     const nordend::fs::Script resize{.label = "Photos › resize", .path = script};
     opener.run_script(resize, {photos / "a.jpg", photos / "b c.jpg"}, photos);
-    REQUIRE(run_until(loop, [&] { return opener.launcher().running() == 0 && fs::exists(log); }));
+    REQUIRE(run_until(loop, [&] {
+        return !opener.planning() && opener.launcher().running() == 0 && fs::exists(log);
+    }));
     REQUIRE(reports.size() == 1);
     CHECK(reports[0] == std::pair<std::string, bool>{"resize: 2 items…", false});
     const std::string uri = nordend::core::file_uri(photos);
@@ -662,7 +669,9 @@ TEST_CASE("opener: a script runs as Nautilus runs one (issue #26)") {
     fs::remove(log);
     reports.clear();
     opener.run_script(resize, {}, photos);
-    REQUIRE(run_until(loop, [&] { return opener.launcher().running() == 0 && fs::exists(log); }));
+    REQUIRE(run_until(loop, [&] {
+        return !opener.planning() && opener.launcher().running() == 0 && fs::exists(log);
+    }));
     CHECK(reports[0] == std::pair<std::string, bool>{"resize…", false});
     CHECK(read_file(log) == photos.string() + "\npaths uris here " + uri + "\n");
 }
@@ -685,7 +694,9 @@ TEST_CASE("opener: an action runs in the folder shown, in a terminal when asked,
     action.name = "Extract Here";
     action.exec = {"tool", "-x", "%F"};
     opener.run_action(action, {photos / "a.zip", photos / "b c.zip"}, photos);
-    REQUIRE(run_until(loop, [&] { return opener.launcher().running() == 0 && fs::exists(log); }));
+    REQUIRE(run_until(loop, [&] {
+        return !opener.planning() && opener.launcher().running() == 0 && fs::exists(log);
+    }));
     REQUIRE(reports.size() == 1);
     CHECK(reports[0] == std::pair<std::string, bool>{"Extract Here: 2 items…", false});
     CHECK(read_file(log) == photos.string() + "\n-x\n" + photos.string() + "/a.zip\n" +
@@ -695,6 +706,7 @@ TEST_CASE("opener: an action runs in the folder shown, in a terminal when asked,
     reports.clear();
     action.exec = {"nordend-no-such-tool", "%F"};
     opener.run_action(action, {photos / "a.zip"}, photos);
+    REQUIRE(run_until(loop, [&] { return !reports.empty() && !opener.planning(); }));
     REQUIRE(reports.size() == 1);
     CHECK(reports[0] ==
           std::pair<std::string, bool>{"Extract Here: nordend-no-such-tool was not found", true});
@@ -711,6 +723,7 @@ TEST_CASE("opener: an action runs in the folder shown, in a terminal when asked,
     action.exec = {"tool", "%F"};
     action.terminal = true;
     opener.run_action(action, {photos / "a.zip"}, photos);
+    REQUIRE(run_until(loop, [&] { return !reports.empty() && !opener.planning(); }));
     REQUIRE(reports.size() == 1);
     CHECK(reports[0].second);
     CHECK(reports[0].first.starts_with("No terminal to run Extract Here in"));
@@ -718,7 +731,235 @@ TEST_CASE("opener: an action runs in the folder shown, in a terminal when asked,
     sys.program("foot", R"({ pwd; for a in "$@"; do echo "$a"; done; } > )" + log.string() + "\n");
     reports.clear();
     opener.run_action(action, {photos / "a.zip"}, photos);
-    REQUIRE(run_until(loop, [&] { return opener.launcher().running() == 0 && fs::exists(log); }));
+    REQUIRE(run_until(loop, [&] {
+        return !opener.planning() && opener.launcher().running() == 0 && fs::exists(log);
+    }));
     CHECK(read_file(log) == photos.string() + "\n--\n" + (sys.dir.path / "bin" / "tool").string() +
                                 "\n" + photos.string() + "/a.zip\n");
+}
+
+TEST_CASE("launcher: async spawn on ProbeLanes isolates a stalled mount and handles errors") {
+    TempDir dir;
+    const fs::path dead = dir.path / "dead";
+    const fs::path local = dir.path / "local";
+    fs::create_directories(dead);
+    fs::create_directories(local);
+    const fs::path mountinfo = dir.write("mountinfo",
+                                         "22 1 0:21 / / rw,relatime - ext4 /dev/a rw\n"
+                                         "40 22 0:40 / " +
+                                             dead.string() + " rw,relatime - nfs4 host:/x rw\n");
+    const fs::path dead_tool = dir.write(
+        "dead/tool", "#!/bin/sh\necho ran > " + (local / "from_dead_tool").string() + "\n");
+    fs::permissions(dead_tool, fs::perms::owner_all);
+
+    EventLoop loop;
+    ProbeLanes lanes{loop, mountinfo};
+    Launcher launcher{loop};
+
+    // Normal run: environment, working directory, empty signal mask, exit code.
+    std::optional<std::error_code> started;
+    std::optional<Launcher::Exit> exit;
+    const std::vector<std::string> env{"NORDEND_TEST_VAR=async"};
+    launcher.spawn(
+        lanes,
+        {"sh", "-c",
+         "echo \"$NORDEND_TEST_VAR $(pwd)\" > out; "
+         "grep SigBlk /proc/self/status >> out; exit 3"},
+        local, env, [&](std::error_code e) { started = e; }, [&](Launcher::Exit e) { exit = e; });
+    CHECK(launcher.starting() == 1);
+    REQUIRE(run_until(loop, [&] { return exit.has_value(); }));
+    CHECK(started == std::error_code{});
+    CHECK(exit.value_or(Launcher::Exit{}).status == 3);
+    CHECK(launcher.starting() == 0);
+    CHECK(launcher.running() == 0);
+    CHECK(read_file(local / "out") == "async " + local.string() + "\nSigBlk:\t0000000000000000\n");
+
+    // Errors: missing program and empty argv.
+    started.reset();
+    bool exited = false;
+    launcher.spawn(
+        lanes, {"nordend-no-such-program"}, local, {}, [&](std::error_code e) { started = e; },
+        [&](Launcher::Exit /*e*/) { exited = true; });
+    REQUIRE(run_until(loop, [&] { return started.has_value(); }));
+    CHECK(started == std::make_error_code(std::errc::no_such_file_or_directory));
+    CHECK_FALSE(exited);
+    CHECK(launcher.starting() == 0);
+    CHECK(launcher.running() == 0);
+
+    started.reset();
+    launcher.spawn(
+        lanes, {}, local, {}, [&](std::error_code e) { started = e; },
+        [&](Launcher::Exit /*e*/) { exited = true; });
+    CHECK(started == std::make_error_code(std::errc::invalid_argument));
+    CHECK_FALSE(exited);
+
+    // Stall the dead mount's lane: spawns in dead or of a program on dead wait there, while a
+    // local spawn runs right away.
+    std::promise<void> gate;
+    const std::shared_future<void> ready = gate.get_future().share();
+    lanes.submit(
+        dead,
+        [ready](const CancelToken& /*token*/) {
+            ready.wait();
+            return 0;
+        },
+        [](int /*value*/) {});
+
+    bool dead_dir_done = false;
+    bool dead_prog_done = false;
+    bool local_done = false;
+    launcher.spawn(
+        lanes, {"sh", "-c", "pwd > out"}, dead, {}, [](std::error_code /*e*/) {},
+        [&](Launcher::Exit /*e*/) { dead_dir_done = true; });
+    launcher.spawn(
+        lanes, {dead_tool.string()}, local, {}, [](std::error_code /*e*/) {},
+        [&](Launcher::Exit /*e*/) { dead_prog_done = true; });
+    launcher.spawn(
+        lanes, {"sh", "-c", "pwd > local_out"}, local, {}, [](std::error_code /*e*/) {},
+        [&](Launcher::Exit /*e*/) { local_done = true; });
+    REQUIRE(run_until(loop, [&] { return local_done; }));
+    CHECK_FALSE(dead_dir_done);
+    CHECK_FALSE(dead_prog_done);
+    CHECK(read_file(local / "local_out") == local.string() + "\n");
+
+    gate.set_value();
+    REQUIRE(run_until(loop, [&] { return dead_dir_done && dead_prog_done; }));
+    CHECK(read_file(dead / "out") == dead.string() + "\n");
+    CHECK(read_file(local / "from_dead_tool") == "ran\n");
+    CHECK(launcher.starting() == 0);
+    CHECK(launcher.running() == 0);
+}
+
+TEST_CASE("launcher: destroying a launcher cancels queued spawns and closes late pidfds") {
+    TempDir dir;
+    const fs::path dead = dir.path / "dead";
+    fs::create_directories(dead);
+    const fs::path mountinfo = dir.write("mountinfo",
+                                         "22 1 0:21 / / rw,relatime - ext4 /dev/a rw\n"
+                                         "40 22 0:40 / " +
+                                             dead.string() + " rw,relatime - nfs4 host:/x rw\n");
+
+    EventLoop loop;
+    ProbeLanes lanes{loop, mountinfo};
+    std::promise<void> gate;
+    const std::shared_future<void> ready = gate.get_future().share();
+    bool gate_done = false;
+    lanes.submit(
+        dead,
+        [ready](const CancelToken& /*token*/) {
+            ready.wait();
+            return 0;
+        },
+        [&](int /*value*/) { gate_done = true; });
+
+    bool called = false;
+    const fs::path marker = dir.path / "should_not_exist";
+    auto launcher = std::make_unique<Launcher>(loop);
+    launcher->spawn(
+        lanes, {"sh", "-c", "echo x > " + marker.string()}, dead, {},
+        [&](std::error_code /*e*/) { called = true; },
+        [&](Launcher::Exit /*e*/) { called = true; });
+    const auto before = std::chrono::steady_clock::now();
+    launcher.reset();
+    CHECK(std::chrono::steady_clock::now() - before < 1s);
+    gate.set_value();
+    REQUIRE(run_until(loop, [&] { return gate_done; }));
+    CHECK_FALSE(called);
+    CHECK_FALSE(fs::exists(marker));
+
+    // A spawn that finished on its lane after ~Launcher() must not leak its pidfd.
+    const auto open_fds = [] {
+        std::size_t count = 0;
+        for (const auto& entry : fs::directory_iterator("/proc/self/fd")) {
+            static_cast<void>(entry);
+            ++count;
+        }
+        return count;
+    };
+    const std::size_t baseline = open_fds();
+    bool drained = false;
+    {
+        Launcher transient{loop};
+        transient.spawn(
+            lanes, {"sh", "-c", "exit 0"}, dir.path, {},
+            [&](std::error_code /*e*/) { called = true; },
+            [&](Launcher::Exit /*e*/) { called = true; });
+        // A second job on the same FIFO lane runs only after run_spawn has opened the pidfd and
+        // posted its result to loop (which has not run yet).
+        std::promise<void> spawned;
+        lanes.submit(
+            dir.path,
+            [&spawned](const CancelToken& /*token*/) {
+                spawned.set_value();
+                return 0;
+            },
+            [&](int /*value*/) { drained = true; });
+        spawned.get_future().wait();
+    }
+    REQUIRE(run_until(loop, [&] { return drained; }));
+    CHECK_FALSE(called);
+    CHECK(open_fds() == baseline);
+}
+
+TEST_CASE("opener: run_action with a path on a stalled mount does not stall other actions") {
+    System sys;
+    const fs::path dead = sys.dir.path / "dead";
+    const fs::path photos = sys.dir.path / "photos";
+    fs::create_directories(dead);
+    fs::create_directories(photos);
+    const fs::path mountinfo =
+        sys.dir.write("mountinfo",
+                      "22 1 0:21 / / rw,relatime - ext4 /dev/a rw\n"
+                      "40 22 0:40 / " +
+                          dead.string() + " rw,relatime - nfs4 host:/x rw\n");
+    const fs::path dead_log = sys.dir.path / "dead_log";
+    const fs::path local_log = sys.dir.path / "local_log";
+    const fs::path dead_tool =
+        sys.dir.write("dead/tool", "#!/bin/sh\necho dead > " + dead_log.string() + "\n");
+    fs::permissions(dead_tool, fs::perms::owner_all);
+    sys.program("tool", "echo local > " + local_log.string() + "\n");
+
+    EventLoop loop;
+    WorkerPool pool{loop, 2};
+    ProbeLanes lanes{loop, mountinfo};
+    std::vector<std::pair<std::string, bool>> reports;
+    Opener opener{
+        loop,
+        pool,
+        sys.mime,
+        sys.environment,
+        [&](const std::string& message, bool error) { reports.emplace_back(message, error); },
+        nullptr,
+        &lanes};
+
+    std::promise<void> gate;
+    const std::shared_future<void> ready = gate.get_future().share();
+    lanes.submit(
+        dead,
+        [ready](const CancelToken& /*token*/) {
+            ready.wait();
+            return 0;
+        },
+        [](int /*value*/) {});
+
+    nordend::core::Config::Action dead_action;
+    dead_action.name = "Dead Tool";
+    dead_action.exec = {dead_tool.string(), "%F"};
+    opener.run_action(dead_action, {photos / "a.jpg"}, photos);
+
+    nordend::core::Config::Action local_action;
+    local_action.name = "Local Tool";
+    local_action.exec = {"tool", "%F"};
+    opener.run_action(local_action, {photos / "a.jpg"}, photos);
+
+    REQUIRE(run_until(loop, [&] { return fs::exists(local_log) && reports.size() == 1; }));
+    CHECK(reports[0] == std::pair<std::string, bool>{"Local Tool: a.jpg…", false});
+    CHECK_FALSE(fs::exists(dead_log));
+
+    gate.set_value();
+    REQUIRE(run_until(loop, [&] {
+        return fs::exists(dead_log) && !opener.planning() && opener.launcher().running() == 0;
+    }));
+    CHECK(read_file(dead_log) == "dead\n");
+    CHECK(read_file(local_log) == "local\n");
 }

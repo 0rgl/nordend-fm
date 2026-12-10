@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Nordend\n"
 "Report-Msgid-Bugs-To: https://github.com/0rgl/nordend-fm/issues\n"
-"POT-Creation-Date: 2026-12-08 20:38+0100\n"
+"POT-Creation-Date: 2026-12-08 22:40+0100\n"
 "PO-Revision-Date: 2026-11-30 13:51+0100\n"
 "Last-Translator: Nordend\n"
 "Language-Team: Nordend\n"
@@ -38,11 +38,11 @@ msgstr "Escolher ficheiros"
 msgid "Choose a File"
 msgstr "Escolher um ficheiro"
 
-#: src/app/main.cpp:1055
+#: src/app/main.cpp:1056
 msgid "Choose Folder"
 msgstr "Escolher pasta"
 
-#: src/app/main.cpp:1057
+#: src/app/main.cpp:1058
 msgid "The folder chooser could not start"
 msgstr "Não foi possível iniciar o seletor de pastas"
 
@@ -106,7 +106,7 @@ msgid "the file could not be read"
 msgstr "não foi possível ler o ficheiro"
 
 #: src/formats/archive/src/stream.cpp:162 src/fs/src/compress.cpp:155
-#: src/isolate/src/helper_main.cpp:197 src/views/src/quick_look.cpp:81
+#: src/isolate/src/helper_main.cpp:205 src/views/src/quick_look.cpp:81
 msgid "out of memory"
 msgstr "memória insuficiente"
 
@@ -583,7 +583,7 @@ msgstr "o arquivo está danificado: {}"
 msgid "{}: not in the archive"
 msgstr "{}: não está no arquivo"
 
-#: src/fs/src/extract.cpp:358 src/fs/src/transfer.cpp:1439
+#: src/fs/src/extract.cpp:358 src/fs/src/transfer.cpp:1599
 #, c++-format
 msgid "Not enough space: {} needed, {} free"
 msgstr "Espaço insuficiente: são necessários {}, há {} livres"
@@ -701,57 +701,57 @@ msgstr "Lixo"
 msgid "File system"
 msgstr "Sistema de ficheiros"
 
-#: src/fs/src/transfer.cpp:785 src/fs/src/transfer.cpp:794
+#: src/fs/src/transfer.cpp:942 src/fs/src/transfer.cpp:951
 msgid "changed while being copied"
 msgstr "foi alterado durante a cópia"
 
-#: src/fs/src/transfer.cpp:934 src/fs/src/transfer.cpp:1019
-#: src/fs/src/transfer.cpp:1241
+#: src/fs/src/transfer.cpp:1094 src/fs/src/transfer.cpp:1179
+#: src/fs/src/transfer.cpp:1401
 msgid "a disk is mounted there: not moved"
 msgstr "há um disco montado aí: não movido"
 
-#: src/fs/src/transfer.cpp:941
+#: src/fs/src/transfer.cpp:1101
 #, c++-format
 msgid "it is on a disk mounted at {}: not moved"
 msgstr "está num disco montado em {}: não movido"
 
-#: src/fs/src/transfer.cpp:943
+#: src/fs/src/transfer.cpp:1103
 #, c++-format
 msgid "a disk is mounted in {} ({}): not moved"
 msgstr "há um disco montado em {} ({}): não movido"
 
-#: src/fs/src/transfer.cpp:953
+#: src/fs/src/transfer.cpp:1113
 msgid "a folder inside a copy: not expected here"
 msgstr "uma pasta dentro de uma cópia: não esperada aqui"
 
-#: src/fs/src/transfer.cpp:1039 src/fs/src/transfer.cpp:1328
+#: src/fs/src/transfer.cpp:1199 src/fs/src/transfer.cpp:1488
 msgid "a special file (device, socket, pipe): not copied"
 msgstr "um ficheiro especial (dispositivo, socket, canal): não copiado"
 
-#: src/fs/src/transfer.cpp:1293
+#: src/fs/src/transfer.cpp:1453
 msgid "a file has its name; a folder does not replace a file"
 msgstr "um ficheiro tem esse nome; uma pasta não substitui um ficheiro"
 
-#: src/fs/src/transfer.cpp:1294
+#: src/fs/src/transfer.cpp:1454
 msgid "a folder has its name; a file does not replace a folder"
 msgstr "uma pasta tem esse nome; um ficheiro não substitui uma pasta"
 
-#: src/fs/src/transfer.cpp:1347
+#: src/fs/src/transfer.cpp:1507
 #, c++-format
 msgid "{} is not a folder"
 msgstr "{} não é uma pasta"
 
-#: src/fs/src/transfer.cpp:1370
+#: src/fs/src/transfer.cpp:1530
 #, c++-format
 msgid "Cannot move {} into itself"
 msgstr "Não é possível mover {} para dentro de si próprio"
 
-#: src/fs/src/transfer.cpp:1371
+#: src/fs/src/transfer.cpp:1531
 #, c++-format
 msgid "Cannot copy {} into itself"
 msgstr "Não é possível copiar {} para dentro de si próprio"
 
-#: src/fs/src/transfer.cpp:1398
+#: src/fs/src/transfer.cpp:1558
 #, c++-format
 msgid ""
 "“{}” cannot be moved to another disk: a disk is mounted at its sidecar “{}”. "
@@ -760,7 +760,7 @@ msgstr ""
 "Não é possível mover “{}” para outro disco: há um disco montado no seu "
 "ficheiro auxiliar “{}”. Desmonte-o primeiro."
 
-#: src/fs/src/transfer.cpp:1403
+#: src/fs/src/transfer.cpp:1563
 #, c++-format
 msgid ""
 "“{}” cannot be moved to another disk: a disk is mounted there. Unmount it "
@@ -769,7 +769,7 @@ msgstr ""
 "Não é possível mover “{}” para outro disco: há um disco montado aí. Desmonte-"
 "o primeiro."
 
-#: src/fs/src/transfer.cpp:1408
+#: src/fs/src/transfer.cpp:1568
 #, c++-format
 msgid ""
 "“{}” cannot be moved to another disk: a disk is mounted in it ({}). Unmount "
@@ -778,7 +778,7 @@ msgstr ""
 "Não é possível mover “{}” para outro disco: tem um disco montado dentro "
 "({}). Desmonte-o primeiro."
 
-#: src/fs/src/transfer.cpp:1479 src/views/src/format.cpp:16
+#: src/fs/src/transfer.cpp:1639 src/views/src/format.cpp:16
 #, c++-format
 msgid "{} byte"
 msgid_plural "{} bytes"
@@ -825,61 +825,61 @@ msgstr ""
 msgid "{}: a folder is not replaced; keep both or skip"
 msgstr "{}: uma pasta não é substituída; mantenha ambas ou ignore"
 
-#: src/isolate/src/helper_main.cpp:185
+#: src/isolate/src/helper_main.cpp:193
 msgid "its list is too large"
 msgstr "a lista é demasiado grande"
 
-#: src/isolate/src/helper_main.cpp:232
+#: src/isolate/src/helper_main.cpp:240
 msgid "not an entry"
 msgstr "não é uma entrada"
 
-#: src/isolate/src/helpers.cpp:325
+#: src/isolate/src/helpers.cpp:317
 #, c++-format
 msgid "the preview helper took longer than {} ms"
 msgstr "o auxiliar de pré-visualização demorou mais de {} ms"
 
-#: src/isolate/src/helpers.cpp:330
+#: src/isolate/src/helpers.cpp:322
 msgid "the preview helper stopped"
 msgstr "o auxiliar de pré-visualização parou"
 
-#: src/isolate/src/helpers.cpp:353 src/isolate/src/helpers.cpp:741
+#: src/isolate/src/helpers.cpp:345 src/isolate/src/helpers.cpp:733
 msgid "the preview helper could not start"
 msgstr "o auxiliar de pré-visualização não conseguiu iniciar"
 
-#: src/isolate/src/helpers.cpp:360
+#: src/isolate/src/helpers.cpp:352
 msgid "nordend-preview not found"
 msgstr "nordend-preview não foi encontrado"
 
-#: src/isolate/src/helpers.cpp:361
+#: src/isolate/src/helpers.cpp:353
 #, c++-format
 msgid "the preview helper could not start: {}"
 msgstr "o auxiliar de pré-visualização não conseguiu iniciar: {}"
 
-#: src/isolate/src/helpers.cpp:387
+#: src/isolate/src/helpers.cpp:379
 msgid "the preview helper could not set up its sandbox"
 msgstr "o auxiliar de pré-visualização não conseguiu preparar a sua sandbox"
 
-#: src/isolate/src/helpers.cpp:458 src/isolate/src/helpers.cpp:464
-#: src/isolate/src/helpers.cpp:509 src/isolate/src/helpers.cpp:533
-#: src/isolate/src/helpers.cpp:543 src/isolate/src/helpers.cpp:635
-#: src/isolate/src/helpers.cpp:645 src/isolate/src/helpers.cpp:685
-#: src/isolate/src/helpers.cpp:693
+#: src/isolate/src/helpers.cpp:450 src/isolate/src/helpers.cpp:456
+#: src/isolate/src/helpers.cpp:501 src/isolate/src/helpers.cpp:525
+#: src/isolate/src/helpers.cpp:535 src/isolate/src/helpers.cpp:627
+#: src/isolate/src/helpers.cpp:637 src/isolate/src/helpers.cpp:677
+#: src/isolate/src/helpers.cpp:685
 msgid "the preview helper said something else"
 msgstr "o auxiliar de pré-visualização respondeu outra coisa"
 
-#: src/isolate/src/helpers.cpp:480
+#: src/isolate/src/helpers.cpp:472
 msgid "the preview helper's pixels are wrong"
 msgstr "os píxeis do auxiliar de pré-visualização estão incorretos"
 
-#: src/isolate/src/helpers.cpp:572
+#: src/isolate/src/helpers.cpp:564
 msgid "the preview helper's text is wrong"
 msgstr "o texto do auxiliar de pré-visualização está incorreto"
 
-#: src/isolate/src/helpers.cpp:660
+#: src/isolate/src/helpers.cpp:652
 msgid "the preview helper's list is wrong"
 msgstr "a lista do auxiliar de pré-visualização está incorreta"
 
-#: src/isolate/src/helpers.cpp:820
+#: src/isolate/src/helpers.cpp:812
 msgid "not the size the archive says"
 msgstr "não tem o tamanho que o arquivo indica"
 
@@ -946,78 +946,78 @@ msgstr "{} não está instalado"
 msgid "{} has an Exec line Nordend cannot read"
 msgstr "{} tem uma linha Exec que o Nordend não consegue ler"
 
-#: src/platform/src/opener.cpp:114 src/platform/src/opener.cpp:404
+#: src/platform/src/opener.cpp:114 src/platform/src/opener.cpp:427
 #, c++-format
 msgid "No terminal to run {} in: set terminal.program in config.toml"
 msgstr ""
 "Não há terminal onde executar {}: defina terminal.program em config.toml"
 
-#: src/platform/src/opener.cpp:202
+#: src/platform/src/opener.cpp:204
 #, c++-format
 msgid "“{}” is on a disk that does not let programs run"
 msgstr "“{}” está num disco que não permite executar programas"
 
-#: src/platform/src/opener.cpp:269
+#: src/platform/src/opener.cpp:271
 #, c++-format
 msgid "“{}” still cannot run"
 msgstr "“{}” continua sem poder ser executado"
 
-#: src/platform/src/opener.cpp:270
+#: src/platform/src/opener.cpp:272
 #, c++-format
 msgid "Could not allow it to run: {}"
 msgstr "Não foi possível permitir a sua execução: {}"
 
-#: src/platform/src/opener.cpp:302
+#: src/platform/src/opener.cpp:304
 msgid "No terminal found: set terminal.program in config.toml"
 msgstr "Nenhum terminal encontrado: defina terminal.program em config.toml"
 
-#: src/platform/src/opener.cpp:334
+#: src/platform/src/opener.cpp:336
 #, c++-format
 msgid "{} more program is not allowed to run"
 msgid_plural "{} more programs are not allowed to run"
 msgstr[0] "Mais {} programa não tem permissão para ser executado"
 msgstr[1] "Mais {} programas não têm permissão para ser executados"
 
-#: src/platform/src/opener.cpp:347
+#: src/platform/src/opener.cpp:349
 #, c++-format
 msgid "“{}” is a program but is not allowed to run"
 msgstr "“{}” é um programa, mas não tem permissão para ser executado"
 
-#: src/platform/src/opener.cpp:355
+#: src/platform/src/opener.cpp:357
 msgid "Nothing to open"
 msgstr "Nada para abrir"
 
-#: src/platform/src/opener.cpp:388
+#: src/platform/src/opener.cpp:392
 #, c++-format
 msgid "{}: no command to run"
 msgstr "{}: não há nenhum comando para executar"
 
-#: src/platform/src/opener.cpp:395
+#: src/platform/src/opener.cpp:414
 #, c++-format
 msgid "{}: {} was not found"
 msgstr "{}: {} não foi encontrado"
 
-#: src/platform/src/opener.cpp:422 src/platform/src/opener.cpp:435
+#: src/platform/src/opener.cpp:443 src/platform/src/opener.cpp:474
 #, c++-format
 msgid "{}: {} item…"
 msgid_plural "{}: {} items…"
 msgstr[0] "{}: {} item…"
 msgstr[1] "{}: {} itens…"
 
-#: src/platform/src/opener.cpp:466
+#: src/platform/src/opener.cpp:502
+#, c++-format
+msgid "Could not start {}: {}"
+msgstr "Não foi possível iniciar {}: {}"
+
+#: src/platform/src/opener.cpp:510
 #, c++-format
 msgid "{} was stopped by signal {}"
 msgstr "{} foi parado pelo sinal {}"
 
-#: src/platform/src/opener.cpp:467
+#: src/platform/src/opener.cpp:511
 #, c++-format
 msgid "{} quit at once with status {}"
 msgstr "{} terminou logo com o estado {}"
-
-#: src/platform/src/opener.cpp:471
-#, c++-format
-msgid "Could not start {}: {}"
-msgstr "Não foi possível iniciar {}: {}"
 
 #: src/platform/src/udisks.cpp:115 src/platform/src/volumes.cpp:148
 msgid "in use"
@@ -1929,13 +1929,13 @@ msgstr "Nome"
 #: src/views/src/browser.cpp:3690 src/views/src/details_view.cpp:36
 #: src/views/src/info_pane.cpp:346 src/views/src/info_pane.cpp:349
 #: src/views/src/info_pane.cpp:468 src/views/src/info_pane.cpp:475
-#: src/views/src/quick_look.cpp:898 src/views/src/quick_look.cpp:957
+#: src/views/src/quick_look.cpp:902 src/views/src/quick_look.cpp:961
 msgid "Size"
 msgstr "Tamanho"
 
 #: src/views/src/browser.cpp:3693 src/views/src/details_view.cpp:37
-#: src/views/src/info_pane.cpp:501 src/views/src/quick_look.cpp:902
-#: src/views/src/quick_look.cpp:962
+#: src/views/src/info_pane.cpp:501 src/views/src/quick_look.cpp:906
+#: src/views/src/quick_look.cpp:966
 msgid "Modified"
 msgstr "Modificação"
 
@@ -2697,12 +2697,12 @@ msgid "INFORMATION"
 msgstr "INFORMAÇÕES"
 
 #: src/views/src/info_pane.cpp:460 src/views/src/info_pane.cpp:463
-#: src/views/src/quick_look.cpp:900
+#: src/views/src/quick_look.cpp:904
 msgid "Items"
 msgstr "Itens"
 
 #: src/views/src/info_pane.cpp:471 src/views/src/info_pane.cpp:483
-#: src/views/src/quick_look.cpp:958
+#: src/views/src/quick_look.cpp:962
 msgid "Contains"
 msgstr "Conteúdo"
 
@@ -2710,15 +2710,15 @@ msgstr "Conteúdo"
 msgid "Compressed"
 msgstr "Comprimido"
 
-#: src/views/src/info_pane.cpp:484 src/views/src/quick_look.cpp:959
+#: src/views/src/info_pane.cpp:484 src/views/src/quick_look.cpp:963
 msgid "Unpacked"
 msgstr "Descomprimido"
 
-#: src/views/src/info_pane.cpp:485 src/views/src/quick_look.cpp:960
+#: src/views/src/info_pane.cpp:485 src/views/src/quick_look.cpp:964
 msgid "Encrypted"
 msgstr "Cifrado"
 
-#: src/views/src/info_pane.cpp:486 src/views/src/quick_look.cpp:961
+#: src/views/src/info_pane.cpp:486 src/views/src/quick_look.cpp:965
 msgid "Not readable yet"
 msgstr "Ainda não legível"
 
@@ -2795,11 +2795,11 @@ msgstr "Mais detalhes"
 msgid "MORE"
 msgstr "MAIS"
 
-#: src/views/src/info_pane.cpp:541 src/views/src/quick_look.cpp:904
+#: src/views/src/info_pane.cpp:541 src/views/src/quick_look.cpp:908
 msgid "Permissions"
 msgstr "Permissões"
 
-#: src/views/src/info_pane.cpp:543 src/views/src/quick_look.cpp:907
+#: src/views/src/info_pane.cpp:543 src/views/src/quick_look.cpp:911
 msgid "Owner"
 msgstr "Proprietário"
 
@@ -2807,7 +2807,7 @@ msgstr "Proprietário"
 msgid "Location"
 msgstr "Localização"
 
-#: src/views/src/info_pane.cpp:546 src/views/src/quick_look.cpp:910
+#: src/views/src/info_pane.cpp:546 src/views/src/quick_look.cpp:914
 msgid "Link to"
 msgstr "Ligação para"
 
@@ -2860,32 +2860,32 @@ msgstr "demasiado grande para mostrar a partir de dentro do arquivo"
 
 #. TRANSLATORS: after a language name in a caption ("JavaScript (minified)"); keep the
 #. space in front
-#: src/views/src/quick_look.cpp:861
+#: src/views/src/quick_look.cpp:865
 msgid " (minified)"
 msgstr " (minificado)"
 
-#: src/views/src/quick_look.cpp:871
+#: src/views/src/quick_look.cpp:875
 #, c++-format
 msgid "last {} line"
 msgid_plural "last {} lines"
 msgstr[0] "última {} linha"
 msgstr[1] "últimas {} linhas"
 
-#: src/views/src/quick_look.cpp:873
+#: src/views/src/quick_look.cpp:877
 #, c++-format
 msgid "first {} line"
 msgid_plural "first {} lines"
 msgstr[0] "primeira {} linha"
 msgstr[1] "primeiras {} linhas"
 
-#: src/views/src/quick_look.cpp:875
+#: src/views/src/quick_look.cpp:879
 #, c++-format
 msgid "{} line"
 msgid_plural "{} lines"
 msgstr[0] "{} linha"
 msgstr[1] "{} linhas"
 
-#: src/views/src/quick_look.cpp:1029
+#: src/views/src/quick_look.cpp:1033
 #, c++-format
 msgid "and {} more"
 msgstr "e mais {}"
@@ -3348,7 +3348,7 @@ msgstr "Selecionar o texto de um ficheiro de texto (ou arrastar sobre ele)"
 msgid "Copy the text selected"
 msgstr "Copiar o texto selecionado"
 
-#: src/views/src/shortcuts_overlay.cpp:255
+#: src/views/src/shortcuts_overlay.cpp:259
 msgid "Keyboard shortcuts"
 msgstr "Atalhos de teclado"
 

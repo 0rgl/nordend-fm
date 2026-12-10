@@ -955,7 +955,8 @@ int main(int argc, char** argv) {
                 [&](std::function<void(std::string)> done) {
                     activation.request(display.seat(), seat.input_serial(), window.surface(),
                                        std::move(done));
-                });
+                },
+                &watcher.probes());
             opener->set_programs(config.open.programs);
             if (!pick) {
                 columns->set_per_folder(config.view.per_folder);

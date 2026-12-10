@@ -161,12 +161,14 @@ std::vector<AppChoice> choices_for(std::string_view mime, const Applications& ap
 
 Opener::Opener(core::EventLoop& loop, core::WorkerPool& pool,
                std::shared_ptr<const fs::MimeDatabase> database, Environment environment,
-               Report report, TokenRequest token)
+               Report report, TokenRequest token, fs::ProbeLanes* lanes)
     : pool_{pool},
       database_{std::move(database)},
       environment_{std::make_shared<const Environment>(std::move(environment))},
       report_{std::move(report)},
       token_{std::move(token)},
+      owned_lanes_{lanes != nullptr ? nullptr : std::make_unique<fs::ProbeLanes>(loop)},
+      lanes_{lanes != nullptr ? lanes : owned_lanes_.get()},
       launcher_{loop} {}
 
 Opener::~Opener() { *alive_ = false; }
@@ -372,8 +374,10 @@ void Opener::launch(std::vector<OpenPlan::Launch> launches) {
             start_one(one, {});
             continue;
         }
+        ++planning_;
         token_([this, alive = alive_, one = std::move(one)](const std::string& token) {
             if (*alive) {
+                --planning_;
                 start_one(one, token);
             }
         });
@@ -384,44 +388,79 @@ void Opener::run_action(const core::Config::Action& action,
                         std::vector<std::filesystem::path> files,
                         const std::filesystem::path& directory) {
     std::vector<std::vector<std::string>> lines = expand_action(action, files, directory);
-    if (lines.empty()) {
+    if (lines.empty() || lines.front().empty()) {
         report_(core::trf("{}: no command to run", action.name), true);
         return;
     }
-    // The program from the same PATH as applications are; not there: said before anything runs.
-    const std::optional<std::filesystem::path> program =
-        find_program(lines.front().front(), environment_->path);
-    if (!program) {
-        report_(core::trf("{}: {} was not found", action.name, lines.front().front()), true);
-        return;
-    }
-    std::vector<OpenPlan::Launch> launches;
-    for (std::vector<std::string>& line : lines) {
-        line.front() = program->string();
-        if (action.terminal) {
-            std::optional<std::vector<std::string>> wrapped = in_terminal(line, *environment_);
-            if (!wrapped) {
-                report_(core::trf("No terminal to run {} in: set terminal.program in "
-                                  "config.toml",
-                                  action.name),
-                        true);
-                return;
-            }
-            line = std::move(*wrapped);
+
+    struct ActionPlan {
+        std::vector<OpenPlan::Launch> launches;
+        std::string message;
+        bool error{false};
+    };
+
+    const std::string first_program = lines.front().front();
+    const std::size_t file_count = files.size();
+    std::string first_file = files.empty() ? std::string{} : files.front().filename().string();
+    auto work = [name = action.name, terminal = action.terminal, lines = std::move(lines),
+                 directory, environment = environment_, file_count,
+                 first_file = std::move(first_file)](const core::CancelToken& /*token*/) mutable {
+        // The program from the same PATH as applications are; not there: said before anything runs.
+        const std::optional<std::filesystem::path> program =
+            find_program(lines.front().front(), environment->path);
+        if (!program) {
+            return ActionPlan{
+                .launches = {},
+                .message = core::trf("{}: {} was not found", name, lines.front().front()),
+                .error = true,
+            };
         }
-        launches.push_back({.app_id = std::format("action \"{}\"", action.name),
-                            .app_name = action.name,
-                            .argv = std::move(line),
-                            .directory = directory,
-                            .files = files.size(),
-                            .env = {}});
+        std::vector<OpenPlan::Launch> launches;
+        for (std::vector<std::string>& line : lines) {
+            line.front() = program->string();
+            if (terminal) {
+                std::optional<std::vector<std::string>> wrapped = in_terminal(line, *environment);
+                if (!wrapped) {
+                    return ActionPlan{
+                        .launches = {},
+                        .message = core::trf(
+                            "No terminal to run {} in: set terminal.program in config.toml", name),
+                        .error = true,
+                    };
+                }
+                line = std::move(*wrapped);
+            }
+            launches.push_back({.app_id = std::format("action \"{}\"", name),
+                                .app_name = name,
+                                .argv = std::move(line),
+                                .directory = directory,
+                                .files = file_count,
+                                .env = {}});
+        }
+        return ActionPlan{
+            .launches = std::move(launches),
+            .message = file_count == 1 ? std::format("{}: {}…", name, first_file)
+                                       : core::trnf("{}: {} item…", "{}: {} items…", file_count,
+                                                    name, file_count),
+            .error = false,
+        };
+    };
+    auto done = [this, alive = alive_](ActionPlan plan) {
+        if (!*alive) {
+            return;
+        }
+        --planning_;
+        report_(std::move(plan.message), plan.error);
+        if (!plan.error) {
+            launch(std::move(plan.launches));
+        }
+    };
+    ++planning_;
+    if (first_program.find('/') != std::string::npos) {
+        lanes_->submit(first_program, std::move(work), std::move(done));
+    } else {
+        pool_.submit(core::Priority::visible, std::move(work), std::move(done));
     }
-    report_(
-        files.size() == 1
-            ? std::format("{}: {}…", action.name, files.front().filename().string())
-            : core::trnf("{}: {} item…", "{}: {} items…", files.size(), action.name, files.size()),
-        false);
-    launch(std::move(launches));
 }
 
 void Opener::run_script(const fs::Script& script, std::vector<std::filesystem::path> files,
@@ -456,8 +495,13 @@ void Opener::start_one(const OpenPlan::Launch& launch, const std::string& token)
         env.push_back("DESKTOP_STARTUP_ID=" + token);
     }
     log::info("open: {} with {} ({} file(s))", launch.argv.front(), launch.app_id, launch.files);
-    const std::error_code error = launcher_.spawn(
-        launch.argv, launch.directory, env,
+    launcher_.spawn(
+        *lanes_, launch.argv, launch.directory, env,
+        [this, alive = alive_, name = launch.app_name](const std::error_code& error) {
+            if (*alive && error) {
+                report_(core::trf("Could not start {}: {}", name, error.message()), true);
+            }
+        },
         [this, alive = alive_, name = launch.app_name](const Launcher::Exit& exit) {
             if (!*alive || exit.lifetime >= kQuickExit || (exit.status == 0 && exit.signal == 0)) {
                 return;
@@ -467,9 +511,6 @@ void Opener::start_one(const OpenPlan::Launch& launch, const std::string& token)
                         : core::trf("{} quit at once with status {}", name, exit.status),
                     true);
         });
-    if (error) {
-        report_(core::trf("Could not start {}: {}", launch.app_name, error.message()), true);
-    }
 }
 
 }  // namespace nordend::platform

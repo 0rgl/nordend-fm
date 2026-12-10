@@ -55,10 +55,10 @@ README's [What's next](../README.md#whats-next).
   divider resizes the split (double click resets it to 50/50) and a thin accent line marks the
   active pane. The breadcrumb, status bar, info pane (drawn once to the right of both panes when
   there is room), Quick Look, file operations, undo/redo and Ctrl+L follow the active pane; files
-  drag and drop directly between panes. Ctrl+K and the shortcuts card list Split View / Close Split
-  View, Switch Pane, Swap Panes and Open Same Folder in Other Pane, and folder context menus add
-  Open in Split View / Open in Other Pane. Split tabs show `left | right` in the tab bar and are
-  saved in `state.toml` and restored by Ctrl+Shift+T with both histories.
+  drag and drop directly between panes. Ctrl+K lists Split View / Close Split View, Switch Pane,
+  Swap Panes and Open Same Folder in Other Pane (the shortcuts card lists F3 and Tab), and folder
+  context menus add Open in Split View / Open in Other Pane. Split tabs show `left | right` in the
+  tab bar and are saved in `state.toml` and restored by Ctrl+Shift+T with both histories.
 - **One folder, three ways of looking at it.** Switching views keeps the cursor, the selection and
   the file types already detected. The status bar has a button for each view.
 - **A view for each folder**, off by default, as Thunar's "Remember view settings for each
@@ -312,13 +312,14 @@ README's [What's next](../README.md#whats-next).
     the kernel's `copy_file_range`, on a thread of its own, so the window never waits;
   - the status bar shows "Copying 163 files · 2.1 GB of 3.4 GB · 180 MB/s · 8 s left", a
     progress line, a pause/resume button and an × to stop (or Shift+Escape, in Quick Look too);
-    pausing dims the progress bar and puts transfer threads to sleep without using CPU, and is
-    also in Ctrl+K ("Pause/Resume the Transfer"); clicking the transfer text in the status bar
-    or choosing "Operations Queue" in Ctrl+K opens the operations card with the running transfer
-    (progress bar, Pause/Resume, Cancel), queued transfers (each with its own Cancel button,
-    leaving the running one and later jobs alone) and up to 10 recent operations from the
-    session (with Clear); Space or P pauses/resumes while the card is open and Escape closes it;
-    what arrived is selected afterwards;
+    pausing dims the progress bar and puts transfer threads to sleep without using CPU (when
+    extracting an archive, the sandboxed helper finishes the current entry and pauses between
+    entries), and is also in Ctrl+K ("Pause/Resume the Transfer"); clicking the transfer text in
+    the status bar or choosing "Operations Queue" in Ctrl+K opens the operations card with the
+    running transfer (progress bar, Pause/Resume, Cancel), queued transfers (each with its own
+    Cancel button, leaving the running one and later jobs alone) and up to 10 recent operations
+    from the session (with Clear); Space or P pauses/resumes while the card is open and Escape
+    closes it; what arrived is selected afterwards;
   - quitting while any transfer is running, paused or queued (Ctrl+Q, Quit in Ctrl+K, the window's
     × button, or a compositor close) asks for confirmation above any open card or conflict dialog,
     showing the same live summary as the status bar; both Enter and Escape cancel and leave the

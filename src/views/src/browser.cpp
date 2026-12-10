@@ -2173,7 +2173,9 @@ void Browser::transfer_progress(fs::TransferId id, const fs::TransferRequest& re
     active_detail_ = status.text;
     active_fraction_ = status.fraction;
     update_transfer_bar();
-    sync_operations();
+    if (operations_panel_.is_open()) {
+        sync_operations();
+    }
     sync_quit_confirm();
 }
 

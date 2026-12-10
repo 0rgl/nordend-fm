@@ -3,6 +3,7 @@
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <functional>
 #include <limits>
@@ -10,6 +11,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <vector>
 #include <xkbcommon/xkbcommon-keysyms.h>
 
@@ -329,6 +331,45 @@ split_active = "yes"
     REQUIRE(formatted.state.tabs.size() == 1);
     REQUIRE(formatted.state.tabs.at(0).split.has_value());
     CHECK(static_cast<double>(formatted.state.tabs.at(0).split_fraction) == doctest::Approx(0.5));
+
+    // Boundary fractions 0.2F and 0.8F round-trip cleanly through format_state() / parse_state().
+    for (const float edge : {Browser::kMinSplitFraction, Browser::kMaxSplitFraction}) {
+        State boundary;
+        State::Tab tab;
+        tab.folder = "/tmp";
+        tab.split = State::Tab::Split{
+            .folder = "/var",
+            .mode = State::Mode::details,
+            .root = {},
+            .cursor = {},
+        };
+        tab.split_fraction = edge;
+        boundary.tabs.push_back(std::move(tab));
+        const std::string text = format_state(boundary);
+        if (edge == Browser::kMinSplitFraction) {
+            CHECK(text.find("split_fraction = 0.2\n") != std::string::npos);
+        }
+        const StateResult round_trip = parse_state(text, "state.toml");
+        CHECK(round_trip.problems.empty());
+        REQUIRE(round_trip.state.tabs.size() == 1);
+        REQUIRE(round_trip.state.tabs.at(0).split.has_value());
+        CHECK(round_trip.state.tabs.at(0).split_fraction == edge);
+    }
+
+    // Values just below 0.2 or outside float range stay rejected without UB.
+    for (const std::string_view bad_value : {"0.19", "1e300"}) {
+        const StateResult rejected = parse_state(std::format(R"([[tab]]
+folder = "/tmp"
+mode = "details"
+split_folder = "/var"
+split_fraction = {}
+)",
+                                                             bad_value),
+                                                 "state.toml");
+        REQUIRE(rejected.state.tabs.size() == 1);
+        CHECK_FALSE(rejected.state.tabs.at(0).split.has_value());
+        CHECK_FALSE(rejected.problems.empty());
+    }
 }
 
 TEST_CASE("split view: saving state keeps the non-trash pane of a split tab") {

@@ -328,3 +328,67 @@ TEST_CASE("browser: operations panel tracks finished transfers and undo survives
     REQUIRE(run_until(loop, [&] { return !browser.loading(); }));
     CHECK_FALSE(fs::exists(to / "a 2.txt"));
 }
+
+TEST_CASE("browser: closed operations panel skips progress syncs and refreshes on open") {
+    TempDir dir;
+    const fs::path from = dir.path / "from";
+    const fs::path to = dir.path / "to";
+    fs::create_directories(from);
+    fs::create_directories(to);
+    std::ofstream{from / "a.txt"} << "alpha";
+    std::ofstream{to / "a.txt"} << "taken";
+
+    EventLoop loop;
+    WorkerPool pool{loop, 2};
+    DirectoryWatcher watcher{loop};
+    Browser browser{
+        loop, pool, watcher, MimeDatabase::load(), [] {}, [](nordend::ui::CursorShape) {},
+    };
+    browser.set_home_trash(dir.path / "Trash");
+    browser.open(from);
+    browser.set_mode(Browser::Mode::details);
+    REQUIRE(run_until(loop, [&] { return !browser.loading(); }));
+    REQUIRE(browser.details().folder());
+
+    // Start a transfer while the operations panel is closed.
+    browser.details().folder()->select_name("a.txt");
+    browser.take_selection(false);
+    browser.open(to);
+    REQUIRE(run_until(loop, [&] { return !browser.loading(); }));
+    browser.paste();
+    REQUIRE_FALSE(browser.operations_panel().is_open());
+    REQUIRE(run_until(loop, [&] { return browser.conflict_dialog().is_open(); }));
+
+    const auto status = browser.status_bar().transfer();
+    REQUIRE(status.has_value());
+    // transfer_progress() updated the status bar without rebuilding the closed panel's snapshot.
+    const auto stale = browser.operations_panel().snapshot().active;
+    REQUIRE(stale.has_value());
+    if (status && stale) {
+        CHECK(status->text != stale->detail);
+    }
+
+    // Opening the panel syncs it immediately to the live transfer state.
+    browser.open_operations();
+    REQUIRE(browser.operations_panel().is_open());
+    const auto opened = browser.operations_panel().snapshot().active;
+    REQUIRE(opened.has_value());
+    if (status && opened) {
+        CHECK(opened->detail == status->text);
+    }
+
+    // While open, pause and cancel still update the panel live.
+    browser.toggle_pause_transfer();
+    const auto paused = browser.operations_panel().snapshot().active;
+    REQUIRE(paused.has_value());
+    if (paused) {
+        CHECK(paused->paused);
+        CHECK(paused->detail.starts_with("Paused"));
+    }
+
+    browser.cancel_transfer();
+    REQUIRE(run_until(loop, [&] { return browser.transfers_pending() == 0; }));
+    CHECK_FALSE(browser.operations_panel().snapshot().active.has_value());
+    REQUIRE(browser.operations_panel().snapshot().recent.size() == 1);
+    CHECK(browser.operations_panel().snapshot().recent.at(0).status == "Cancelled");
+}
